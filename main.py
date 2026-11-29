@@ -607,6 +607,45 @@ WAITING = ("espera cuota", "en espera", "espera YouTube", "interrumpido")   # st
 STOPPED_MARK = "Parado por la señal"      # what a video's process prints when systemctl restart/stop cuts it
 
 
+def wait_exit(code: int) -> None:
+    """A `--slug` process that waits (quota, proxy, YouTube, budget) ends with its code at once: on the server a native
+    thread aborted the interpreter's teardown («terminate called without an active exception») and the queue saw an
+    abort instead of the wait, counted it as a failure and paused itself (29-11)."""
+
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError):
+            pass
+    os._exit(code)
+
+
+def exit_status(root: Path, slug: str, code: int, tail: list[str], cut: str | None, started: float) -> str:
+    """The queue's status for a `--slug` process that ended with `code` (`started`: epoch of this attempt). A process
+    that wrote its wait (QUOTA_WAIT) in this attempt and then died some other way is a wait, not an error."""
+
+    if code == 0:
+        return "ERROR" if cut else "OK"
+    if code == QUOTA_EXIT:
+        return "espera cuota"
+    if code == YOUTUBE_EXIT:
+        return "espera YouTube"
+    if code in (CREDIT_EXIT, BUDGET_EXIT):
+        return "en espera"
+    if cut:                                   # the guardian cut it (hung or silent)
+        return "ERROR"
+    if was_stopped(tail):
+        return "interrumpido"
+    try:
+        from pipeline.context import find_video
+
+        if (find_video(root, slug) / QUOTA_WAIT).stat().st_mtime >= started - 1:
+            return "espera cuota"
+    except (OSError, ValueError, FileNotFoundError):
+        pass
+    return "ERROR"
+
+
 def was_stopped(lines: list[str]) -> bool:
     """The video's process was cut by a restart (SIGTERM/SIGHUP), not by a fault of its own: newgym3-haiku was marked
     «ERROR» by a systemctl restart and waited watch.retry_hours (6 h) instead of going on as soon as the queue started."""
@@ -1417,6 +1456,7 @@ def run_parallel(slugs: list[str], workers: int, *, force: set[str], until: str 
 
     def run(slug: str) -> None:
         started = time.monotonic()
+        started_at = time.time()
         args = [sys.executable, "-u", str(root / "main.py"), "--slug", slug, *[f"--force={f}" for f in force]]
         if until:
             args.append(f"--until={until}")
@@ -1443,9 +1483,7 @@ def run_parallel(slugs: list[str], workers: int, *, force: set[str], until: str 
             code = process.wait()
         cut = guardian.done(slug)
         detail = cut or ("" if code == 0 else _error_line(list(tail), code))
-        status = "OK" if code == 0 and not cut else "espera cuota" if code == QUOTA_EXIT else \
-            "espera YouTube" if code == YOUTUBE_EXIT else "en espera" if code in (CREDIT_EXIT, BUDGET_EXIT) else \
-            "interrumpido" if not cut and was_stopped(list(tail)) else "ERROR"   # a restart: back at once, not in 6 h
+        status = exit_status(root, slug, code, list(tail), cut, started_at)   # a restart: back at once, not in 6 h
         if cut:
             notify(root, f"✂ {slug}: {cut}. Se reintenta solo.")
         if on_result is not None:
@@ -2125,13 +2163,13 @@ def main() -> None:
     except ApiSearchesShort as error:          # the queue (also the parallel one) goes on without this video
         wait_for_quota(PROJECT_ROOT, args.slug, error)
         print(f"⏸ {error}")
-        sys.exit(QUOTA_EXIT)
+        wait_exit(QUOTA_EXIT)
     except WaitingForYouTube as error:         # made without YouTube it fell short: it waits for YouTube
         print(f"⏸ {error}")
-        sys.exit(YOUTUBE_EXIT)
+        wait_exit(YOUTUBE_EXIT)
     except BudgetReached as error:             # the spend cap: the parallel queue stops starting videos
         print(f"⏸ {error}")
-        sys.exit(BUDGET_EXIT)
+        wait_exit(BUDGET_EXIT)
     except StageNotImplemented as error:
         raise SystemExit(f"Parada: {error}") from error
     except QABlocked as error:
@@ -2140,7 +2178,7 @@ def main() -> None:
         dry = out_of_credit(error)
         if dry:
             print(f"⏸ {dry}")                   # no balance or a dead key: the parallel queue stops starting videos
-            sys.exit(CREDIT_EXIT)
+            wait_exit(CREDIT_EXIT)
         if isinstance(error, (ConfigError, FileNotFoundError, RuntimeError, ValueError)):
             raise SystemExit(f"Error: {error}") from error
         raise

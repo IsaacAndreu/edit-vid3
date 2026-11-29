@@ -1021,3 +1021,13 @@ Medido en el servidor: 454 GB ocupados; `out` 199 GB (`video-final` 115, `video-
 - Sin tocar: `work/*/audio` de vídeos sin doblaje y `video-limpio.mp4` (de él salen los Shorts) se quedan hasta que el
   vídeo se limpia por subido o por `cleanup.unpublished_days`.
 - Sin comprobar sin el servidor: cuánto libera `--limpiar` de verdad.
+
+## 29-11 · Una espera del proxy pausaba la cola entera
+
+- En el servidor, tres vídeos esperaban al proxy residencial (ProxyDown, salida 75) y la cola se pausó sola, como si el
+  programa tuviera un fallo: «el mismo error del programa en 3 vídeos». Al cerrarse, cada proceso imprimía «terminate
+  called without an active exception»: un hilo nativo abortaba el cierre del intérprete y la cola veía un aborto, no el 75.
+- Los procesos que esperan (cuota, proxy, YouTube, gasto, saldo) salen con `os._exit` tras vaciar la salida (`main.wait_exit`).
+- `main.exit_status`: un proceso que en este intento dejó escrita su espera (`.espera-cuota`) y luego murió de otra forma
+  cuenta como espera, no como fallo, y no cuenta para el cortacircuitos.
+- Prueba: `tests/test_espera_no_es_fallo.py`. Sin comprobar sin el servidor: qué hilo nativo aborta al cerrar.
