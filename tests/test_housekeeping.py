@@ -98,3 +98,43 @@ def test_a_video_whose_out_folder_is_gone_can_still_be_marked_uploaded(tmp_path)
     assert housekeeping.published(tmp_path, "pati9")
     with pytest.raises(FileNotFoundError):
         housekeeping.mark_published(tmp_path, "no-existe")
+
+
+def test_finished_videos_never_uploaded_go_after_cleanup_unpublished_days(tmp_path):
+    """29-11: 33 GB free of 519 and finished videos that nobody uploaded for weeks keep their final, clips and render.
+    With cleanup.unpublished_days they lose the heavy files like an uploaded one; unset, nothing changes."""
+    import json
+
+    old, now = time.time() - 15 * 86400, time.time()
+
+    def video(slug, final_at=None, work=True):
+        (tmp_path / "materiales" / slug).mkdir(parents=True)
+        (tmp_path / "materiales" / slug / "guion.txt").write_text("x")
+        out = tmp_path / "out" / slug
+        out.mkdir(parents=True)
+        (out / "diagnostico.md").write_text("ok")
+        if final_at:
+            (out / "video-final.mp4").write_bytes(b"0" * 1000)
+            os.utime(out / "video-final.mp4", (final_at, final_at))
+        if work:
+            (tmp_path / "work" / slug / "media").mkdir(parents=True)
+            (tmp_path / "work" / slug / "media" / "s001.mp4").write_bytes(b"0" * 500)
+        return out
+
+    stale = video("olvidado", old)                  # finished 15 days ago, never uploaded
+    fresh = video("reciente", now - 3 * 86400)      # finished 3 days ago
+    half = video("a-medias")                         # no final (paused half way): never touched
+    os.utime(tmp_path / "work" / "a-medias" / "media" / "s001.mp4", (old, old))
+    gone = video("ya-limpio", old, work=False)      # cleaned before: its marker stays as it was
+    (gone / housekeeping.REMOVED).write_text(json.dumps({"gb": 1}))
+
+    assert housekeeping.rotate_published(tmp_path, {"cleanup": {"min_free_gb": 0}}) == 0     # unset: never
+    assert (stale / "video-final.mp4").is_file()
+    freed = housekeeping.rotate_published(tmp_path, {"cleanup": {"unpublished_days": 14, "min_free_gb": 0}})
+    assert freed > 0
+    assert not (stale / "video-final.mp4").exists() and not (tmp_path / "work" / "olvidado" / "media").exists()
+    assert (stale / "diagnostico.md").is_file()
+    assert "sin subir" in json.loads((stale / housekeeping.REMOVED).read_text())["why"]
+    assert (fresh / "video-final.mp4").is_file() and (tmp_path / "work" / "reciente" / "media").is_dir()
+    assert (tmp_path / "work" / "a-medias" / "media" / "s001.mp4").is_file() and not (half / housekeeping.REMOVED).exists()
+    assert json.loads((gone / housekeeping.REMOVED).read_text()) == {"gb": 1}

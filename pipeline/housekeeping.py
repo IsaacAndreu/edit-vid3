@@ -359,19 +359,21 @@ def rotate_published(root: Path, config: dict[str, Any], now: float | None = Non
     """cleanup.published_days (7 in the server's config.local.yaml; unset = never): a video uploaded that long ago loses its heavy files — the final video, previews,
     Shorts and the work clips — and keeps titles, thumbnails, the diagnosis, the logs and the frames the studio's
     «Errores» page needs. Also when the disk has less than cleanup.min_free_gb free: the oldest uploads first.
-    Videos not marked as uploaded are never touched. Returns the GB freed."""
+    Videos not marked as uploaded are touched only with cleanup.unpublished_days (unset = never): a finished video
+    nobody uploaded loses the same files that many days after its final was made. Returns the GB freed."""
 
     import json
 
     from .context import video_folders
 
     cfg = config.get("cleanup") or {}
+    now = now or time.time()
+    freed = _rotate_unpublished(root, cfg, now)
     if cfg.get("published_days") is None:            # only where it is set (the server's config.local.yaml), never by surprise
-        return 0.0
+        return freed / 1e9
     days = float(cfg["published_days"])
     if days < 0:
-        return 0.0
-    now = now or time.time()
+        return freed / 1e9
     candidates = []
     for folder in video_folders(root):
         out = root / "out" / folder.name
@@ -381,7 +383,6 @@ def rotate_published(root: Path, config: dict[str, Any], now: float | None = Non
             candidates.append((at, folder.name))
     candidates.sort()
     min_free = float(cfg.get("min_free_gb", 30))
-    freed = 0
     comp = config.get("compilations") or {}
     keep_finals = bool(comp.get("keep_finals", True))      # an uploaded video's final waits for a long compilation
     keep_days = float(comp.get("keep_days", 30))
@@ -428,6 +429,44 @@ def rotate_published(root: Path, config: dict[str, Any], now: float | None = Non
         freed += size
         print(f"   {slug}: subido a YouTube → borrados {size / 1e9:.1f} GB (vídeo final, previas, Shorts, clips)")
     return freed / 1e9
+
+
+def _rotate_unpublished(root: Path, cfg: dict[str, Any], now: float) -> int:
+    """cleanup.unpublished_days: the heavy files of a finished video never marked as uploaded, that many days after
+    its final video was made (bytes freed). A video without a final (paused half way) is never touched."""
+
+    import json
+
+    from .context import video_folders
+
+    if cfg.get("unpublished_days") is None:
+        return 0
+    days = float(cfg["unpublished_days"])
+    if days <= 0:                                     # 0 would delete a video the minute it is finished
+        return 0
+    freed = 0
+    for folder in video_folders(root):
+        slug = folder.name
+        out, work = root / "out" / slug, root / "work" / slug
+        final = out / "video-final.mp4"
+        if published(root, slug) or (out / REMOVED).is_file() or not final.is_file():
+            continue
+        if now - final.stat().st_mtime < days * 86400:
+            continue
+        files = [p for pattern in OUT_HEAVY for p in out.glob(pattern) if p.is_file()]
+        size = sum(p.stat().st_size for p in files)
+        for p in files:
+            p.unlink(missing_ok=True)
+        for name in HEAVY:
+            if (work / name).is_dir():
+                size += _size(work / name)
+                shutil.rmtree(work / name, ignore_errors=True)
+        (out / REMOVED).write_text(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "gb": round(size / 1e9, 2),
+                                               "why": f"hecho hace {days:g}+ días y sin subir"}, indent=1),
+                                   encoding="utf-8")
+        freed += size
+        print(f"   {slug}: hecho hace {days:g}+ días y sin subir → borrados {size / 1e9:.1f} GB (vídeo final, Shorts, clips)")
+    return freed
 
 
 _CHORES = {"running": False}
