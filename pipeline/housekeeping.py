@@ -17,7 +17,7 @@ from typing import Any
 
 from .context import RunContext
 
-HEAVY = ("render", "media", "media_fallback", "editor", "motion", "coldopen", "spotlight")
+HEAVY = ("render", "media", "media_fallback", "media_dub", "editor", "motion", "coldopen", "spotlight")
 CACHED = ("videos", "pexels")
 
 
@@ -94,12 +94,12 @@ def _size(path: Path) -> int:
     return sum(f.stat().st_size for f in path.rglob("*") if f.is_file()) if path.is_dir() else 0
 
 
-def after_video(ctx: RunContext) -> None:
-    """A finished video's heavy work files, when cleanup.after_video is on."""
+def after_video(ctx: RunContext) -> int:
+    """A finished video's heavy work files, when cleanup.after_video is on (bytes freed)."""
 
     cfg = ctx.section("cleanup")
     if not cfg.get("after_video") or not (ctx.out_dir / "video-final.mp4").is_file():
-        return
+        return 0
     from .dub import LINKED
 
     try:                           # the channel profile's dubbing: or the studio's (Voces por canal → Doblaje)
@@ -128,13 +128,37 @@ def after_video(ctx: RunContext) -> None:
             languages = [str(l) for l in dubbing_settings(source)["languages"]]
             if all(is_done(ctx.root, f"{original}-{lang}") for lang in languages):
                 for name in LINKED:
-                    shutil.rmtree(source.work_dir / name, ignore_errors=True)
+                    if (source.work_dir / name).is_dir():
+                        freed += _size(source.work_dir / name)
+                        shutil.rmtree(source.work_dir / name, ignore_errors=True)
         except Exception:
             pass
     try:
         trim_videos(ctx)
     except Exception:
         pass
+    return freed
+
+
+def finished_leftovers(root: Path) -> float:
+    """For --limpiar: the end-of-video cleanup over every finished video, for what was left behind before it ran
+    everywhere (the dubs never went through it). A video half made or rendering now (out/<v>/.haciendo) is skipped;
+    the final videos stay. GB freed."""
+
+    from .context import video_folders
+
+    freed = 0
+    for folder in video_folders(root):
+        if not is_done(root, folder.name) or not (root / "out" / folder.name / "video-final.mp4").is_file():
+            continue
+        try:
+            ctx = RunContext.create(folder.name, root=root)
+            ctx = RunContext.create(folder.name, root=root,
+                                    config={**ctx.config, "cleanup": {**ctx.section("cleanup"), "after_video": True}})
+            freed += after_video(ctx)
+        except Exception as error:                   # one broken video never stops the rest
+            print(f"   {folder.name}: limpieza no hecha ({type(error).__name__}: {str(error)[:100]})")
+    return freed / 1e9
 
 
 MEDIA_SUFFIXES = (".mp4", ".mkv", ".webm", ".m4a", ".part")

@@ -55,3 +55,29 @@ def test_whole_sources_go_and_the_folder_stays_under_its_cap(tmp_path):
     housekeeping.trim_videos(ctx)
     assert not whole.exists() and fresh_whole.exists() and sheet.exists()
     assert not clip.exists() and analysis.exists()              # an unfinished video still needs its analysis
+
+
+def test_limpiar_also_frees_the_work_files_finished_videos_left_behind(tmp_path, monkeypatch):
+    """29-11: renders of finished dubs that never went through the end-of-video cleanup (93 GB). --limpiar frees
+    the work files of every finished video, keeps the final of the ones not uploaded, and never touches a video
+    half made (its render is still being written) nor the clips an original keeps for a language still to dub."""
+    (tmp_path / "config.yaml").write_text("canal: ''\n", encoding="utf-8")
+    for slug, final, making in (("hecho-pt", True, False), ("a-medias", False, False), ("renderizando", True, True)):
+        (tmp_path / "materiales" / slug).mkdir(parents=True)
+        out = tmp_path / "out" / slug
+        out.mkdir(parents=True)
+        if final:
+            (out / "video-final.mp4").write_bytes(b"x" * 1000)
+        if making:
+            (out / ".haciendo").write_text("")
+        for name in ("render", "media_dub"):
+            (tmp_path / "work" / slug / name).mkdir(parents=True)
+            (tmp_path / "work" / slug / name / "seg.mp4").write_bytes(b"x" * 500)
+    monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["main.py", "--limpiar"])
+    main.main()
+    assert (tmp_path / "out" / "hecho-pt" / "video-final.mp4").is_file()          # not uploaded: its video stays
+    assert not (tmp_path / "work" / "hecho-pt" / "render").exists()
+    assert not (tmp_path / "work" / "hecho-pt" / "media_dub").exists()
+    for slug in ("a-medias", "renderizando"):
+        assert (tmp_path / "work" / slug / "render" / "seg.mp4").is_file()
