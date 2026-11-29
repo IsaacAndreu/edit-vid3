@@ -316,6 +316,10 @@ def _run_one(ctx: RunContext, *, force: set[str], until: str | None, review: boo
                                            encoding="utf-8")
                     except (OSError, ValueError):
                         pass
+                if until is None and not review:      # 29-11: dubs never went through it (93 GB of renders left)
+                    from pipeline import housekeeping
+
+                    housekeeping.after_video(ctx)      # the dub's own render, and its original's clips once every language is done
             else:
                 from pipeline import capitulos, tts
 

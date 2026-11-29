@@ -138,3 +138,36 @@ def test_finished_videos_never_uploaded_go_after_cleanup_unpublished_days(tmp_pa
     assert (fresh / "video-final.mp4").is_file() and (tmp_path / "work" / "reciente" / "media").is_dir()
     assert (tmp_path / "work" / "a-medias" / "media" / "s001.mp4").is_file() and not (half / housekeeping.REMOVED).exists()
     assert json.loads((gone / housekeeping.REMOVED).read_text()) == {"gb": 1}
+
+
+def test_a_finished_dub_cleans_its_work_files_and_its_originals_when_every_language_is_done(tmp_path, monkeypatch):
+    """29-11 server: 93 GB in work/*/render with cleanup.after_video on. A dubbed version (dub.of) went through
+    dub.run and never through after_video: its render stayed, and so did its original's clips and audio, which
+    after_video frees once every language is done."""
+    import main
+    from pipeline import dub
+
+    cfg = {"paths": {}, "cleanup": {"after_video": True}, "dubbing": {"enabled": True, "languages": ["pt"]}}
+    original = RunContext.create("gym1", root=tmp_path, config=cfg)
+    for name in ("media", "audio", "render"):
+        (original.work_dir / name).mkdir(parents=True)
+        (original.work_dir / name / "x.mp4").write_bytes(b"0" * 100)
+    (original.out_dir).mkdir(parents=True)
+    (original.out_dir / "video-final.mp4").write_bytes(b"v")
+    (tmp_path / "materiales" / "gym1").mkdir(parents=True)
+    (tmp_path / "materiales" / "gym1-pt").mkdir(parents=True)
+    ctx = RunContext.create("gym1-pt", root=tmp_path, config={**cfg, "dub": {"of": "gym1"}})
+    monkeypatch.setattr("pipeline.doblaje.settings", lambda c: {"enabled": True, "languages": ["pt"]})
+    monkeypatch.setattr(housekeeping, "is_done", lambda root, slug: (root / "out" / slug / "video-final.mp4").is_file())
+    monkeypatch.setattr(RunContext, "create", classmethod(lambda cls, slug, **k: original if slug == "gym1" else ctx))
+
+    def fake_dub(c):
+        (c.work_dir / "render").mkdir(parents=True)
+        (c.work_dir / "render" / "seg.mp4").write_bytes(b"0" * 100)
+        c.out_dir.mkdir(parents=True, exist_ok=True)
+        (c.out_dir / "video-final.mp4").write_bytes(b"v")
+
+    monkeypatch.setattr(dub, "run", fake_dub)
+    main._run_one(ctx, force=set(), until=None, review=False)
+    assert (ctx.out_dir / "video-final.mp4").is_file() and not (ctx.work_dir / "render").exists()
+    assert not (original.work_dir / "media").exists() and not (original.work_dir / "audio").exists()
