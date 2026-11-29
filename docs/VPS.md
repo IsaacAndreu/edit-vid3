@@ -311,7 +311,11 @@ pierde a los 7 días su vídeo final, las previas, los Shorts y sus clips de tra
 miniaturas, diagnóstico, registro y las imágenes de «Errores». Se marca solo si el título aparece en tu canal (tu canal
 en el estudio → Ajustes; se mira cada pocas horas) o a mano en el estudio → el vídeo → «Ya está subido a YouTube». Si
 quedan menos de 30 GB libres se borran antes (los subidos más antiguos primero) y, si aun así falta, te avisa por
-Telegram. Nunca se borra un vídeo que no esté marcado como subido, y un vídeo limpiado no se vuelve a hacer.
+Telegram. Un vídeo limpiado no se vuelve a hacer.
+
+**Vídeos hechos que nadie sube** (`cleanup.unpublished_days: 14`, sin poner = nunca): un vídeo con su vídeo
+final hecho hace más de 14 días y sin marcar como subido pierde los mismos archivos (el vídeo final incluido) y
+conserva guion, planes, diagnóstico y registro. Un vídeo a medias (sin vídeo final) no se toca nunca.
 
 ## 5. Avisos
 

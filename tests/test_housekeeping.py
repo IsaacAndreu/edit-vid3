@@ -98,3 +98,76 @@ def test_a_video_whose_out_folder_is_gone_can_still_be_marked_uploaded(tmp_path)
     assert housekeeping.published(tmp_path, "pati9")
     with pytest.raises(FileNotFoundError):
         housekeeping.mark_published(tmp_path, "no-existe")
+
+
+def test_finished_videos_never_uploaded_go_after_cleanup_unpublished_days(tmp_path):
+    """29-11: 33 GB free of 519 and finished videos that nobody uploaded for weeks keep their final, clips and render.
+    With cleanup.unpublished_days they lose the heavy files like an uploaded one; unset, nothing changes."""
+    import json
+
+    old, now = time.time() - 15 * 86400, time.time()
+
+    def video(slug, final_at=None, work=True):
+        (tmp_path / "materiales" / slug).mkdir(parents=True)
+        (tmp_path / "materiales" / slug / "guion.txt").write_text("x")
+        out = tmp_path / "out" / slug
+        out.mkdir(parents=True)
+        (out / "diagnostico.md").write_text("ok")
+        if final_at:
+            (out / "video-final.mp4").write_bytes(b"0" * 1000)
+            os.utime(out / "video-final.mp4", (final_at, final_at))
+        if work:
+            (tmp_path / "work" / slug / "media").mkdir(parents=True)
+            (tmp_path / "work" / slug / "media" / "s001.mp4").write_bytes(b"0" * 500)
+        return out
+
+    stale = video("olvidado", old)                  # finished 15 days ago, never uploaded
+    fresh = video("reciente", now - 3 * 86400)      # finished 3 days ago
+    half = video("a-medias")                         # no final (paused half way): never touched
+    os.utime(tmp_path / "work" / "a-medias" / "media" / "s001.mp4", (old, old))
+    gone = video("ya-limpio", old, work=False)      # cleaned before: its marker stays as it was
+    (gone / housekeeping.REMOVED).write_text(json.dumps({"gb": 1}))
+
+    assert housekeeping.rotate_published(tmp_path, {"cleanup": {"min_free_gb": 0}}) == 0     # unset: never
+    assert (stale / "video-final.mp4").is_file()
+    freed = housekeeping.rotate_published(tmp_path, {"cleanup": {"unpublished_days": 14, "min_free_gb": 0}})
+    assert freed > 0
+    assert not (stale / "video-final.mp4").exists() and not (tmp_path / "work" / "olvidado" / "media").exists()
+    assert (stale / "diagnostico.md").is_file()
+    assert "sin subir" in json.loads((stale / housekeeping.REMOVED).read_text())["why"]
+    assert (fresh / "video-final.mp4").is_file() and (tmp_path / "work" / "reciente" / "media").is_dir()
+    assert (tmp_path / "work" / "a-medias" / "media" / "s001.mp4").is_file() and not (half / housekeeping.REMOVED).exists()
+    assert json.loads((gone / housekeeping.REMOVED).read_text()) == {"gb": 1}
+
+
+def test_a_finished_dub_cleans_its_work_files_and_its_originals_when_every_language_is_done(tmp_path, monkeypatch):
+    """29-11 server: 93 GB in work/*/render with cleanup.after_video on. A dubbed version (dub.of) went through
+    dub.run and never through after_video: its render stayed, and so did its original's clips and audio, which
+    after_video frees once every language is done."""
+    import main
+    from pipeline import dub
+
+    cfg = {"paths": {}, "cleanup": {"after_video": True}, "dubbing": {"enabled": True, "languages": ["pt"]}}
+    original = RunContext.create("gym1", root=tmp_path, config=cfg)
+    for name in ("media", "audio", "render"):
+        (original.work_dir / name).mkdir(parents=True)
+        (original.work_dir / name / "x.mp4").write_bytes(b"0" * 100)
+    (original.out_dir).mkdir(parents=True)
+    (original.out_dir / "video-final.mp4").write_bytes(b"v")
+    (tmp_path / "materiales" / "gym1").mkdir(parents=True)
+    (tmp_path / "materiales" / "gym1-pt").mkdir(parents=True)
+    ctx = RunContext.create("gym1-pt", root=tmp_path, config={**cfg, "dub": {"of": "gym1"}})
+    monkeypatch.setattr("pipeline.doblaje.settings", lambda c: {"enabled": True, "languages": ["pt"]})
+    monkeypatch.setattr(housekeeping, "is_done", lambda root, slug: (root / "out" / slug / "video-final.mp4").is_file())
+    monkeypatch.setattr(RunContext, "create", classmethod(lambda cls, slug, **k: original if slug == "gym1" else ctx))
+
+    def fake_dub(c):
+        (c.work_dir / "render").mkdir(parents=True)
+        (c.work_dir / "render" / "seg.mp4").write_bytes(b"0" * 100)
+        c.out_dir.mkdir(parents=True, exist_ok=True)
+        (c.out_dir / "video-final.mp4").write_bytes(b"v")
+
+    monkeypatch.setattr(dub, "run", fake_dub)
+    main._run_one(ctx, force=set(), until=None, review=False)
+    assert (ctx.out_dir / "video-final.mp4").is_file() and not (ctx.work_dir / "render").exists()
+    assert not (original.work_dir / "media").exists() and not (original.work_dir / "audio").exists()

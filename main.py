@@ -316,6 +316,10 @@ def _run_one(ctx: RunContext, *, force: set[str], until: str | None, review: boo
                                            encoding="utf-8")
                     except (OSError, ValueError):
                         pass
+                if until is None and not review:      # 29-11: dubs never went through it (93 GB of renders left)
+                    from pipeline import housekeeping
+
+                    housekeeping.after_video(ctx)      # the dub's own render, and its original's clips once every language is done
             else:
                 from pipeline import capitulos, tts
 
@@ -1935,9 +1939,11 @@ def main() -> None:
         cleanup["whole_hours"] = min(float(cleanup.get("whole_hours", 12)), 2)   # whole sources: only the current video's stay
         gb = housekeeping.rotate_published(PROJECT_ROOT, {**ctx.config, "cleanup": cleanup,       # now: finals too
                                                           "compilations": {**ctx.section("compilations"), "keep_finals": False}})
+        work = housekeeping.finished_leftovers(PROJECT_ROOT)       # renders and clips finished videos left behind
         housekeeping.old_cache(RunContext.create("_limpiar", root=PROJECT_ROOT, config={**ctx.config, "cleanup": cleanup}))
         after = shutil.disk_usage(PROJECT_ROOT).free / 1e9
-        print(f"Vídeos subidos: {gb:.1f} GB liberados · libre: {before:.0f} GB → {after:.0f} GB")
+        print(f"Vídeos subidos: {gb:.1f} GB liberados · temporales de vídeos terminados: {work:.1f} GB · "
+              f"libre: {before:.0f} GB → {after:.0f} GB")
         return
     if args.noticias:
         from pipeline import noticias

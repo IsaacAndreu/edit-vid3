@@ -996,3 +996,28 @@ Test: `tests/test_arreglo_guion.py`.
   que son texto a propósito) no pasan del tope; que el gancho no tiene ninguna; que nunca sale el mismo archivo dos
   planos seguidos; y que las medidas de pantalla salen.
 - Prueba: `tests/test_e2e_stages.py::test_every_stage_runs_its_real_code[ideas]`.
+
+## 29-11 · Vídeos hechos que nadie sube (`cleanup.unpublished_days`)
+
+- Antes, la limpieza solo tocaba vídeos marcados como subidos: un vídeo terminado y sin subir conservaba su vídeo
+  final, Shorts, clips y render para siempre.
+- `cleanup.unpublished_days` (sin poner = nunca): pasado ese número de días desde que se hizo el vídeo final, un vídeo
+  sin marcar como subido pierde los mismos archivos pesados que uno subido (`borrado.json` con «hecho hace N+ días y
+  sin subir») y cuenta como hecho, así que no se vuelve a hacer. Un vídeo sin vídeo final no se toca.
+- Se activa en el `config.local.yaml` del servidor con `cleanup: {unpublished_days: 14}`. Prueba:
+  `tests/test_housekeeping.py::test_finished_videos_never_uploaded_go_after_cleanup_unpublished_days`.
+- Sin comprobar sin el servidor: cuánto libera de verdad.
+
+## 29-11 · Lo que no se limpiaba en el servidor
+
+Medido en el servidor: 454 GB ocupados; `out` 199 GB (`video-final` 115, `video-limpio` 77), `work` 144 GB
+(`render` 93, `audio` 17, `media` 10, `media_fallback` 8, `media_dub` 8), `cache` 57 GB, con `cleanup.after_video: true`.
+
+- Los doblajes nunca pasaban por `after_video` (iban por `dub.run`): ni su render ni, en el original, los clips y el audio
+  que se guardan para doblar. Ahora pasan.
+- `media_dub` (los clips ajustados de un doblaje) entra en `HEAVY`.
+- `--limpiar` pasa además la limpieza de fin de vídeo por todos los vídeos terminados (`housekeeping.finished_leftovers`)
+  para lo que quedó de antes. Se salta los que están a medias o renderizándose (`.haciendo`) y no borra ningún vídeo final.
+- Sin tocar: `work/*/audio` de vídeos sin doblaje y `video-limpio.mp4` (de él salen los Shorts) se quedan hasta que el
+  vídeo se limpia por subido o por `cleanup.unpublished_days`.
+- Sin comprobar sin el servidor: cuánto libera `--limpiar` de verdad.
