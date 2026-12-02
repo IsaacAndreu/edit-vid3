@@ -201,7 +201,9 @@ def write(ctx: Any, ask: Callable[[str, str], dict[str, Any]] | None = None) -> 
     cfg = ctx.section("material_first")
     kind = str(expediente.get("kind") or "top")
     index = segment_index(expediente)
-    cap = tope.seconds(ctx)
+    from .montaje_mf import check_cap
+
+    cap = check_cap(ctx)                   # too short for any sequence: before the model is paid
     if ask is None:
         from .llm import complete_json
 

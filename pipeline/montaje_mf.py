@@ -490,6 +490,30 @@ def dub(ctx: Any, blocks: list[dict[str, Any]], clips: dict[int, dict[str, Any]]
 
 # --- the whole stage ---------------------------------------------------------------------------------------------------
 
+MIN_CAP_SECONDS = 6          # the blocks ask for sequences of 6 s up to the cap: under it there is nothing to show
+
+
+def check_cap(ctx: Any) -> float:
+    """The clip cap (content.max_third_party_seconds), or ValueError when it is too short for any sequence."""
+
+    from . import tope
+
+    cap = tope.seconds(ctx)
+    least = float(ctx.section("material_first").get("min_cap_seconds", MIN_CAP_SECONDS))
+    if cap < least:
+        raise ValueError(f"El tope de clip del canal es de {cap:g} s y una secuencia necesita al menos {least:g}: "
+                         "sube content.max_third_party_seconds (en «material primero» se recomiendan 45 s)")
+    return cap
+
+
+def footage_missing(blocks: list[dict[str, Any]], items: list[int | None], have: set[int]) -> list[Any]:
+    """The entries with narration but no sequence among the positions in `have` (blocks, or clips downloaded)."""
+
+    narrated = [items[p] for p, b in enumerate(blocks) if b["type"] == "narrador" and items[p] is not None]
+    shown = {items[p] for p, b in enumerate(blocks) if b["type"] == "secuencia" and p in have}
+    return [i for i in dict.fromkeys(narrated) if i not in shown]
+
+
 def run(root: Path, slug: str, *, youtube: Any = None, fetch_fn: Callable | None = None, transcribe: Callable | None = None,
         speak: Callable | None = None, ask: Callable | None = None, speak_with: Callable | None = None,
         render: bool = True, log: Callable[[str], None] = print) -> dict[str, Any]:
@@ -504,6 +528,22 @@ def run(root: Path, slug: str, *, youtube: Any = None, fetch_fn: Callable | None
     cfg = ctx.section("material_first")
     data = json.loads((ctx.work_dir / BLOCKS).read_text("utf-8"))
     blocks = data["blocks"]
+    expediente = load(ctx)
+    index = segment_index(expediente)
+    items = item_of(blocks, index)
+    # everything that would fail late, before paying downloads or voice (revisión 27-11, E4)
+    speak = speak or default_speak(ctx)                    # no narrator voice: fails here
+    mode = str(cfg.get("dub_testimonies") or "subtitulo")
+    voices = dub_voices(mode, blocks, cfg.get("dub_voices") or {})
+    if voices and speak_with is None:
+        for voice in voices.values():
+            catalogue_voice(root, voice)                   # a dub voice the catalogue does not have: fails here
+    check_cap(ctx)
+    names = {item.get("n"): str(item.get("name") or item.get("n")) for item in expediente.get("items") or []}
+    missing = footage_missing(blocks, items, set(range(len(blocks))))
+    if missing:
+        raise ValueError("Sin ninguna secuencia en sus bloques: " + ", ".join(names.get(i, str(i)) for i in missing)
+                         + ". Añade metraje a ese puesto en los bloques o quítalo")
     mb = download_mb(blocks)
     cap_mb = int(cfg.get("max_mb", 1500))
     if mb > cap_mb:
@@ -522,11 +562,13 @@ def run(root: Path, slug: str, *, youtube: Any = None, fetch_fn: Callable | None
     finally:
         if opened is not None:
             opened.close()
+    missing = footage_missing(blocks, items, set(clips))
+    if missing:                                            # before the voice is paid
+        raise ValueError("No se pudo bajar ninguna secuencia de: " + ", ".join(names.get(i, str(i)) for i in missing)
+                         + ". Los tramos bajados se guardan: cambia sus secuencias en los bloques y monta otra vez")
     scores = verify(blocks, clips, transcribe or default_transcribe(ctx),
                     float(ctx.section("quotes").get("min_match", 0.55)), log)
-    voice, seconds = narration(ctx, blocks, speak or default_speak(ctx))
-    index = segment_index(load(ctx))
-    items = item_of(blocks, index)
+    voice, seconds = narration(ctx, blocks, speak)
     hook: list[dict[str, Any]] = []
     if cfg.get("hook", True):
         if ask is None:
@@ -539,8 +581,6 @@ def run(root: Path, slug: str, *, youtube: Any = None, fetch_fn: Callable | None
                     None) if data.get("kind") == "top" else None
         hook = direct(str(data.get("kind") or "top"), hook_candidates(blocks, clips, items, last), ask, blocks, clips,
                       float(cfg.get("hook_seconds", 60)))
-    mode = str(cfg.get("dub_testimonies") or "subtitulo")
-    voices = dub_voices(mode, blocks, cfg.get("dub_voices") or {})
     dubbed = {}
     if voices:
         if speak_with is None:

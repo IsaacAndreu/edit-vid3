@@ -121,7 +121,7 @@ def test_too_many_megabytes_stop_before_downloading(ctx, tmp_path):
     big = [{"type": "secuencia", "source": "s", "start": 0, "end": 3000}]
     ctx.write_json("bloques.json", {"title": "x", "kind": "top", "blocks": big})
     with pytest.raises(ValueError, match="max_mb"):
-        montaje_mf.run(ctx.root, "top3", fetch_fn=lambda *a: None, render=False)
+        montaje_mf.run(ctx.root, "top3", fetch_fn=lambda *a: None, speak=_voice, render=False)
 
 
 def test_the_format_is_measured_like_the_reference(ctx, tmp_path):
@@ -157,3 +157,47 @@ def test_a_dub_voice_named_by_its_channel_takes_that_channels_whole_voice(tmp_pa
     assert montaje_mf.catalogue_voice(tmp_path, {"voice_id": "abc"})["voice_id"] == "abc"
     with pytest.raises(ValueError, match="no tiene voz"):
         montaje_mf.catalogue_voice(tmp_path, {"canal": "nadie"})
+
+
+def test_what_would_fail_late_fails_before_any_download_or_voice(ctx, tmp_path, monkeypatch):
+    """Revisión 27-11, E4: without a narrator voice the montage failed after paying the downloads; an entry with no
+    sequence failed after paying the voice. Voice, clip cap and footage per entry are checked first."""
+
+    fetched, spoken = [], []
+
+    def counting_fetch(video_id, start, length, target):
+        fetched.append(video_id)
+        if video_id == "src2":                        # the second entry's footage fails to download
+            return None
+        return fetch(tmp_path)(video_id, start, length, target)
+
+    def counting_voice(text, target):
+        spoken.append(text)
+        return _voice(text, target)
+
+    # 1. no voice on the channel: nothing downloaded
+    monkeypatch.setattr("pipeline.tts.voice_for_video", lambda c: None)
+    with pytest.raises(ValueError, match="voz"):
+        montaje_mf.run(ctx.root, "top3", fetch_fn=counting_fetch, transcribe=transcribe, render=False)
+    assert fetched == []
+    # 2. a clip cap too short for a sequence: nothing downloaded
+    (ctx.root / "config.yaml").write_text("content: {max_third_party_seconds: 3}\nmaterial_first: {max_mb: 500}\n")
+    with pytest.raises(ValueError, match="tope"):
+        montaje_mf.run(ctx.root, "top3", fetch_fn=counting_fetch, transcribe=transcribe, speak=counting_voice,
+                       render=False)
+    assert fetched == []
+    (ctx.root / "config.yaml").write_text("content: {max_third_party_seconds: 45}\nmaterial_first: {max_mb: 500}\n")
+    # 3. an entry whose blocks bring no sequence at all: nothing downloaded
+    blocks = _blocks()
+    blocks_without = [b for b in blocks if not (b["type"] == "secuencia" and b["source"] == "src3")]
+    ctx.write_json("bloques.json", {"title": "T", "kind": "top", "blocks": blocks_without})
+    with pytest.raises(ValueError, match="Caso 3"):
+        montaje_mf.run(ctx.root, "top3", fetch_fn=counting_fetch, transcribe=transcribe, speak=counting_voice,
+                       render=False)
+    assert fetched == []
+    # 4. an entry whose sequences all failed to download: stops before any voice is paid
+    ctx.write_json("bloques.json", {"title": "T", "kind": "top", "blocks": blocks})
+    with pytest.raises(ValueError, match="Caso 2"):
+        montaje_mf.run(ctx.root, "top3", fetch_fn=counting_fetch, transcribe=transcribe, speak=counting_voice,
+                       render=False)
+    assert fetched and spoken == []
