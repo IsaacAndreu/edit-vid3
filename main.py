@@ -155,6 +155,8 @@ def _parser() -> argparse.ArgumentParser:
                         help="Modo «material primero»: busca y lee el material real del tema → work/VIDEO/expediente.json.")
     target.add_argument("--bloques", metavar="VIDEO",
                         help="Modo «material primero»: el guion por bloques desde su expediente → work/VIDEO/bloques.json.")
+    target.add_argument("--material-cola", action="store_true",
+                        help="Hace los pasos de «material primero» pedidos desde el estudio (sin el vigilante en marcha)")
     target.add_argument("--montar", metavar="VIDEO",
                         help="Modo «material primero»: baja los tramos, comprueba las declaraciones, voz del narrador, "
                              "gancho, montaje y render desde sus bloques.")
@@ -375,6 +377,10 @@ def pending_slugs(root: Path = PROJECT_ROOT) -> list[str]:
             if tts.generating(d):                # being made in the background: the next video goes first
                 continue
         if (d / HOLD).is_file():           # «Quitar de la cola» in the studio
+            continue
+        from pipeline.material_cola import is_material
+
+        if is_material(d):                 # «material primero»: its own steps (material_cola), never this pipeline
             continue
         if quota_wait(d):                  # waiting for the API quota reset: the others go on
             continue
@@ -960,9 +966,29 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
 
         threading.Thread(target=loop, name="radar", daemon=True).start()
 
+    def material() -> None:                  # «material primero»: the steps asked from the studio, one at a time
+        import threading
+
+        def loop() -> None:
+            from pipeline import material_cola
+
+            while True:
+                try:
+                    if not (root / "out" / "_pausa").is_file():
+                        material_cola.run_next(root)
+                except Exception as error:       # never stops the watcher
+                    print(f"Material primero: {type(error).__name__}: {error}")
+                try:
+                    time.sleep(30)
+                except KeyboardInterrupt:        # the watcher is stopping
+                    return
+
+        threading.Thread(target=loop, name="material-primero", daemon=True).start()
+
     beat()
     voices()
     radar_thread()
+    material()
     while True:
         (root / "out").mkdir(parents=True, exist_ok=True)
         (root / "out" / "_vigilar.latido").write_text(datetime.now().isoformat(timespec="seconds"))   # web: «vigilando»
@@ -1785,6 +1811,40 @@ def _stop_signals() -> None:
             pass
 
 
+def _material_step(args: argparse.Namespace) -> None:
+    """`--expediente`, `--bloques` or `--montar`: one step of a «material primero» video."""
+
+    if args.expediente:
+        from pipeline import expediente
+
+        result = expediente.run(PROJECT_ROOT, args.expediente)
+        for row in result["summary"]["items"]:
+            print(f"{row['n']}. {row['name']}: {row['sources']} fuentes · {row['statements']} declaraciones "
+                  f"({row['named']} con nombre de la fuente) · {row['footageSeconds']} s de metraje · {row['facts']} datos")
+        for name in result["summary"]["weak"]:
+            print(f"   poco material: {name}")
+        print(f"Unidades de API: {result['apiUnits']}")
+        return
+    if args.bloques:
+        from pipeline import bloques
+        from pipeline.context import RunContext as BlocksContext      # an alias: «RunContext» stays main()'s global
+
+        result = bloques.write(BlocksContext.create(args.bloques, root=PROJECT_ROOT))
+        est = result["estimate"]
+        print(f"{len(result['blocks'])} bloques · {est['minutes']} min · voz ajena {round(est['otherVoiceShare'] * 100)} % · "
+              f"{est['clips']} tramos a bajar (~{est['downloadMB']} MB por el proxy)")
+        for note in result["notes"]:
+            print(f"   {note}")
+        return
+    if args.montar:
+        from pipeline import montaje_mf
+
+        summary = montaje_mf.run(PROJECT_ROOT, args.montar)
+        print(f"Montado: {summary['seconds']} s · {summary['clips']} tramos · gancho de {summary['hookCuts']} cortes · "
+              f"{summary['dubbed']} declaraciones dobladas → out/{args.montar}/")
+        return
+
+
 def main() -> None:
     args = _parser().parse_args()
     _stop_signals()
@@ -2048,34 +2108,22 @@ def main() -> None:
         report = formula.montage(PROJECT_ROOT, formula.load(PROJECT_ROOT, args.formula_montaje), confirm=True)
         print(f"Montaje de {args.formula_montaje}: {report['measured'].get('montage')}")
         return
-    if args.expediente:
-        from pipeline import expediente
+    for step in ("expediente", "bloques", "montar"):             # «material primero»: the step tells how it ended
+        if getattr(args, step):
+            from pipeline import material_cola
 
-        result = expediente.run(PROJECT_ROOT, args.expediente)
-        for row in result["summary"]["items"]:
-            print(f"{row['n']}. {row['name']}: {row['sources']} fuentes · {row['statements']} declaraciones "
-                  f"({row['named']} con nombre de la fuente) · {row['footageSeconds']} s de metraje · {row['facts']} datos")
-        for name in result["summary"]["weak"]:
-            print(f"   poco material: {name}")
-        print(f"Unidades de API: {result['apiUnits']}")
-        return
-    if args.bloques:
-        from pipeline import bloques
-        from pipeline.context import RunContext as BlocksContext      # an alias: «RunContext» stays main()'s global
+            try:
+                _material_step(args)
+            except BaseException as error:
+                material_cola.finish(PROJECT_ROOT, getattr(args, step), step, error=_describe(error)
+                                     if isinstance(error, Exception) else f"cortado ({type(error).__name__})")
+                raise
+            material_cola.finish(PROJECT_ROOT, getattr(args, step), step)
+            return
+    if args.material_cola:
+        from pipeline import material_cola
 
-        result = bloques.write(BlocksContext.create(args.bloques, root=PROJECT_ROOT))
-        est = result["estimate"]
-        print(f"{len(result['blocks'])} bloques · {est['minutes']} min · voz ajena {round(est['otherVoiceShare'] * 100)} % · "
-              f"{est['clips']} tramos a bajar (~{est['downloadMB']} MB por el proxy)")
-        for note in result["notes"]:
-            print(f"   {note}")
-        return
-    if args.montar:
-        from pipeline import montaje_mf
-
-        summary = montaje_mf.run(PROJECT_ROOT, args.montar)
-        print(f"Montado: {summary['seconds']} s · {summary['clips']} tramos · gancho de {summary['hookCuts']} cortes · "
-              f"{summary['dubbed']} declaraciones dobladas → out/{args.montar}/")
+        print(f"Material primero: {material_cola.run_pending(PROJECT_ROOT)} paso(s) hechos")
         return
     if args.catalogo_juego:
         from pipeline import catalogo_juego

@@ -1558,6 +1558,21 @@ def background(root: Path, name: str, args: list[str]) -> dict[str, Any]:
     return {"ok": True, "running": True}
 
 
+def material_step(root: Path, slug: str, step: str) -> dict[str, Any]:
+    """A «material primero» step asked from the studio: written on disk for the queue (pipeline/material_cola.py);
+    without the watcher running, that queue runs in the background now. A partner's step counts as one of their jobs."""
+
+    from . import limites, material_cola
+
+    who = str(getattr(_PERSON, "who", "") or "")
+    if who:
+        limites.charge(root, who, [], limites.kind(f"{step}-{slug}"))
+    state = material_cola.request(root, slug, step, by=who)
+    if not watcher_alive(root):
+        background(root, "material-cola", ["--material-cola"])
+    return {"ok": True, "running": True, "state": state}
+
+
 def job_state(root: Path, name: str) -> dict[str, Any]:
     job = _JOBS.get(name)
     log = root / "out" / "_tareas" / f"{name}.log"
@@ -2415,7 +2430,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
 
                     return self._ok({"videos": expediente.videos(root), "channels": channels(root)})
                 if match := re.fullmatch(r"/api/material-primero/([^/]+)", path):
-                    from . import expediente
+                    from . import expediente, material_cola
                     from .context import RunContext as MaterialContext  # an alias: never shadow the handler's name
 
                     slug = urllib.parse.unquote(match.group(1))
@@ -2424,7 +2439,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                                      "bloques": _json(work / "bloques.json"),
                                      "montaje": _json(work / "montaje_mf.json"),
                                      "hasVideo": (root / "out" / slug / "video-final.mp4").is_file(),
-                                     "jobs": {n: job_state(root, f"{n}-{slug}") for n in ("expediente", "bloques", "montar")}})
+                                     "state": material_cola.status(root, slug),
+                                     "watcher": watcher_alive(root), "jobs": material_cola.jobs(root, slug)})
                 if path == "/api/radar-semanal":            # nichos-fórmula en inglés de la semana (radar_semanal.py)
                     return self._ok(weekly_radar(root))
                 if path == "/api/recomendaciones":          # «Qué hacer ahora»: empezar, doblar, dejar o cambiar
@@ -2956,18 +2972,15 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                                              str(body.get("kind") or "top"), int(body.get("count") or 5),
                                              float(body.get("minutes") or 6), str(body.get("tone") or ""),
                                              [str(l) for l in (body.get("links") or [])])
-                    return self._ok({"slug": slug, **background(root, f"expediente-{slug}", [f"--expediente={slug}"])})
+                    return self._ok({"slug": slug, **material_step(root, slug, "expediente")})
                 if match := re.fullmatch(r"/api/material-primero/([^/]+)/investigar", path):    # the research again
-                    slug = urllib.parse.unquote(match.group(1))
-                    return self._ok(background(root, f"expediente-{slug}", [f"--expediente={slug}"]))
+                    return self._ok(material_step(root, urllib.parse.unquote(match.group(1)), "expediente"))
                 if match := re.fullmatch(r"/api/material-primero/([^/]+)/bloques", path):   # the script by blocks
-                    slug = urllib.parse.unquote(match.group(1))
-                    return self._ok(background(root, f"bloques-{slug}", [f"--bloques={slug}"]))
+                    return self._ok(material_step(root, urllib.parse.unquote(match.group(1)), "bloques"))
                 if match := re.fullmatch(r"/api/material-primero/([^/]+)/montar", path):   # {confirm}: after the MB
-                    slug = urllib.parse.unquote(match.group(1))
                     if not body.get("confirm"):
                         raise ValueError("Confirma antes los MB que va a bajar por el proxy")
-                    return self._ok(background(root, f"montar-{slug}", [f"--montar={slug}"]))
+                    return self._ok(material_step(root, urllib.parse.unquote(match.group(1)), "montar"))
                 if match := re.fullmatch(r"/api/material-primero/([^/]+)/bloque", path):    # {position, action, ref}
                     from . import bloques
                     from .context import RunContext as BlocksContext    # an alias: never shadow the handler's name

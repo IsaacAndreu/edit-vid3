@@ -1031,3 +1031,38 @@ Medido en el servidor: 454 GB ocupados; `out` 199 GB (`video-final` 115, `video-
 - `main.exit_status`: un proceso que en este intento dejó escrita su espera (`.espera-cuota`) y luego murió de otra forma
   cuenta como espera, no como fallo, y no cuenta para el cortacircuitos.
 - Prueba: `tests/test_espera_no_es_fallo.py`. Sin comprobar sin el servidor: qué hilo nativo aborta al cerrar.
+
+## Revisión 27-11 · Bloque E («material primero»): puntos 1, 2, 4, 6 y la cola
+
+- **E1 · Idioma.** Cada fuente del expediente guarda su código de idioma (`language`) aparte de cómo se sacaron las
+  palabras (`subtitles`: «subtítulos», «transcrito (…)» o el código). Los subtítulos del análisis, sin idioma propio,
+  lo deducen de las palabras (`doblaje.language_of`). A Whisper solo le llega un código de dos letras o nada
+  (`expediente.language_code`). Los expedientes viejos se leen igual. Una declaración con idioma desconocido usa su
+  traducción al doblar. Prueba: `test_expediente.py::test_the_language_code_travels_apart…`.
+- **E2 · Frases más largas que el tope.** `bloques.check` recorta la frase y su traducción en la misma proporción que el
+  clip (`leading_words`, la entera en `saidFull`). `best_match` ya no lee más allá de las palabras del clip, y la
+  comprobación del montaje acepta frases de 2-3 palabras (`min_words=2`; el gancho clásico sigue en 4).
+  Prueba: `test_bloques.py::test_a_statement_longer_than_the_cap…`.
+- **E4 · Fallar antes de gastar.** `montaje_mf.run` comprueba, antes de bajar nada: la voz del narrador, las voces de
+  doblaje, el tope de clip (≥ 6 s, `material_first.min_cap_seconds`; también antes de pagar los bloques) y que cada
+  puesto narrado tenga secuencias. Tras bajar, que cada puesto tenga alguna antes de pagar la voz.
+  Prueba: `test_montaje_mf.py::test_what_would_fail_late…`.
+- **E6 · Cortes viejos.** Los cortes se nombran por clip, desplazamiento y duración (`cut_name`), y los tramos bajados por
+  fuente, inicio y duración. Prueba: `test_montaje_mf.py::test_a_second_montage_never_reuses…`.
+- **E5 · En la cola, con estado en disco** (`pipeline/material_cola.py`, `work/<vídeo>/material_primero.json`).
+  - El estudio solo pide el paso.
+  - El vigilante lo hace en un hilo propio, de uno en uno: con el turno de descargas para expediente y montaje, con un
+    plazo por paso (`material_first.limit_minutes`: 90/30/240 min) y con aviso si falla o se pasa del plazo.
+  - El dueño del estado es el proceso del paso, que apunta él mismo cómo acabó, aunque el vigilante se reinicie.
+    Un paso cortado por un reinicio vuelve a la cola, hasta 3 veces.
+  - Sin vigilante, el estudio lanza `main.py --material-cola`.
+  - La cola clásica nunca toma un vídeo de «material primero».
+  - La página distingue en cola, haciéndose, interrumpido y fallo (con su motivo), en cualquier paso.
+  - Prueba: `tests/test_material_cola.py`.
+- **Sin hacer** (orden del plan): 3, 7-13 y 14, y el top de 3 real que el dueño tiene que ver entero, con la
+  comprobación de servidor del plan.
+- **Sin comprobar sin el servidor:**
+  - que Whisper acepta el código en un clip real;
+  - cuánto tarda cada paso frente a su plazo;
+  - que el turno de descargas no frena la cola clásica más de lo razonable (el montaje lo tiene durante todo el paso,
+    también durante el render).
