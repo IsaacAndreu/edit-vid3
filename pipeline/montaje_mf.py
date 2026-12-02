@@ -125,7 +125,8 @@ def verify(blocks: list[dict[str, Any]], clips: dict[int, dict[str, Any]], trans
         if block["type"] != "declaracion" or pos not in clips:
             continue
         try:
-            match = best_match(transcribe(clips[pos]["path"], language_code(block.get("lang"))), block["said"])
+            match = best_match(transcribe(clips[pos]["path"], language_code(block.get("lang"))), block["said"],
+                               min_words=2)
         except Exception as error:
             log(f"   bloque {pos}: no se pudo comprobar la declaración ({str(error)[:100]}); fuera")
             match = None

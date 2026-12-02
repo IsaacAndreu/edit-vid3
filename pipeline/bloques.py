@@ -63,6 +63,16 @@ ORDER_RULE = ("El ORDEN del top tiene que poder justificarse con un dato del exp
               "kilómetros): elige el criterio, ordena por él (del puesto más bajo al número 1) y dilo en la narración.")
 
 
+def leading_words(text: str | None, share: float) -> str | None:
+    """The first `share` of a sentence's words (cut where a clip cut to the cap stops talking), with «…»."""
+
+    if not text:
+        return text
+    words = text.split()
+    keep = max(1, round(len(words) * max(0.0, min(1.0, share))))
+    return text if keep >= len(words) else " ".join(words[:keep]).rstrip(",;:") + "…"
+
+
 def _code(source: dict[str, Any]) -> str:
     """A source's language code: its own, or (case files made before it existed) «subtitles» when that was one."""
 
@@ -131,10 +141,17 @@ def check(raw: dict[str, Any], index: dict[str, dict[str, Any]], cap: float, kin
                 notes.append(f"quitada una declaración que no está en el expediente ({raw_block.get('ref')})")
                 continue
             who = seg.get("speaker") or {}
+            translation = " ".join(str(raw_block.get("translation") or "").split())[:600] or None
+            said, end = seg["said"], min(seg["end"], seg["start"] + cap)
+            share = (end - seg["start"]) / max(0.1, seg["end"] - seg["start"])
+            trimmed = share < 0.98             # the clip is cut to the cap: so are the words it can say
+            if trimmed:
+                said, translation = leading_words(said, share), leading_words(translation, share)
             blocks.append({"type": "declaracion", "ref": seg["id"], "source": seg["source"], "url": seg.get("url"),
-                           "channel": seg.get("channel"), "start": seg["start"], "end": min(seg["end"], seg["start"] + cap),
-                           "said": seg["said"], "lang": seg.get("lang"),
-                           "translation": " ".join(str(raw_block.get("translation") or "").split())[:600] or None,
+                           "channel": seg.get("channel"), "start": seg["start"], "end": end,
+                           "said": said, "lang": seg.get("lang"), "trimmed": trimmed,
+                           **({"saidFull": seg["said"]} if trimmed else {}),
+                           "translation": translation,
                            "speaker": who.get("name") or None, "role": who.get("role") or "otro",
                            "gender": who.get("gender"), "seen": seg.get("seen") or ""})
         elif kind_ == "secuencia":
