@@ -64,7 +64,8 @@ def fetch_clips(ctx: Any, blocks: list[dict[str, Any]], fetch_fn: Callable[[str,
     for pos, block in enumerate(blocks):
         if block["type"] not in ("declaracion", "secuencia"):
             continue
-        target = folder / f"{pos:03d}-{block['source']}-{block['start']:.1f}.mp4"
+        # by what it is (source, start, length), never by its place: blocks change between montages
+        target = folder / f"{block['source']}-{float(block['start']):.1f}-{float(block['end'] - block['start']):.1f}.mp4"
         info = fetch_fn(block["source"], float(block["start"]), float(block["end"] - block["start"]), target)
         if not info:
             log(f"   bloque {pos} ({block['type']}): no se pudo bajar {block['source']} {block['start']:.0f}-{block['end']:.0f} s")
@@ -186,6 +187,15 @@ def default_speak(ctx: Any) -> Callable[[str, Path], Path]:
 
 # --- the montage ----------------------------------------------------------------------------------------------------
 
+def cut_name(source: Path, offset: float, seconds: float) -> str:
+    """A cut's file by its clip, offset and length (cut-NNN by order took another shot's cut on a second montage)."""
+
+    import hashlib
+
+    key = f"{Path(source).name}|{offset:.3f}|{seconds:.3f}"
+    return f"cut-{hashlib.sha1(key.encode()).hexdigest()[:12]}.mp4"
+
+
 def cut(source: Path, target: Path, offset: float, seconds: float) -> Path:
     """A piece of a downloaded clip, exact, with its sound (the same normaliser as the cold open)."""
 
@@ -239,7 +249,7 @@ class Builder:
     def footage(self, path: Path, offset: float, seconds: float, channel: str, volume: float, original: bool = False,
                 text: str = "") -> int:
         self.n += 1
-        piece = self.cut_fn(path, self.ctx.work_dir / "media_mf" / f"cut-{self.n:03d}.mp4", offset, seconds)
+        piece = self.cut_fn(path, self.ctx.work_dir / "media_mf" / cut_name(path, offset, seconds), offset, seconds)
         frames = max(1, round(seconds * FPS))
         self.shots.append({"id": f"m{self.n:03d}", "type": "broll", "from": self.frame, "durationInFrames": frames,
                            "text": text, "coldOpen": original,
