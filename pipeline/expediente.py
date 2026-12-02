@@ -178,9 +178,17 @@ def clean_segments(raw: dict[str, Any], words: list[tuple[str, float, float]], v
     return out
 
 
+def language_code(value: Any) -> str:
+    """A two-letter language code, or '' (never «subtítulos» or «transcrito (…)», which Whisper rejects)."""
+
+    text = str(value or "").strip().lower()
+    return text if re.fullmatch(r"[a-z]{2}", text) else ""
+
+
 def subtitles(youtube: Any, video_id: str, languages: list[str]) -> tuple[list[tuple[str, float, float]], str]:
-    """Timed words of a source and the language they came in ([] when it has none): the captions the analysis reads
-    (youtube.captions, through the video's session: these do come on the server), then the subtitle file."""
+    """Timed words of a source and how they came ([] when it has none): the captions the analysis reads
+    (youtube.captions, through the video's session: these do come on the server) → «subtítulos», then the subtitle
+    file → its language code. The code of the first is guessed from the words (spoken_language)."""
 
     from .quotes import parse_vtt, timed_words
 
@@ -202,6 +210,14 @@ def subtitles(youtube: Any, video_id: str, languages: list[str]) -> tuple[list[t
             if words:
                 return words, lang
     return [], ""
+
+
+def spoken_language(words: list[tuple[str, float, float]]) -> str:
+    """The language of some timed words by their short common words ('' if they are too few to tell)."""
+
+    from .doblaje import language_of
+
+    return language_of(" ".join(w for w, _, _ in words))
 
 
 AUDIO_MB_PER_MINUTE = 1.0          # the audio alone (m4a ~128 kb/s), what a transcription needs
@@ -300,6 +316,7 @@ def build(ctx: Any, title: str, kind: str = "top", count: int = 5, minutes: floa
         for video in chosen:
             languages = [str(item.get("language") or "en")[:2], "es", "en"]
             words, lang = subtitles(youtube, video["id"], languages) if youtube is not None else ([], "")
+            code = language_code(lang) or spoken_language(words)
             seconds = float(video.get("duration") or 0)
             audio_mb = seconds / 60 * AUDIO_MB_PER_MINUTE
             if (not words and youtube is not None and cfg.get("transcribe_audio", True)
@@ -309,13 +326,15 @@ def build(ctx: Any, title: str, kind: str = "top", count: int = 5, minutes: floa
                     words = (transcribe_fn or (lambda vid, secs, lg: transcribe_audio(ctx, youtube, vid, secs, lg)))(
                         video["id"], seconds, languages[0])
                     lang = f"transcrito ({round(audio_mb)} MB de audio)" if words else ""
+                    code = language_code(languages[0]) if words else ""
                     audio_spent += audio_mb
                 except Exception as error:
                     notes.append(f"{video['id']}: no se pudo transcribir su audio ({str(error)[:80]})")
             scenes = scenes_fn(video) if scenes_fn else []
             entry = {"id": video["id"], "url": f"https://www.youtube.com/watch?v={video['id']}", "title": video.get("title"),
                      "channel": video.get("channel"), "kind": video.get("kind"), "duration": video.get("duration"),
-                     "views": video.get("views"), "subtitles": lang or None, "segments": [], "eventMatch": None}
+                     "views": video.get("views"), "subtitles": lang or None, "language": code,
+                     "segments": [], "eventMatch": None}
             if not words and not scenes:
                 entry["note"] = "sin subtítulos: para usar sus declaraciones habría que bajar su audio y transcribirlo"
                 sources.append(entry)

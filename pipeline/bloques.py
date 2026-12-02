@@ -63,6 +63,14 @@ ORDER_RULE = ("El ORDEN del top tiene que poder justificarse con un dato del exp
               "kilómetros): elige el criterio, ordena por él (del puesto más bajo al número 1) y dilo en la narración.")
 
 
+def _code(source: dict[str, Any]) -> str:
+    """A source's language code: its own, or (case files made before it existed) «subtitles» when that was one."""
+
+    from .expediente import language_code
+
+    return language_code(source.get("language")) or language_code(source.get("subtitles"))
+
+
 def segment_index(expediente: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Every segment of the case file by a short id: t1, t2… with its source and entry."""
 
@@ -73,7 +81,7 @@ def segment_index(expediente: dict[str, Any]) -> dict[str, dict[str, Any]]:
             for seg in src.get("segments") or []:
                 n += 1
                 out[f"t{n}"] = {**seg, "id": f"t{n}", "item": item["n"], "source": src["id"], "url": src.get("url"),
-                                "channel": src.get("channel"), "lang": src.get("subtitles")}
+                                "channel": src.get("channel"), "lang": _code(src)}
     return out
 
 

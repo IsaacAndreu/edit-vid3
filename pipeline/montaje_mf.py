@@ -117,6 +117,7 @@ def verify(blocks: list[dict[str, Any]], clips: dict[int, dict[str, Any]], trans
            minimum: float, log: Callable[[str], None] = print) -> dict[int, float]:
     """Each statement's clip transcribed against the case file's sentence; those under `minimum` are dropped."""
 
+    from .expediente import language_code
     from .quotes import best_match
 
     scores: dict[int, float] = {}
@@ -124,7 +125,7 @@ def verify(blocks: list[dict[str, Any]], clips: dict[int, dict[str, Any]], trans
         if block["type"] != "declaracion" or pos not in clips:
             continue
         try:
-            match = best_match(transcribe(clips[pos]["path"], str(block.get("lang") or "")), block["said"])
+            match = best_match(transcribe(clips[pos]["path"], language_code(block.get("lang"))), block["said"])
         except Exception as error:
             log(f"   bloque {pos}: no se pudo comprobar la declaración ({str(error)[:100]}); fuera")
             match = None
@@ -476,7 +477,7 @@ def dub(ctx: Any, blocks: list[dict[str, Any]], clips: dict[int, dict[str, Any]]
     out = {}
     for pos, voice in voices.items():
         block = blocks[pos]
-        text = block.get("translation") if (block.get("lang") or "es") != "es" else ""
+        text = block.get("translation") if block.get("lang") != "es" else ""   # unknown language: its translation
         if pos not in clips or not text:
             continue                                  # already in Spanish, or no translation: subtitles only
         target = folder / f"{hashlib.sha1((text + json.dumps(voice, sort_keys=True)).encode()).hexdigest()[:12]}.mp3"

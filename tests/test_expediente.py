@@ -207,3 +207,44 @@ def test_each_owner_link_is_its_entry_and_results_about_something_else_are_dropp
     assert "cada enlace ES un puesto" in seen["plan"] and "Long police chase ends in crash" in seen["plan"]
     ids = [s["id"] for s in result["items"][0]["sources"]]
     assert ids[0] == "ownlink0001" and "anime1" not in ids and any("de otra cosa" in n for n in result["notes"])
+
+
+def test_the_language_code_travels_apart_from_how_the_words_were_got(tmp_path):
+    """Revisión 27-11, E1: «subtítulos» or «transcrito (…)» was stored as the language and reached Whisper as
+    language=, which rejects it, so the montage's check threw every statement away."""
+    from pipeline import bloques, montaje_mf
+
+    (tmp_path / "config.yaml").write_text("material_first: {sources_per_item: 3, keep_for_queue: 0, audio_mb: 15}\n")
+    ctx = RunContext.create("top1", root=tmp_path)
+    english = ("we were chasing him for twenty minutes and he would not stop the car so we had to use the spikes "
+               "and then he ran into the field and we got him there with the dog it was a long night for all of us")
+
+    class Captions(YouTube):
+        def captions(self, video_id):                  # the analysis' captions carry no language of their own
+            return [(10.0, 14.0, english)] if video_id == "orig1" else []
+
+        def subtitle_file(self, video_id, lang):
+            return None
+
+    result = expediente.build(ctx, "Top persecuciones", count=1, api=API(), youtube=Captions(tmp_path), ask=ask,
+                              transcribe_fn=lambda vid, secs, lang: [("we", 1.0, 1.5), ("chased", 1.5, 2.0)])
+    sources = {s["id"]: s for s in result["items"][0]["sources"]}
+    assert sources["orig1"]["subtitles"] == "subtítulos" and sources["orig1"]["language"] == "en"
+    assert sources["news1"]["subtitles"].startswith("transcrito") and sources["news1"]["language"] == "en"
+    index = bloques.segment_index(result)
+    assert {seg["lang"] for seg in index.values()} == {"en"}
+    # an old case file on the server: only the description, no code → no language, never the description
+    old = {"items": [{"n": 1, "sources": [{"id": "a", "subtitles": "transcrito (10 MB de audio)",
+                                           "segments": [{"type": "declaracion", "start": 1, "end": 3, "said": "hi"}]},
+                                          {"id": "b", "subtitles": "subtítulos",
+                                           "segments": [{"type": "declaracion", "start": 1, "end": 3, "said": "yo"}]},
+                                          {"id": "c", "subtitles": "fr",
+                                           "segments": [{"type": "declaracion", "start": 1, "end": 3, "said": "oui"}]}]}]}
+    assert [seg["lang"] for seg in bloques.segment_index(old).values()] == ["", "", "fr"]
+    heard = []
+    blocks = [{"type": "declaracion", "lang": "subtítulos", "said": "get out of the car now"}]
+    montaje_mf.verify(blocks, {0: {"path": tmp_path / "c.mp4"}},
+                      lambda path, lang: heard.append(lang) or [("get", 0, .2), ("out", .2, .4), ("of", .4, .5),
+                                                               ("the", .5, .6), ("car", .6, .8), ("now", .8, 1)],
+                      0.5, log=lambda *a: None)
+    assert heard == [""]                               # whatever reaches Whisper is a code or nothing
