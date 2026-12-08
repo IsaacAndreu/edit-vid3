@@ -410,6 +410,10 @@ graphics:                          # gráficos animados elegidos del guion (mapa
   #                               apareció el cuerpo) salen como mapa grabado: país en mostaza, puntos con cinta, ruta
   #                               discontinua, tarjeta «FIG. NN» con el titular y la fecha dicha en letras recortadas.
   #                               Apagado por defecto (cambia lo que sale en pantalla); el mapa «pins» no cambia.
+  # style: recortes                # el tema entero entre clips: los mapas como arriba y además la noticia, la prensa y
+  #                               el artículo como recortes de periódico (con la foto de la persona en una pegatina),
+  #                               y dos gráficos propios: «hora» (reloj con la hora dicha) y «documento» (testamento,
+  #                               carta, confesión… con su pluma). Apagado por defecto.
   # satellite_maps: false = mapas oscuros de siempre; por defecto los mapas planos llevan debajo imagen real de
   # satélite (Sentinel-2 de EOX, CC BY 4.0, con su crédito en pantalla).
   # score: nota desglosada (D + E − penalización) · press: recortes de prensa · rule: página del reglamento

@@ -73,3 +73,77 @@ def test_the_camera_fits_far_places_and_crosses_the_date_line():
     _, wide = recortes._camera([(-74.0, 40.7), (139.7, 35.7)])
     _, near = recortes._camera([(-3.70, 40.42), (-3.60, 40.50)])
     assert 1.6 <= wide < near <= 60
+
+
+SCRIPT = ("Aquella noche, a las cuatro de la madrugada, la vecina oyó un golpe. Días después apareció el testamento "
+          "firmado el 12 de marzo de 2001. El País tituló: detenido el sospechoso del crimen de la calle Mayor.")
+
+
+def test_the_pieces_are_off_with_only_the_map_style_and_on_with_the_whole_theme():
+    assert not recortes.pieces_active(Ctx({"map_style": "recortes"}))
+    assert recortes.pieces_active(Ctx({"style": "RECORTES"})) and recortes.active(Ctx({"style": "recortes"}))
+
+
+def test_the_clock_only_shows_an_hour_the_script_says():
+    ok = recortes.piece("hora", {"time": "04:00", "said": "a las cuatro de la madrugada", "title": "oyó un golpe"}, SCRIPT)
+    assert ok == {"type": "hora", "time": "4:00", "said": "a las cuatro de la madrugada", "title": "oyó un golpe"}
+    # an hour nobody said, a time that is not a time, minutes not said, a phrase not in the script, an invented title
+    assert recortes.piece("hora", {"time": "5:00", "said": "a las cuatro de la madrugada"}, SCRIPT) is None
+    assert recortes.piece("hora", {"time": "de madrugada", "said": "a las cuatro de la madrugada"}, SCRIPT) is None
+    assert recortes.piece("hora", {"time": "4:20", "said": "a las cuatro de la madrugada"}, SCRIPT) is None
+    assert recortes.piece("hora", {"time": "4:00", "said": "a las cuatro de la tarde"}, SCRIPT) is None
+    assert recortes.piece("hora", {"time": "4:00", "said": "a las cuatro de la madrugada", "title": "el asesino entró"},
+                          SCRIPT)["title"] is None
+    assert recortes.piece("hora", {"time": "16:00", "said": "a las cuatro de la madrugada"}, SCRIPT)["time"] == "16:00"
+
+
+def test_the_document_keeps_its_said_title_and_drops_an_invented_date():
+    doc = recortes.piece("documento", {"title": "el testamento firmado", "date": "3 de abril de 1999"}, SCRIPT)
+    assert doc == {"type": "documento", "title": "el testamento firmado", "date": None}
+    assert recortes.piece("documento", {"title": "la carta de despedida"}, SCRIPT) is None
+    assert recortes.piece("documento", {"title": ""}, SCRIPT) is None
+    assert recortes.piece("documento", {"title": "testamento", "date": "12 de marzo de 2001"}, SCRIPT)["date"] == "12 de marzo de 2001"
+
+
+def test_news_press_and_pieces_become_valid_paper_scenes():
+    news = {"type": "news", "headline": "Detenido el sospechoso del crimen de la calle Mayor", "body": None, "date": "1994",
+            "outlet": "El País", "person": "Juan Pérez"}
+    scene = recortes.paper_scene(news, 6.0, {"src": "people/juan.png"})
+    kinds = [o["kind"] for o in scene["overlays"]]
+    assert scene["type"] == "atlas-blank" and kinds == ["clipping", "sticker", "ransom"]
+    assert scene["overlays"][1]["src"] == "people/juan.png" and scene["overlays"][1]["tag"] == "JUAN PÉREZ"
+    assert _valid(scene, 6.0, "zz-test-recortes-news") is None
+    # no photo (the person has no cutout) and a short graphic: the clipping alone, centred
+    short = recortes.paper_scene({**news, "person": None}, 3.0, None)
+    assert [o["kind"] for o in short["overlays"]] == ["clipping"] and short["overlays"][0]["x"] == 0.5
+    press = {"type": "press", "items": [{"headline": "Uno", "outlet": None, "date": None}, {"headline": ""},
+                                        {"headline": "Dos", "outlet": "ABC", "date": "1995"}]}
+    scene = recortes.paper_scene(press, 5.0)
+    assert [o["headline"] for o in scene["overlays"]] == ["Uno", "Dos"] and scene["overlays"][1]["sub"] == "ABC · 1995"
+    assert _valid(scene, 5.0, "zz-test-recortes-press") is None
+    assert recortes.paper_scene({"type": "press", "items": [{"headline": None}]}, 5.0) is None
+    for piece in (recortes.piece("hora", {"time": "4:00", "said": "a las cuatro de la madrugada"}, SCRIPT),
+                  recortes.piece("documento", {"title": "testamento", "date": "12 de marzo de 2001"}, SCRIPT)):
+        assert _valid(recortes.paper_scene(piece, 6.0), 6.0, f"zz-test-recortes-{piece['type']}") is None
+    assert recortes.paper_scene({"type": "chart"}, 6.0) is None
+
+
+def test_the_planner_offers_the_clock_and_the_document_only_with_the_theme(tmp_path, monkeypatch):
+    from pipeline import graphics
+    from pipeline.context import RunContext
+
+    asked = {}
+
+    def fake(ctx, **kwargs):
+        asked["system"] = kwargs["system"]
+        return {"graphics": []}
+
+    monkeypatch.setattr(graphics, "complete_json", fake)
+    sents = [{"n": i, "start": i * 5.0, "end": i * 5.0 + 4.5, "text": "Frase."} for i in range(40)]
+    for config, offered in (("graphics:\n  map_style: recortes\n", False), ("", False),
+                            ("graphics:\n  style: recortes\n  types: [map, news]\n", True)):
+        (tmp_path / "config.yaml").write_text(config)
+        graphics.plan(RunContext.create("v", root=tmp_path), sents, 200.0)
+        allowed = asked["system"].split("Tipos permitidos en este canal:")[1].split("\n")[0]
+        assert ("hora" in allowed and "documento" in allowed and '"hora"' in asked["system"]) is offered, config
+    assert graphics.clean("hora", {"time": "4:00", "said": "a las cuatro de la madrugada"}, SCRIPT, None, set())["type"] == "hora"

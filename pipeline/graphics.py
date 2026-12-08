@@ -32,7 +32,7 @@ TYPES = ("map", "satellite", "compare", "chart", "timeline", "specs", "rank", "k
          "strobe", "replay", "standings", "podium", "race", "card", "plazo", "cambio", "scale", "receipt", "tier", "iceberg", "cita",
          "calendar",
          "search", "marker", "lens", "scroll", "news", "poster", "board", "post", "wanted", "phone", "gps",
-         "ficha", "prueba", "afirmacion", "lista")
+         "ficha", "prueba", "afirmacion", "lista", "hora", "documento")
 # The video-game graphics (the wanted stars, the in-game phone, the minimap marker): only for a channel about a video
 # game (pipeline/canal_juego.py) or one that lists them in graphics.types / its format's «tipos».
 GAME = ("wanted", "phone", "gps")
@@ -718,6 +718,10 @@ def clean(kind: str, data: dict[str, Any], text: str, ctx: RunContext, countries
         return {"type": "post", "author": author, "text": line, "platform": platform, "date": date}
     if kind in GAME:
         return game_graphic(kind, data, text)
+    if kind in ("hora", "documento"):                      # sólo el tema «recortes» (pipeline/recortes.py)
+        from .recortes import piece
+
+        return piece(kind, data, text)
     if kind in ARGUMENT:
         return argument_graphic(kind, data, text)
     if kind == "kinetic":
@@ -1175,10 +1179,13 @@ def plan(ctx: RunContext, sents: list[dict[str, Any]], duration: float, weak: se
     game = is_game_channel(ctx.config)
     listed = set(cfg.get("types") or []) | set(own)
     argument = game or bool(cfg.get("argument", False))
+    from .recortes import PIECES, PIECES_HINT, pieces_active
+
+    pieces = pieces_active(ctx)                     # graphics.style: recortes → el reloj y el documento
     allowed = [t for t in dict.fromkeys([*cfg.get("types", TYPES), *own, *(extra or []), *(GAME if game else ()),
-                                         *(ARGUMENT if argument else ())])
+                                         *(ARGUMENT if argument else ()), *(PIECES if pieces else ())])
                if t in TYPES and not (ranked and t == "rank") and (t not in GAME or game or t in listed)
-               and (t not in ARGUMENT or argument or t in listed)]
+               and (t not in ARGUMENT or argument or t in listed) and (t not in PIECES or pieces)]
     weak, strong = weak or set(), (strong or set()) - (weak or set())
     if weak:   # one more graphic per 3 weak sentences, within the channel's maximum
         count = min(int(cfg.get("max", 8)), count + len(weak) // 3)
@@ -1191,6 +1198,7 @@ def plan(ctx: RunContext, sents: list[dict[str, Any]], duration: float, weak: se
                                  + f"\nTipos permitidos en este canal: {', '.join(allowed)}."
                                  + (f"\n{str(ctx.format['graficos']).strip()}" if ctx.format.get("graficos") else "")
                                  + (f"\n{cfg['hint']}" if cfg.get("hint") else "")
+                                 + (f"\n{PIECES_HINT}" if pieces else "")
                                  + "\n" + CANDIDATES_HINT.format(ask=ask, count=count)
                                  + (f"\n{WEAK_HINT}" if weak else "")
                                  + (f"\n{STRONG_HINT}" if strong else "")).get("graphics", [])

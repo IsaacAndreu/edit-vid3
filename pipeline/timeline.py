@@ -814,6 +814,14 @@ def with_graphics(ctx: RunContext, words: WordsFile, shots: list[TimelineShot], 
                 graphic[side]["media"] = graphics.portrait(ctx, name, people)
                 if not graphic[side]["media"]:   # a brand or a product: its logo (the brand of «Xiaomi 14» is Xiaomi)
                     graphic[side]["logo"] = logo(ctx, name) or (logo(ctx, name.split()[0]) if " " in name else None)
+        from . import recortes
+
+        if graphic["type"] in recortes.PAPER_KINDS:     # graphics.style: recortes → recortes de periódico y pegatinas
+            paper = recortes.paper_graphic(ctx, graphic, (b - a) / fps, people) if recortes.pieces_active(ctx) else None
+            if paper:
+                graphic = paper
+            elif graphic["type"] in recortes.PIECES:
+                continue                                   # el reloj y el documento sólo existen en ese tema
         added.append(TimelineGroup.model_validate({"id": f"graphic-{n}", "kind": "graphic", "from": a,
                                                    "durationInFrames": b - a, "graphic": graphic}))
     from . import atlas, cine, mapas, simulacion, stickman
