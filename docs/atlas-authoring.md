@@ -228,6 +228,46 @@ Cada celda: punto más alto + margen, redondeado a 100 ft (31¹ = 31.100 ft). Da
 ```
 `zoom 1` = el globo entero; 3 ≈ un continente llena la pantalla. Las rutas siguen el círculo máximo.
 
+## Tema «recortes» (mapa grabado, letras recortadas, rotulador)
+
+Mapa grabado en gris sobre papel arrugado, una región en mostaza con rayado cruzado, tarjeta «FIG. NN» que se
+escribe a máquina, letras recortadas de revista, anotaciones a rotulador y pegatinas. Cada escena lleva
+`"theme": "recortes"`; un canal lo elige con `visual: {engine: storyboard, theme: recortes}` en su yaml.
+
+### atlas-engraved-map
+```json
+{ "type": "atlas-engraved-map", "theme": "recortes", "enter": "continuous",
+  "camera": [{ "at": {"t": 0}, "center": [-150, 63], "zoom": 4.6 }],
+  "regions": [{ "id": "alaska", "source": "atlas-data/shapes/alaska.geojson", "at": {"say": "next door"}, "label": "Alaska" },
+              { "id": "rusia", "country": "Russia", "at": {"t": 1}, "style": "outline" }],
+  "points": [{ "name": "WASHINGTON", "pos": [-77.04, 38.9], "at": {"say": "in Washington"} }],
+  "tags": [{ "text": "JUNEAU 1880", "pos": [-134.4, 58.3], "at": {"say": "gold"} }],
+  "labels": [{ "text": "Mar de Bering", "pos": [-178, 57.5], "style": "sea" },
+             { "text": "Estados Unidos", "pos": [-84, 40.6], "style": "country", "size": 80 }],
+  "circles": [{ "pos": [-152, 64], "at": {"say": "deal of the century"}, "size": 230 }],
+  "routes": [{ "id": "huida", "path": [[-3.70, 40.42], [-3.60, 40.50]], "at": {"t": 2}, "drawSeconds": 2, "style": "dashed", "accent": "ink" }] }
+```
+`zoom 1` = el mundo entero a lo ancho; 4 ≈ un país grande; 12 ≈ una región; 25-40 ≈ una ciudad. La costa es Natural
+Earth 50m (a más de zoom ~40 se ve gruesa). `regions`: un país por `country` (nombre en inglés) o un archivo por
+`source` (data `country` o `state`). `points` = punto negro con cinta mostaza; `tags` = cinta suelta en un sitio.
+`labels` sin `at` están desde el principio. Escenas seguidas del mismo sitio con `"enter": "continuous"`.
+
+### Superposiciones del tema
+```json
+{ "kind": "fig-card", "at": {"say": "the seller"}, "lines": [{ "text": "El vendedor:" }, { "text": "Rusia.", "at": {"say": "Russia"} }] }
+{ "kind": "ransom", "at": {"say": "seven point two million"}, "text": "$7.200.000", "x": 0.76, "y": 0.84, "size": 82, "underline": true, "kicker": "SE VENDIÓ POR" }
+{ "kind": "scribble", "shape": "text", "text": "FIRMADO.", "at": {"say": "signed"}, "x": 0.36, "y": 0.88 }
+{ "kind": "scribble", "shape": "circle", "at": {"t": 3}, "x": 0.5, "y": 0.5, "w": 0.2, "h": 0.15 }
+{ "kind": "sticker", "icon": "clock", "time": "4:00", "tag": "4 A.M.", "at": {"say": "four in the morning"}, "x": 0.76, "y": 0.42 }
+{ "kind": "sticker", "icon": "photo", "src": "materiales/caso/victima.jpg", "tag": "LA VÍCTIMA", "at": {"t": 2}, "x": 0.25, "y": 0.5, "size": 300 }
+{ "kind": "clipping", "headline": "La nevera de Seward", "sub": "La prensa se burla de la compra", "at": {"t": 5}, "x": 0.8, "y": 0.4 }
+```
+`fig-card` arriba a la izquierda, una por escena: se numera sola por orden (o `fig`); cada línea se escribe a máquina
+en su `at`. `ransom`: cada letra con su papel, fuente y giro (la misma cada vez; `seed` cambia la combinación).
+`scribble`: `text` (rotulador), `circle`, `underline` o `arrow` (nace a `w`,`h` de su punta `x`,`y`).
+`sticker`: `clock` (con `time`), `document` (hoja con pluma), `pin`, o `photo` con `src` (en blanco y negro, borde de
+papel). `clipping`: titular de periódico; `body` opcional (sin él, renglones grises): sólo titulares citados en el guion.
+
 ## 3D
 
 ### atlas-terrain-3d

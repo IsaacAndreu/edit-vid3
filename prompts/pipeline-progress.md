@@ -1067,15 +1067,23 @@ Medido en el servidor: 454 GB ocupados; `out` 199 GB (`video-final` 115, `video-
   - que el turno de descargas no frena la cola clásica más de lo razonable (el montaje lo tiene durante todo el paso,
     también durante el render).
 
-## Pendiente tras el bloque F · Tema «recortes» (pedido el 8-12)
+## 8-12 · Tema «recortes» (adelantado a petición del dueño)
 
-Referencia: un vídeo de mapa sobre la compra de Alaska (1867) que pasó el compañero de los vídeos de asesinatos. Para
-usarlo como gráficos dentro de vídeos con metraje (dónde pasó, fecha o cifra clave, prueba), no como vídeo entero:
+Referencia: un vídeo de mapa sobre la compra de Alaska (1867) que pasó el compañero de los vídeos de asesinatos.
+Hecho como tema nuevo del Atlas escrito por la IA (`--atlas-guion` / cola con `visual.engine: storyboard`):
 
-- mapa grabado en gris con una sola región en mostaza (hoy Atlas sólo tiene `paper` y `night`);
-- letras recortadas tipo nota de secuestro para fechas, cifras y frases;
-- tarjeta «FIG. NN» con el texto que se va escribiendo;
-- anotaciones a mano (círculo, palabra suelta) y pegatinas dibujadas; recorte de periódico.
+- `theme: recortes` (remotion/atlas/theme.ts, `RECORTES`): papel gris claro, tinta casi negra, mostaza `#D8B345`;
+  papel arrugado por encima de todo (remotion/data/papel-recortes.jpg, `scripts/atlas/papel_recortes.py`).
+- Escena `atlas-engraved-map`: Mercator en vectores (Natural Earth 50m) con mar rayado, anillos de costa, tierra
+  rayada, costa de plumilla, rejilla discontinua, regiones en mostaza con rayado cruzado, puntos con cinta mostaza,
+  cintas sueltas, nombres de país y mar, rutas y círculos a rotulador; cámara por keyframes y `continuous`.
+- Superposiciones: `fig-card` (FIG. NN, a máquina), `ransom` (letras recortadas), `scribble` (texto, círculo,
+  subrayado, flecha), `sticker` (reloj, documento con pluma, chincheta, foto en b/n), `clipping` (periódico).
+- `npm run atlas:data -- state <país> <región>`: silueta de un estado o provincia (Natural Earth admin-1 10m).
+- El canal lo elige con `visual: {engine: storyboard, theme: recortes}`: la IA recibe las reglas del tema y todas
+  las escenas salen en «recortes» aunque devuelva otro tema (`atlas_guion.apply_theme`).
+- Prueba: `storyboards/recortes-alaska.json` (42 s, muda) → out/recortes/recortes-alaska.mp4.
 
-Opción por canal, apagada por defecto, con el bucle de fotogramas contra la referencia. No empezar antes del top 3 de
-prueba y de terminar los bloques E y F.
+Fuera de esto: los gráficos del modo con metraje (vídeos de asesinatos con clips) no usan aún el tema; un vídeo de
+«recortes» es entero de mapa y piezas. Fuentes nuevas sólo para este tema: Special Elite, Permanent Marker, Oswald y
+DM Serif Display (la regla de tres familias sigue para papel y noche).

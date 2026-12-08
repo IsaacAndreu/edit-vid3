@@ -71,6 +71,8 @@ Formato de "data" (cada elemento):
      → atlas-data/regions/<id>/  (usa "region": "<id>" en atlas-relief-map)
   {"kind": "contour", "region": "<id>", "meters": 3000}  → atlas-data/regions/<id>/contour-3000.geojson
   {"kind": "country", "name": "Greenland", "id": "greenland"}  → atlas-data/shapes/<id>.geojson
+  {"kind": "state", "country": "United States of America", "name": "Alaska", "id": "alaska"}
+     → atlas-data/shapes/<id>.geojson (un estado, provincia o comunidad: Natural Earth admin-1)
   {"kind": "profile", "id": "lima-la-paz", "from": [lon, lat], "to": [lon, lat]}  → atlas-data/profiles/<id>.json
   {"kind": "cells", "id": "altiplano", "bbox": [lonMin, latMin, lonMax, latMax]}  → atlas-data/cells/<id>.json
   {"kind": "terrain", "id": "altiplano-3d", "bbox": [lonMin, latMin, lonMax, latMax], "cols": 400, "zoom": 8,
@@ -108,6 +110,58 @@ CATÁLOGO
 """.strip()
 
 
+THEMES = ("paper", "recortes")
+
+RECORTES = """
+TEMA DEL CANAL: «recortes» (mapa grabado en gris, una región en mostaza, letras recortadas, tarjeta «FIG.», rotulador).
+- TODAS las escenas llevan "theme": "recortes".
+- Los lugares van en atlas-engraved-map (nunca atlas-relief-map ni atlas-globe); escenas seguidas del mismo sitio con
+  "enter": "continuous" para que la cámara viaje sin corte. Regiones en mostaza: un país ("country") o un estado o
+  provincia generado con data {"kind": "state", ...} ("source": "atlas-data/shapes/<id>.geojson").
+- Cada escena lleva UNA tarjeta "fig-card" (sin número: se numeran solas) con 1-3 líneas muy cortas que se escriben a
+  máquina cuando la voz las dice («El sospechoso:», «Madrid,» / «3 de mayo de 2019.»).
+- La cifra o la fecha clave del momento, en letras recortadas ("ransom"), como mucho una por escena.
+- Horas → "sticker" icon clock con "time" y "tag"; un documento firmado → icon document; una persona del caso con su
+  foto (si la carpeta del vídeo la trae) → icon photo con "src"; un titular de prensa CITADO en el guion → "clipping".
+- Una palabra a rotulador ("scribble" text) o un círculo ("circles" del mapa) sólo en los giros, 1 cada ~30 s.
+- Nada de atlas-statement, atlas-card-row ni gráficos de barras salvo que el guion compare cifras.
+""".strip()
+
+
+def channel_theme(slug: str) -> str:
+    """El tema del canal (visual.theme en canales/<canal>.yaml): «paper» si no dice nada o dice algo que no existe."""
+
+    try:
+        from .context import RunContext
+
+        theme = str(RunContext.create(slug, root=PROJECT_ROOT).section("visual").get("theme") or "paper").lower()
+    except Exception:
+        return "paper"
+    return theme if theme in THEMES else "paper"
+
+
+def theme_rules(theme: str) -> str:
+    return f"\n\n{RECORTES}" if theme == "recortes" else ""
+
+
+def apply_theme(board: dict[str, Any], theme: str) -> dict[str, Any]:
+    """El tema del canal manda sobre lo que escriba la IA: con «recortes», todas las escenas en «recortes»."""
+
+    if theme != "recortes":
+        return board
+    for scene in board.get("scenes") or []:
+        if isinstance(scene, dict):
+            scene["theme"] = "recortes"
+    return board
+
+
+def _slug(name: str) -> str:
+    import unicodedata
+
+    plain = unicodedata.normalize("NFD", name).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
+
+
 def existing_data() -> str:
     """Lo que ya está generado en public/atlas-data: la IA lo reutiliza en vez de pedirlo otra vez."""
 
@@ -124,10 +178,10 @@ def existing_data() -> str:
     return "\n".join(lines) or "(nada todavía)"
 
 
-def plan(ask: Callable[[str, str], dict[str, Any]], script: str) -> str:
+def plan(ask: Callable[[str, str], dict[str, Any]], script: str, theme: str = "paper") -> str:
     """La lista de escenas escrita por la IA a partir del guion solo (cuando el vídeo no trae escenas.md ni .json)."""
 
-    answer = ask(f"{PLAN_SYSTEM}\n\n{catalog()}", f"GUION:\n{script}\n\nGEOGRAFÍA YA GENERADA:\n{existing_data()}")
+    answer = ask(f"{PLAN_SYSTEM}{theme_rules(theme)}\n\n{catalog()}", f"GUION:\n{script}\n\nGEOGRAFÍA YA GENERADA:\n{existing_data()}")
     scenes = answer.get("escenas") if isinstance(answer, dict) else None
     if not isinstance(scenes, str) or not scenes.strip():
         raise RuntimeError("La IA no devolvió {\"escenas\": …}")
@@ -189,6 +243,8 @@ def data_commands(spec: dict[str, Any], slug: str) -> list[list[str]]:
         return [["atlas:data", "--", "contour", spec["region"], str(int(spec["meters"]))]]
     if kind == "country":
         return [["atlas:data", "--", "country", spec["name"], spec.get("id", spec["name"].lower())]]
+    if kind == "state":
+        return [["atlas:data", "--", "state", spec["country"], spec["name"], spec.get("id", _slug(spec["name"]))]]
     if kind == "profile":
         a, b = spec["from"], spec["to"]
         return [["atlas:data", "--", "profile", spec["id"], f"{a[0]},{a[1]}", f"{b[0]},{b[1]}"]]
@@ -215,6 +271,7 @@ def data_output(spec: dict[str, Any]) -> Path:
         "region": lambda: base / "regions" / spec["id"] / "meta.json",
         "contour": lambda: base / "regions" / spec["region"] / f"contour-{int(spec['meters'])}.geojson",
         "country": lambda: base / "shapes" / f"{spec.get('id', spec['name'].lower())}.geojson",
+        "state": lambda: base / "shapes" / f"{spec.get('id', _slug(spec['name']))}.geojson",
         "profile": lambda: base / "profiles" / f"{spec['id']}.json",
         "cells": lambda: base / "cells" / f"{spec['id']}.json",
         "terrain": lambda: base / "terrain" / spec["id"] / "meta.json",
@@ -406,10 +463,11 @@ def still_gaps(board: dict[str, Any], words: list[dict[str, Any]], total: float,
 
 
 def draft(ask: Callable[[str, str], dict[str, Any]], slug: str, script: str, scenes: str, duration: float | None,
-          storyboard_path: Path, transcript_rel: str, voice_rel: str | None, tries: int = 2) -> dict[str, Any]:
+          storyboard_path: Path, transcript_rel: str, voice_rel: str | None, tries: int = 2,
+          theme: str = "paper") -> dict[str, Any]:
     """Storyboard escrito por la IA; los errores de validación se le devuelven para que los corrija."""
 
-    system = f"{SYSTEM}\n\n{catalog()}"
+    system = f"{SYSTEM}{theme_rules(theme)}\n\n{catalog()}"
     user = (f"slug: {slug}\n\nGUION:\n{script}\n\nESCENAS (qué debe salir):\n{scenes}\n\n"
             f"GEOGRAFÍA YA GENERADA (reutilízala; en \"data\" sólo lo que falte):\n{existing_data()}")
     for attempt in range(tries + 1):
@@ -417,7 +475,7 @@ def draft(ask: Callable[[str, str], dict[str, Any]], slug: str, script: str, sce
         board = answer.get("storyboard") if isinstance(answer, dict) else None
         if not isinstance(board, dict):
             raise RuntimeError("La IA no devolvió {\"storyboard\": …}")
-        board = with_audio(board, slug, transcript_rel, voice_rel, duration)
+        board = apply_theme(with_audio(board, slug, transcript_rel, voice_rel, duration), theme)
         try:
             words = json.loads((PUBLIC / transcript_rel).read_text(encoding="utf-8")).get("words") or []
         except (OSError, ValueError):
@@ -470,6 +528,7 @@ def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, t
     work = PUBLIC / "atlas-work" / clean
     work.mkdir(parents=True, exist_ok=True)
     storyboard_path = PROJECT_ROOT / "storyboards" / f"{clean}.json"
+    theme = channel_theme(slug)                      # canales/<canal>.yaml → visual.theme (recortes)
 
     # 1. tiempos de la voz
     voice = next((p for p in folder.iterdir() if p.stem == "voz" and p.suffix.lower() in (".mp3", ".wav", ".m4a")), None)
@@ -498,7 +557,7 @@ def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, t
     if (folder / "escenas.json").is_file():
         log("2. Storyboard: escenas.json tal cual")
         given = json.loads((folder / "escenas.json").read_text(encoding="utf-8"))
-        board = with_audio(given.get("storyboard", given), slug, transcript_rel, voice_rel, duration)
+        board = apply_theme(with_audio(given.get("storyboard", given), slug, transcript_rel, voice_rel, duration), theme)
         data = given.get("data", [])
         storyboard_path.write_text(json.dumps(board, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         log("4. Datos geográficos")
@@ -511,10 +570,10 @@ def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, t
             raise SystemExit("escenas.md necesita la IA (LLM_API_KEY); o escribe escenas.json")
         if not (folder / "escenas.md").is_file():
             log("2. Escenas: la IA las elige a partir del guion → escenas.md (edítalo y «Rehacer» si quieres cambiar algo)")
-            (folder / "escenas.md").write_text(plan(ask, script) + "\n", encoding="utf-8")
+            (folder / "escenas.md").write_text(plan(ask, script, theme) + "\n", encoding="utf-8")
         log("2. Storyboard: la IA lo escribe a partir de escenas.md")
         result = draft(ask, slug, script, (folder / "escenas.md").read_text(encoding="utf-8"), duration,
-                       storyboard_path, transcript_rel, voice_rel)
+                       storyboard_path, transcript_rel, voice_rel, theme=theme)
         data = result["data"]
         (work / "data.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         log("4. Datos geográficos")
