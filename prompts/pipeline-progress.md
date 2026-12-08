@@ -1066,3 +1066,16 @@ Medido en el servidor: 454 GB ocupados; `out` 199 GB (`video-final` 115, `video-
   - cuánto tarda cada paso frente a su plazo;
   - que el turno de descargas no frena la cola clásica más de lo razonable (el montaje lo tiene durante todo el paso,
     también durante el render).
+
+## Pendiente tras el bloque F · Tema «recortes» (pedido el 8-12)
+
+Referencia: un vídeo de mapa sobre la compra de Alaska (1867) que pasó el compañero de los vídeos de asesinatos. Para
+usarlo como gráficos dentro de vídeos con metraje (dónde pasó, fecha o cifra clave, prueba), no como vídeo entero:
+
+- mapa grabado en gris con una sola región en mostaza (hoy Atlas sólo tiene `paper` y `night`);
+- letras recortadas tipo nota de secuestro para fechas, cifras y frases;
+- tarjeta «FIG. NN» con el texto que se va escribiendo;
+- anotaciones a mano (círculo, palabra suelta) y pegatinas dibujadas; recorte de periódico.
+
+Opción por canal, apagada por defecto, con el bucle de fotogramas contra la referencia. No empezar antes del top 3 de
+prueba y de terminar los bloques E y F.
