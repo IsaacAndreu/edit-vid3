@@ -11,6 +11,7 @@ import type { Overlay } from '../schema';
 import { accentOn, themes } from '../theme';
 import { sec } from '../time';
 import { Caps, cornerStyle, Mono, PaperCard, RichTitle, richText } from '../ui';
+import { recortesOverlays } from './recortes';
 
 type OverlayOf<K extends Overlay['kind']> = Extract<Overlay, { kind: K }>;
 
@@ -264,6 +265,7 @@ export const atlasOverlays: { [K in Overlay['kind']]: FC<{ overlay: OverlayOf<K>
   stamp: Stamp,
   counter: Counter,
   legend: Legend,
+  ...recortesOverlays,
 };
 
 export const OverlayLayer: FC<{ overlays: Overlay[] | undefined }> = ({ overlays }) => {

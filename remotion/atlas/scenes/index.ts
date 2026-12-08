@@ -22,6 +22,7 @@ import { Terrain3dScene } from './terrain3d';
 import { DiagramScene } from './diagram';
 import { AircraftScene, CockpitScene, FlightProfileScene, KnownScene } from './flight';
 import { FlightCamScene, PfdScene } from './flightcam';
+import { EngravedMapScene } from './engraved';
 import { BarCompareScene, DialScene, DotDensityScene, RunwayCompareScene } from './charts';
 
 export const atlasScenes: Partial<Record<SceneType, FC>> = {
@@ -49,4 +50,5 @@ export const atlasScenes: Partial<Record<SceneType, FC>> = {
   'atlas-known': KnownScene,
   'atlas-flight-cam': FlightCamScene,
   'atlas-pfd': PfdScene,
+  'atlas-engraved-map': EngravedMapScene,
 };

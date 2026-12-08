@@ -22,7 +22,7 @@ import { fonts } from '../fonts';
 import { useJsonFiles } from '../geo/useData';
 import { useOptionalTexture, useTexture } from '../geo/useTexture';
 import type { AtlasScene, LonLat } from '../schema';
-import { accentOn, FLIGHT, type LiveryName } from '../theme';
+import { accentOn, FLIGHT, type LiveryName, baseTheme } from '../theme';
 import { sec } from '../time';
 import { cornerStyle, Mono } from '../ui';
 import { Header, useSceneOf } from './text';
@@ -93,7 +93,7 @@ const Rig: FC<{ pose: Pose; near: number }> = ({ pose, near }) => {
 
 export const FlightCamScene: FC = () => {
   const scene = useSceneOf('atlas-flight-cam');
-  const { name } = useTheme();
+  const name = baseTheme(useTheme().name);   // «recortes» lleva el cielo y la textura de papel
   const time = useAtlasTime();
   const dir = `atlas-data/terrain/${scene.terrain}`;
   const data = useJsonFiles<unknown>([`${dir}/meta.json`, `${dir}/heights.json`, scene.flight.data]);

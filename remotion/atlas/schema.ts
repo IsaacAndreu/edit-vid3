@@ -91,13 +91,95 @@ export const overlaySchema = z.discriminatedUnion('kind', [
         .min(1),
     })
     .strict(),
+  /* ── tema «recortes» (se pueden usar en cualquier tema; sus colores salen de theme.ts RECORTES) ── */
+  z
+    .object({
+      kind: z.literal('fig-card'),
+      at: atSchema,
+      until: atSchema.optional(),
+      /** Número de la figura («FIG. 06»); si falta, el orden de la escena entre las que llevan tarjeta. */
+      fig: z.number().int().min(0).max(999).optional(),
+      /** Cada línea se escribe a máquina cuando llega su momento (la primera, en `at`). */
+      lines: z.array(z.object({ text: z.string().min(1), at: atSchema.optional() }).strict()).min(1).max(4),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('ransom'),
+      at: atSchema,
+      until: atSchema.optional(),
+      /** Letras recortadas de revista: cada palabra, una línea si no cabe. */
+      text: z.string().min(1).max(40),
+      /** Frase pequeña en serif encima («IT SOLD FOR»). */
+      kicker: z.string().max(40).optional(),
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      /** Alto de letra en píxeles (por defecto 64). */
+      size: z.number().min(24).max(160).optional(),
+      /** Trazo de rotulador mostaza debajo. */
+      underline: z.boolean().optional(),
+      /** Semilla del azar de cada letra (otra combinación de papeles y fuentes). */
+      seed: z.number().int().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('scribble'),
+      at: atSchema,
+      until: atSchema.optional(),
+      /** 'text' = palabra a rotulador («OOPS.»); 'circle' rodea; 'underline' subraya; 'arrow' señala hacia (x, y). */
+      shape: z.enum(['text', 'circle', 'underline', 'arrow']),
+      text: z.string().max(30).optional(),
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      /** Ancho y alto (fracción del lienzo) del círculo o del subrayado; la flecha nace a w,h de su punta. */
+      w: z.number().min(-1).max(1).optional(),
+      h: z.number().min(-1).max(1).optional(),
+      size: z.number().min(20).max(140).optional(),
+      accent: accentSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('sticker'),
+      at: atSchema,
+      until: atSchema.optional(),
+      /** Dibujo propio (reloj, documento con pluma, chincheta) o una imagen de public/ (`src`: foto de una persona…). */
+      icon: z.enum(['clock', 'document', 'pin', 'photo']),
+      src: z.string().optional(),
+      /** Hora del reloj, «4:00». */
+      time: z.string().regex(/^\d{1,2}:\d{2}$/).optional(),
+      /** Etiqueta mostaza a máquina debajo («4 A.M.»). */
+      tag: z.string().max(30).optional(),
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      /** Ancho en píxeles (por defecto 150). */
+      size: z.number().min(40).max(900).optional(),
+      rotate: z.number().min(-30).max(30).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('clipping'),
+      at: atSchema,
+      until: atSchema.optional(),
+      /** Recorte de periódico: titular, bajada y el texto del cuerpo (si falta, renglones grises). */
+      headline: z.string().min(1).max(60),
+      sub: z.string().max(90).optional(),
+      body: z.string().max(600).optional(),
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      width: z.number().min(200).max(900).optional(),
+      rotate: z.number().min(-20).max(20).optional(),
+    })
+    .strict(),
 ]);
 export type Overlay = z.infer<typeof overlaySchema>;
 
 export const sceneBaseShape = {
   id: z.string().min(1),
   start: atSchema,
-  theme: z.enum(['paper', 'night']),
+  theme: z.enum(['paper', 'night', 'recortes']),
   /** Índice en meta.chapters; controla el indicador de capítulos. */
   chapter: z.number().int().min(0).optional(),
   /** 'continuous' = hereda la cámara de la escena anterior, sin fundido. */
@@ -513,6 +595,56 @@ export const reliefMapSceneSchema = z
   })
   .strict();
 
+/* ── Tema «recortes»: mapa grabado ─────────────────────────────────────────── */
+
+/**
+ * Mapa grabado (Mercator dibujado en vectores, sin textura): tierra rayada en diagonal, mar en horizontal, anillos
+ * de costa, rejilla discontinua y regiones en mostaza. Pensado para theme «recortes»; en otro tema usa sus tokens.
+ */
+export const engravedMapSceneSchema = z
+  .object({
+    ...sceneBaseShape,
+    type: z.literal('atlas-engraved-map'),
+    /** zoom 1 = el mundo entero a lo ancho; 4 ≈ un país grande; 12 ≈ una región; 40 ≈ una ciudad. */
+    camera: reliefMapSceneSchema.shape.camera,
+    regions: z
+      .array(
+        z
+          .object({
+            id: z.string(),
+            /** GeoJSON generado (atlas:data country|state), ruta relativa a public/… */
+            source: z.string().optional(),
+            /** …o un país entero por su nombre en inglés de Natural Earth. */
+            country: z.string().optional(),
+            at: atSchema,
+            label: z.string().optional(),
+            /** 'fill' = mostaza rayada; 'outline' = sólo el contorno grueso. */
+            style: z.enum(['fill', 'outline']).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    points: z
+      .array(z.object({ name: z.string(), pos: lonLatSchema, at: atSchema }).strict())
+      .optional(),
+    /** Etiqueta mostaza a máquina en un punto del mapa, sin marcador («4 A.M.», «1880»). */
+    tags: z.array(z.object({ text: z.string(), pos: lonLatSchema, at: atSchema }).strict()).optional(),
+    /** Nombres grandes: 'country' versalitas espaciadas; 'sea' cursiva espaciada. Sin `at`: desde el principio. */
+    labels: z
+      .array(
+        z
+          .object({ text: z.string(), pos: lonLatSchema, at: atSchema.optional(), style: z.enum(['country', 'sea']), size: z.number().min(16).max(160).optional() })
+          .strict(),
+      )
+      .optional(),
+    routes: reliefMapSceneSchema.shape.routes,
+    /** Círculo a rotulador alrededor de un sitio del mapa (sigue a la cámara). `size` en píxeles. */
+    circles: z.array(z.object({ pos: lonLatSchema, at: atSchema, size: z.number().min(30).max(900) }).strict()).optional(),
+    /** Grados entre líneas de la rejilla (por defecto según el zoom); 0 la quita. */
+    grid: z.number().min(0).max(45).optional(),
+  })
+  .strict();
+
 /* ── Fase 5: globo y terreno 3D ────────────────────────────────────────────── */
 
 /** Globo ortográfico (three.js) con textura del mundo y las mismas capas vectoriales que el mapa de relieve. */
@@ -885,6 +1017,7 @@ export const sceneSchema = z.discriminatedUnion('type', [
   knownSceneSchema,
   flightCamSceneSchema,
   pfdSceneSchema,
+  engravedMapSceneSchema,
 ]);
 export type AtlasScene = z.infer<typeof sceneSchema>;
 export type SceneType = AtlasScene['type'];
@@ -937,6 +1070,21 @@ export const storyboardSchema = z
       if (scene.type === 'atlas-bar-compare' && scene.ghost && scene.ghost.bar >= scene.bars.length) {
         ctx.addIssue({ code: 'custom', path: ['scenes', i, 'ghost', 'bar'], message: `la barra ${scene.ghost.bar} no existe` });
       }
+      if (scene.type === 'atlas-engraved-map') {
+        (scene.regions ?? []).forEach((r, j) => {
+          if (Boolean(r.source) === Boolean(r.country)) {
+            ctx.addIssue({ code: 'custom', path: ['scenes', i, 'regions', j], message: 'región: source o country (uno de los dos)' });
+          }
+        });
+      }
+      (scene.overlays ?? []).forEach((o, j) => {
+        if (o.kind === 'sticker' && o.icon === 'photo' && !o.src) {
+          ctx.addIssue({ code: 'custom', path: ['scenes', i, 'overlays', j, 'src'], message: 'sticker photo: falta src' });
+        }
+        if (o.kind === 'scribble' && o.shape === 'text' && !o.text) {
+          ctx.addIssue({ code: 'custom', path: ['scenes', i, 'overlays', j, 'text'], message: 'scribble text: falta text' });
+        }
+      });
       if (scene.chapter !== undefined && scene.chapter >= sb.meta.chapters.length) {
         ctx.addIssue({
           code: 'custom',

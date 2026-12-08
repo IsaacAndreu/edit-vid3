@@ -28,7 +28,7 @@ import { useJsonFiles } from '../geo/useData';
 import { useTexture } from '../geo/useTexture';
 import { PLANE_SIDE_PATH, PLANE_TOP_PATH } from '../icons';
 import type { AtlasScene, LonLat } from '../schema';
-import { accentOn, themes } from '../theme';
+import { accentOn, themes, baseTheme } from '../theme';
 import { sec } from '../time';
 import { Header, useSceneOf } from './text';
 import { clockToS, flightClock, FlightHud, flownUntil, sampleAt, videoTimeOf, type FlightData } from '../flight';
@@ -208,7 +208,8 @@ const Rig: FC<{ position: Vector3; target: Vector3; near: number; far: number }>
 export const Terrain3dScene: FC = () => {
   const scene = useSceneOf('atlas-terrain-3d');
   const { previous } = useScene();
-  const { name, tokens } = useTheme();
+  const { name: themeName, tokens } = useTheme();
+  const name = baseTheme(themeName);   // «recortes» lleva la textura de papel
   const time = useAtlasTime();
   const dir = `atlas-data/terrain/${scene.terrain}`;
   const data = useJsonFiles<unknown>([`${dir}/meta.json`, `${dir}/heights.json`, ...(scene.flight ? [scene.flight.data] : [])]);

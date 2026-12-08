@@ -2,7 +2,7 @@
  * Tokens de diseño del estilo Atlas (prompts/atlas-master-prompt.md §2).
  * Único sitio con colores: los componentes leen de aquí, el storyboard sólo nombra `Accent`.
  */
-export type ThemeName = 'paper' | 'night';
+export type ThemeName = 'paper' | 'night' | 'recortes';
 export type Accent = 'danger' | 'data' | 'good' | 'amber' | 'ink';
 
 export interface ThemeTokens {
@@ -20,7 +20,7 @@ export interface ThemeTokens {
   accents: Record<Accent, string>;
 }
 
-export const themes: Record<ThemeName, ThemeTokens> = {
+export const themes = {
   paper: {
     bg: '#E7DFC9',
     vignette: '#C7BDA7',
@@ -61,7 +61,57 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       ink: '#EDE6D3',
     },
   },
+} as Record<ThemeName, ThemeTokens>;
+
+/**
+ * «Recortes»: mapa grabado en gris sobre papel con una sola región en mostaza, letras recortadas, tarjeta «FIG.»,
+ * anotaciones a mano y pegatinas (referencia del 8-12: vídeo de la compra de Alaska). Los colores de las piezas que
+ * sólo existen en este tema van en RECORTES; las escenas de siempre leen los mismos tokens que en los otros temas.
+ */
+const RECORTES_TOKENS: ThemeTokens = {
+  bg: '#E4E0D8',
+  vignette: '#C9C4BA',
+  ink: '#1F1D1A',
+  inkSoft: '#5E5A53',
+  land: '#E8E4DC',
+  regionFill: '#D8B345',
+  sea: '#E2DED6',
+  seaDeep: '#D9D5CD',
+  card: '#EEEBE4',
+  cardOpacity: 1,
+  grid: 'rgba(31, 29, 26, 0.6)',
+  accents: {
+    danger: '#A8382B',
+    data: '#1F1D1A',
+    good: '#4F6E4B',
+    amber: '#D8B345',
+    ink: '#1F1D1A',
+  },
 };
+themes.recortes = RECORTES_TOKENS;
+
+/** Piezas propias del tema «recortes» (muestreadas de la referencia). */
+export const RECORTES = {
+  mustard: '#D8B345',
+  mustardDeep: '#B8922A',
+  /** Rayado de la tierra, del mar y anillos de costa. */
+  hatch: 'rgba(31, 29, 26, 0.4)',
+  rings: 'rgba(31, 29, 26, 0.5)',
+  coast: '#1F1D1A',
+  /** Papeles de las letras recortadas: fondo y tinta de cada uno. */
+  ransom: [
+    { bg: '#1F1D1A', ink: '#F1EEE7' },
+    { bg: '#F1EEE7', ink: '#1F1D1A' },
+    { bg: '#D8B345', ink: '#1F1D1A' },
+    { bg: '#E8E3D8', ink: '#1F1D1A' },
+  ],
+  paper: '#EEEBE4',
+  paperEdge: '#D6D1C6',
+  shadow: 'rgba(20, 18, 15, 0.28)',
+} as const;
+
+/** Tema base de las piezas que sólo conocen papel y noche (cielo 3D, PFD): «recortes» se dibuja como papel. */
+export const baseTheme = (name: ThemeName): 'paper' | 'night' => (name === 'night' ? 'night' : 'paper');
 
 /** Tinta sobre tarjeta: las tarjetas son siempre claras, también en tema noche. */
 export const cardInk = themes.paper.ink;

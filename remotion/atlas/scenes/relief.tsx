@@ -16,7 +16,7 @@ import { makeProjection, type RegionMeta } from '../geo/projection';
 import { useJsonFiles } from '../geo/useData';
 import { PLANE_TOP_PATH } from '../icons';
 import type { AtlasScene, LonLat } from '../schema';
-import { accentOn, themes } from '../theme';
+import { accentOn, themes, type ThemeName } from '../theme';
 import { sec } from '../time';
 import { Header, useSceneOf } from './text';
 import { clockToS, flightClock, FlightHud, flownUntil, sampleAt, trackAt, videoTimeOf, type FlightData } from '../flight';
@@ -104,7 +104,7 @@ const Graticule: FC<{
   data: CellsData;
   P: (ll: LonLat) => [number, number];
   time: number;
-  theme: 'paper' | 'night';
+  theme: ThemeName;
 }> = ({ g, data, P, time, theme }) => {
   const appear = progress(time, sec(g.at), 0.8);
   if (appear <= 0) return null;
@@ -459,7 +459,7 @@ const FlightTrack: FC<{
   now: number;
   P: (ll: LonLat) => [number, number];
   time: number;
-  theme: 'paper' | 'night';
+  theme: ThemeName;
 }> = ({ layer, data, now, P, time, theme }) => {
   const t = themes[theme];
   const color = accentOn(theme, layer.accent ?? 'danger');

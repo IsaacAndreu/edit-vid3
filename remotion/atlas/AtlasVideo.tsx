@@ -9,7 +9,7 @@ import { getAudioDurationInSeconds } from '@remotion/media-utils';
 import { ease } from './anim';
 import { SceneContext } from './context';
 import { waitForFonts } from './fonts';
-import { Background, Brand, ChapterIndicator, Grain, Vignette } from './layers';
+import { Background, Brand, ChapterIndicator, Grain, PaperTexture, Vignette } from './layers';
 import { OverlayLayer, SourceNote } from './overlays';
 import { atlasScenes } from './scenes';
 import type { AtlasStoryboard } from './schema';
@@ -116,6 +116,7 @@ const SceneSlot: FC<{
         {/* La viñeta oscurece el lienzo pero no las tarjetas ni el HUD, como en el original. */}
         <Vignette theme={scene.theme} />
         <OverlayLayer overlays={scene.overlays} />
+        <PaperTexture theme={scene.theme} />
         <SourceNote />
         <Brand />
         <ChapterIndicator />
