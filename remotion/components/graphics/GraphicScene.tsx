@@ -45,6 +45,7 @@ import { Board } from './Board';
 import { Stickman } from './Stickman';
 import { CineScene } from './CineScene';
 import { Atlas } from './Atlas';
+import { Recortes } from './Recortes';
 import { MapStory } from './MapStory';
 import { SimScene } from './SimScene';
 import { Post } from './Post';
@@ -74,6 +75,9 @@ export const GraphicScene: FC<{ graphic: Graphic; durationInFrames: number; seed
     <CineScene graphic={graphic} durationInFrames={durationInFrames} />
   ) : graphic.type === 'atlas' ? (
     <Atlas graphic={graphic} durationInFrames={durationInFrames} />
+  ) : graphic.type === 'recortes' ? (
+    // el mapa grabado entre los clips: trae su propio fundido y su papel
+    <Recortes graphic={graphic} durationInFrames={durationInFrames} />
   ) : graphic.type === 'mapa' ? (
     <MapStory graphic={graphic} durationInFrames={durationInFrames} />
   ) : graphic.type === 'stickman' ? (

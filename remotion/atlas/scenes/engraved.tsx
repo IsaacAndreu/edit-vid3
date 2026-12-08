@@ -119,6 +119,7 @@ export const EngravedMapScene: FC = () => {
             <feDisplacementMap in="SourceGraphic" scale={4} />
           </filter>
         </defs>
+        <rect width={W} height={H} fill={tokens.bg} />
         <rect width={W} height={H} fill={`url(#${id}-sea)`} />
         {/* anillos de agua: de fuera adentro, una línea y papel liso hasta la siguiente */}
         {RINGS.map((d) => (
@@ -133,7 +134,11 @@ export const EngravedMapScene: FC = () => {
           const p = progress(time, sec(region.at), 0.7);
           if (p <= 0) return null;
           const geom = region.source ? sourced.get(region.source) : countries.features.find((f) => f.properties.name === region.country);
-          if (!geom) throw new Error(`atlas-engraved-map: «${region.country ?? region.source}» no está en Natural Earth`);
+          if (!geom) {
+            // un país mal escrito no tumba el vídeo: se avisa y se dibuja el resto
+            console.warn(`atlas-engraved-map: «${region.country ?? region.source}» no está en Natural Earth`);
+            return null;
+          }
           const d = path(geom as GeoPermissibleObjects) ?? '';
           const fill = (region.style ?? 'fill') === 'fill';
           return (

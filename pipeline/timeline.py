@@ -709,6 +709,11 @@ def with_graphics(ctx: RunContext, words: WordsFile, shots: list[TimelineShot], 
             graphic = made
             longest = round((6.0 if graphic["type"] == "strobe" else graphic.pop("seconds")) * fps)
             b = min(b, a + longest)                          # the shots after it show as usual
+        if graphic["type"] == "map" and graphic.get("style") != "pins":
+            from . import recortes
+
+            if recortes.active(ctx):                     # graphics.map_style: recortes → el mapa grabado
+                graphic = recortes.map_graphic(ctx, graphic, (b - a) / fps) or graphic
         if graphic["type"] == "map" and any(p.get("logo") for p in (graphic.get("points") or [])):
             from .logos import logo
 

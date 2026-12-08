@@ -1084,6 +1084,8 @@ Hecho como tema nuevo del Atlas escrito por la IA (`--atlas-guion` / cola con `v
   las escenas salen en «recortes» aunque devuelva otro tema (`atlas_guion.apply_theme`).
 - Prueba: `storyboards/recortes-alaska.json` (42 s, muda) → out/recortes/recortes-alaska.mp4.
 
-Fuera de esto: los gráficos del modo con metraje (vídeos de asesinatos con clips) no usan aún el tema; un vídeo de
-«recortes» es entero de mapa y piezas. Fuentes nuevas sólo para este tema: Special Elite, Permanent Marker, Oswald y
+Entre clips (vídeos con metraje): `graphics: {map_style: recortes}` (apagado por defecto) convierte cada gráfico
+«map» que el grafista ya elige del guion en un mapa grabado (`pipeline/recortes.py` → `remotion/components/graphics/
+Recortes.tsx`, que monta la escena del Atlas con `EmbeddedAtlasScene`). Se mide mirando el gráfico en el vídeo o con
+la composición Showcase (out/recortes/clip-ruta.png). Fuera: recortes de periódico y pegatinas aún no salen entre clips. Fuentes nuevas sólo para este tema: Special Elite, Permanent Marker, Oswald y
 DM Serif Display (la regla de tres familias sigue para papel y noche).

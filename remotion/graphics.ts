@@ -579,7 +579,15 @@ export interface CirculoGraphic {
   box: [number, number, number, number];
 }
 
+/** Tema «recortes» entre los clips: una escena atlas-engraved-map (pipeline/recortes.py), tiempos desde el inicio
+ * del gráfico ({ t }). */
+export interface RecortesGraphic {
+  type: 'recortes';
+  scene: { type: string; [key: string]: unknown };
+}
+
 export type Graphic =
+  | RecortesGraphic
   | CirculoGraphic
   | FichaGraphic
   | PruebaGraphic

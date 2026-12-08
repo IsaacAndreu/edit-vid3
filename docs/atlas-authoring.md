@@ -234,6 +234,12 @@ Mapa grabado en gris sobre papel arrugado, una región en mostaza con rayado cru
 escribe a máquina, letras recortadas de revista, anotaciones a rotulador y pegatinas. Cada escena lleva
 `"theme": "recortes"`; un canal lo elige con `visual: {engine: storyboard, theme: recortes}` en su yaml.
 
+En los vídeos con metraje (clips) el tema entra sólo en los mapas entre clips: `graphics: {map_style: recortes}`
+en el yaml del canal. El mapa que el grafista ya elige cuando el guion nombra sitios (`pipeline/graphics.py`, tipo
+`map`, geolocalizado y comprobado contra el guion) se convierte en una escena `atlas-engraved-map`
+(`pipeline/recortes.py`): cámara que encuadra los sitios, país en mostaza si cabe, puntos con cinta, ruta si es un
+viaje, «FIG. NN» con el titular y la fecha en letras recortadas si el gráfico dura 4 s o más.
+
 ### atlas-engraved-map
 ```json
 { "type": "atlas-engraved-map", "theme": "recortes", "enter": "continuous",
