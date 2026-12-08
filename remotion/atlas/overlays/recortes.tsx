@@ -441,8 +441,9 @@ const Clipping: FC<{ overlay: OverlayOf<'clipping'> }> = ({ overlay }) => {
     fontSize: Math.max(10, width / 34),
     lineHeight: 1.25,
     color: '#3A3732',
-    textAlign: 'justify',
-    columnCount: width > 360 ? 3 : 2,
+    // un cuerpo corto en tres columnas justificadas queda lleno de huecos: dos columnas, alineado a la izquierda
+    textAlign: (overlay.body?.length ?? 400) > 260 ? 'justify' : 'left',
+    columnCount: width > 360 && (overlay.body?.length ?? 400) > 260 ? 3 : 2,
     columnGap: 14,
     hyphens: 'auto',
   };

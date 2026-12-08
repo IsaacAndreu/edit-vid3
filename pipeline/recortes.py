@@ -3,21 +3,89 @@
 arrugado, la región en mostaza, cada sitio con su punto y su cinta mostaza, la ruta discontinua si es un viaje, la
 tarjeta «FIG. NN» con el titular y la fecha dicha en letras recortadas.
 
-Se enciende por canal: `graphics.map_style: recortes` (apagado por defecto: cambia lo que sale en pantalla). Nada
-nuevo se inventa aquí: los sitios ya vienen geolocalizados y comprobados contra el guion por graphics.clean; los
-países sólo se geolocalizan para centrar la cámara.
+Se enciende por canal (apagado por defecto: cambia lo que sale en pantalla):
+- `graphics.map_style: recortes`: sólo los mapas.
+- `graphics.style: recortes`: los mapas y además las piezas sueltas del tema: la noticia, la prensa y el artículo
+  («news», «press», «article») salen como recortes de periódico sobre el papel, con la foto de la persona en una
+  pegatina; y dos gráficos que sólo existen en este tema: «hora» (un reloj con la hora dicha) y «documento» (el
+  papel con pluma cuando el guion habla de un testamento, una carta, una confesión…).
+Nada nuevo se inventa aquí: los sitios ya vienen geolocalizados y comprobados contra el guion por graphics.clean, los
+titulares y fechas también; los países sólo se geolocalizan para centrar la cámara.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 MAX_DATE = 24          # una fecha más larga no cabe en letras recortadas («17 de noviembre de 2013» sí)
 
 
+# Los gráficos que sólo existen en este tema (graphics.TYPES los lista; graphics.plan sólo los ofrece con style: recortes).
+PIECES = ("hora", "documento")
+PIECES_HINT = """Gráficos del tema «recortes» (piezas de papel sobre fondo de papel):
+- "hora": el guion dice la HORA de un momento clave («a las cuatro de la madrugada», «a las 23:40»): un reloj recortado
+  con esa hora. data: {"time": "la hora en formato H:MM de 24 h, p. ej. '4:00'", "said": "cómo la dice el guion,
+  LITERAL, máx. 6 palabras", "title": "qué pasó a esa hora en 2-6 palabras del guion, o null"}
+- "documento": el guion habla de un papel concreto que pesa en la historia (un testamento, una carta, una confesión
+  firmada, un contrato, una denuncia, un informe): el documento con su pluma. data: {"title": "el documento como se
+  dice, 1-6 palabras", "date": "fecha dicha o null"}"""
+PAPER_KINDS = ("news", "press", "article", *PIECES)
+
+
+def _style(ctx: Any) -> str:
+    return str(ctx.section("graphics").get("style") or "").lower()
+
+
 def active(ctx: Any) -> bool:
-    return str(ctx.section("graphics").get("map_style") or "").lower() == "recortes"
+    """Los mapas en grabado: graphics.map_style: recortes, o el tema entero (graphics.style: recortes)."""
+
+    return str(ctx.section("graphics").get("map_style") or "").lower() == "recortes" or _style(ctx) == "recortes"
+
+
+def pieces_active(ctx: Any) -> bool:
+    """Las piezas de papel (recortes de periódico, pegatinas, «hora», «documento»): graphics.style: recortes."""
+
+    return _style(ctx) == "recortes"
+
+
+def _spoken(text: str) -> set[float]:
+    from .planner import _numbers, _spelled_numbers
+
+    return _numbers(text) | _spelled_numbers(text)
+
+
+def piece(kind: str, data: dict[str, Any], text: str) -> dict[str, Any] | None:
+    """Un gráfico «hora» o «documento» propuesto por la IA, con sólo lo que dice el guion (`text`), o None."""
+
+    from .graphics import said, said_words
+
+    if kind == "hora":
+        match = re.fullmatch(r"(\d{1,2}):(\d{2})", str(data.get("time") or "").strip())
+        spoken_as = " ".join(str(data.get("said") or "").split())
+        if not match or not spoken_as or len(spoken_as.split()) > 6 or not said_words(spoken_as, text, 0.85):
+            return None
+        hour, minute = int(match[1]), int(match[2])
+        heard = _spoken(spoken_as)
+        if hour > 23 or minute > 59 or not ({float(hour), float(hour % 12 or 12)} & heard):
+            return None                                   # la hora del reloj tiene que estar en lo que se dice
+        plain = spoken_as.lower()
+        if minute and not (float(minute) in heard or (minute == 30 and "media" in plain)
+                           or (minute in (15, 45) and "cuarto" in plain)):
+            return None
+        title = " ".join(str(data.get("title") or "").split())
+        title = title if title and len(title.split()) <= 6 and said_words(title, text, 0.6) else None
+        return {"type": "hora", "time": f"{hour}:{minute:02d}", "said": spoken_as, "title": title}
+    if kind == "documento":
+        title = " ".join(str(data.get("title") or "").split())
+        if not title or len(title.split()) > 6 or not said_words(title, text, 0.7):
+            return None
+        date = str(data.get("date") or "").strip() or None
+        if date and not (_spoken(date) and said(date, text) and said_words(date, text, 0.8)):
+            date = None
+        return {"type": "documento", "title": title, "date": date}
+    return None
 
 
 def _camera(spots: list[tuple[float, float]]) -> tuple[tuple[float, float], float]:
@@ -99,6 +167,86 @@ def map_scene(ctx: Any, graphic: dict[str, Any], seconds: float) -> dict[str, An
     if overlays:
         scene["overlays"] = overlays
     return scene
+
+
+def _scene(overlays: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"id": "papel", "type": "atlas-blank", "theme": "recortes", "enter": "fade", "start": {"t": 0}, "overlays": overlays}
+
+
+def _date(text: str | None, at: dict[str, float], y: float = 0.86) -> list[dict[str, Any]]:
+    date = str(text or "").strip()
+    if not date or len(date) > MAX_DATE:
+        return []
+    return [{"kind": "ransom", "text": date, "at": at, "x": 0.5, "y": y, "size": 64 if len(date) <= 10 else 48,
+             "underline": len(date) <= 10}]
+
+
+def _sub(*parts: Any) -> str | None:
+    text = " · ".join(str(p).strip() for p in parts if p and str(p).strip())
+    return text[:90] or None
+
+
+def paper_scene(graphic: dict[str, Any], seconds: float, photo: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """La escena de papel (atlas-blank con piezas) de un gráfico «news», «press», «article», «hora» o «documento»;
+    `photo` = el recorte de la persona de la noticia (graphics.portrait), que va en una pegatina."""
+
+    t = lambda s: {"t": round(max(0.0, min(seconds - 0.2, s)), 2)}   # noqa: E731
+    kind = graphic.get("type")
+    late = seconds >= 4                                   # en un gráfico corto, sólo la pieza principal
+    overlays: list[dict[str, Any]] = []
+    if kind == "news":
+        side = bool(photo and photo.get("src"))
+        overlays.append({"kind": "clipping", "at": t(0.15), "headline": str(graphic["headline"])[:60],
+                         **({"sub": _sub(graphic.get("outlet"))} if graphic.get("outlet") else {}),
+                         **({"body": str(graphic["body"])[:600]} if graphic.get("body") else {}),
+                         "x": 0.36 if side else 0.5, "y": 0.45, "width": 760, "rotate": -3})
+        if side and late:
+            overlays.append({"kind": "sticker", "icon": "photo", "src": photo["src"], "at": t(0.9), "x": 0.77, "y": 0.42,
+                             "size": 380, "rotate": 4, **({"tag": str(graphic["person"]).upper()[:30]} if graphic.get("person") else {})})
+        if late:
+            overlays += _date(graphic.get("date"), t(min(seconds * 0.45, 2.2)))
+    elif kind == "press":
+        items = [i for i in graphic.get("items") or [] if i.get("headline")][:3]
+        if not items:
+            return None
+        spots = [(0.5, 0.47, -2, 760)] if len(items) == 1 else \
+            [(0.31, 0.4, -4, 560), (0.69, 0.47, 3, 560), (0.47, 0.72, -1, 560)]
+        step = min(1.0, max(0.4, seconds * 0.5 / len(items)))
+        for i, (item, (x, y, rot, width)) in enumerate(zip(items, spots)):
+            overlays.append({"kind": "clipping", "at": t(0.15 + i * step), "headline": str(item["headline"])[:60],
+                             **({"sub": _sub(item.get("outlet"), item.get("date"))} if item.get("outlet") or item.get("date") else {}),
+                             "x": x, "y": y, "width": width, "rotate": rot})
+    elif kind == "article":
+        overlays.append({"kind": "clipping", "at": t(0.15), "headline": str(graphic["headline"])[:60],
+                         **({"sub": _sub(graphic.get("outlet"), graphic.get("author"))} if graphic.get("outlet") or graphic.get("author") else {}),
+                         **({"body": str(graphic["body"])[:600]} if graphic.get("body") else {}),
+                         "x": 0.5, "y": 0.5, "width": 780, "rotate": -2})
+    elif kind == "hora":
+        if graphic.get("title"):
+            overlays.append({"kind": "fig-card", "at": t(0.1), "lines": [{"text": str(graphic["title"])[:40]}]})
+        overlays.append({"kind": "sticker", "icon": "clock", "time": graphic["time"], "at": t(0.35), "x": 0.5,
+                         "y": 0.52, "size": 400, "rotate": -3, "tag": str(graphic["said"]).upper()[:30]})
+    elif kind == "documento":
+        overlays.append({"kind": "fig-card", "at": t(0.1), "lines": [{"text": str(graphic["title"])[:40]}]})
+        overlays.append({"kind": "sticker", "icon": "document", "at": t(0.45), "x": 0.5, "y": 0.55, "size": 330, "rotate": 3})
+        if late:
+            overlays += _date(graphic.get("date"), t(min(seconds * 0.45, 2.2)), 0.88)
+    else:
+        return None
+    return _scene(overlays)
+
+
+def paper_graphic(ctx: Any, graphic: dict[str, Any], seconds: float, people: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """El gráfico de prensa o de pieza convertido en uno «recortes», o None (entonces queda el de siempre, salvo
+    «hora» y «documento», que sin este tema no se dibujan)."""
+
+    photo = None
+    if graphic.get("type") == "news" and graphic.get("person"):
+        from .graphics import portrait
+
+        photo = graphic.get("media") or portrait(ctx, graphic["person"], people)
+    scene = paper_scene(graphic, seconds, photo)
+    return {"type": "recortes", "scene": scene} if scene else None
 
 
 def map_graphic(ctx: Any, graphic: dict[str, Any], seconds: float) -> dict[str, Any] | None:

@@ -1087,5 +1087,9 @@ Hecho como tema nuevo del Atlas escrito por la IA (`--atlas-guion` / cola con `v
 Entre clips (vídeos con metraje): `graphics: {map_style: recortes}` (apagado por defecto) convierte cada gráfico
 «map» que el grafista ya elige del guion en un mapa grabado (`pipeline/recortes.py` → `remotion/components/graphics/
 Recortes.tsx`, que monta la escena del Atlas con `EmbeddedAtlasScene`). Se mide mirando el gráfico en el vídeo o con
-la composición Showcase (out/recortes/clip-ruta.png). Fuera: recortes de periódico y pegatinas aún no salen entre clips. Fuentes nuevas sólo para este tema: Special Elite, Permanent Marker, Oswald y
+la composición Showcase (out/recortes/clip-ruta.png).
+`graphics: {style: recortes}` (apagado por defecto) mete el tema entero: además de los mapas, «news», «press» y
+«article» salen como recortes de periódico (la foto de la persona en pegatina) y dos tipos nuevos que la IA sólo ve con
+este tema: «hora» (reloj; la hora tiene que estar dicha) y «documento» (papel con pluma). Vista previa:
+out/recortes/piezas.json en la composición Showcase (pieza-150/330/510/690.png). Fuentes nuevas sólo para este tema: Special Elite, Permanent Marker, Oswald y
 DM Serif Display (la regla de tres familias sigue para papel y noche).

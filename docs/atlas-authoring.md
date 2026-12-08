@@ -240,6 +240,13 @@ en el yaml del canal. El mapa que el grafista ya elige cuando el guion nombra si
 (`pipeline/recortes.py`): cámara que encuadra los sitios, país en mostaza si cabe, puntos con cinta, ruta si es un
 viaje, «FIG. NN» con el titular y la fecha en letras recortadas si el gráfico dura 4 s o más.
 
+Con `graphics: {style: recortes}` entra el tema entero: los mapas igual, y además las piezas de papel sobre fondo de
+papel (escena `atlas-blank` con superposiciones). «news» → un recorte de periódico con la foto de la persona en una
+pegatina con su nombre y la fecha en letras recortadas; «press» → hasta tres recortes; «article» → un recorte con
+su párrafo; «hora» → el reloj con la hora dicha y la frase en cinta mostaza; «documento» → el papel con pluma, la
+tarjeta FIG con su nombre y la fecha. «hora» y «documento» sólo se le ofrecen a la IA con este tema, y la hora del
+reloj tiene que estar en lo que dice el guion.
+
 ### atlas-engraved-map
 ```json
 { "type": "atlas-engraved-map", "theme": "recortes", "enter": "continuous",
