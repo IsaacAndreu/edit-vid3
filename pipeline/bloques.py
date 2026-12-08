@@ -63,6 +63,24 @@ ORDER_RULE = ("El ORDEN del top tiene que poder justificarse con un dato del exp
               "kilómetros): elige el criterio, ordena por él (del puesto más bajo al número 1) y dilo en la narración.")
 
 
+def leading_words(text: str | None, share: float) -> str | None:
+    """The first `share` of a sentence's words (cut where a clip cut to the cap stops talking), with «…»."""
+
+    if not text:
+        return text
+    words = text.split()
+    keep = max(1, round(len(words) * max(0.0, min(1.0, share))))
+    return text if keep >= len(words) else " ".join(words[:keep]).rstrip(",;:") + "…"
+
+
+def _code(source: dict[str, Any]) -> str:
+    """A source's language code: its own, or (case files made before it existed) «subtitles» when that was one."""
+
+    from .expediente import language_code
+
+    return language_code(source.get("language")) or language_code(source.get("subtitles"))
+
+
 def segment_index(expediente: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Every segment of the case file by a short id: t1, t2… with its source and entry."""
 
@@ -73,7 +91,7 @@ def segment_index(expediente: dict[str, Any]) -> dict[str, dict[str, Any]]:
             for seg in src.get("segments") or []:
                 n += 1
                 out[f"t{n}"] = {**seg, "id": f"t{n}", "item": item["n"], "source": src["id"], "url": src.get("url"),
-                                "channel": src.get("channel"), "lang": src.get("subtitles")}
+                                "channel": src.get("channel"), "lang": _code(src)}
     return out
 
 
@@ -123,10 +141,17 @@ def check(raw: dict[str, Any], index: dict[str, dict[str, Any]], cap: float, kin
                 notes.append(f"quitada una declaración que no está en el expediente ({raw_block.get('ref')})")
                 continue
             who = seg.get("speaker") or {}
+            translation = " ".join(str(raw_block.get("translation") or "").split())[:600] or None
+            said, end = seg["said"], min(seg["end"], seg["start"] + cap)
+            share = (end - seg["start"]) / max(0.1, seg["end"] - seg["start"])
+            trimmed = share < 0.98             # the clip is cut to the cap: so are the words it can say
+            if trimmed:
+                said, translation = leading_words(said, share), leading_words(translation, share)
             blocks.append({"type": "declaracion", "ref": seg["id"], "source": seg["source"], "url": seg.get("url"),
-                           "channel": seg.get("channel"), "start": seg["start"], "end": min(seg["end"], seg["start"] + cap),
-                           "said": seg["said"], "lang": seg.get("lang"),
-                           "translation": " ".join(str(raw_block.get("translation") or "").split())[:600] or None,
+                           "channel": seg.get("channel"), "start": seg["start"], "end": end,
+                           "said": said, "lang": seg.get("lang"), "trimmed": trimmed,
+                           **({"saidFull": seg["said"]} if trimmed else {}),
+                           "translation": translation,
                            "speaker": who.get("name") or None, "role": who.get("role") or "otro",
                            "gender": who.get("gender"), "seen": seg.get("seen") or ""})
         elif kind_ == "secuencia":
@@ -176,7 +201,9 @@ def write(ctx: Any, ask: Callable[[str, str], dict[str, Any]] | None = None) -> 
     cfg = ctx.section("material_first")
     kind = str(expediente.get("kind") or "top")
     index = segment_index(expediente)
-    cap = tope.seconds(ctx)
+    from .montaje_mf import check_cap
+
+    cap = check_cap(ctx)                   # too short for any sequence: before the model is paid
     if ask is None:
         from .llm import complete_json
 

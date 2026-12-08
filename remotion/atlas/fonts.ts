@@ -15,9 +15,18 @@ import pm400 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-norma
 import pm500 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2';
 import pm600 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2';
 import pm400i from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-italic.woff2';
+// tema «recortes»: máquina de escribir (etiquetas y «FIG.»), rotulador (anotaciones a mano) y las letras recortadas
+import se400 from '@fontsource/special-elite/files/special-elite-latin-400-normal.woff2';
+import marker400 from '@fontsource/permanent-marker/files/permanent-marker-latin-400-normal.woff2';
+import os700 from '@fontsource/oswald/files/oswald-latin-700-normal.woff2';
+import dm400 from '@fontsource/dm-serif-display/files/dm-serif-display-latin-400-normal.woff2';
 
 const SERIF = 'Fraunces';
 const MONO = 'IBM Plex Mono';
+const TYPEWRITER = 'Special Elite';
+const MARKER = 'Permanent Marker';
+const CONDENSED = 'Oswald';
+const DISPLAY = 'DM Serif Display';
 
 const loaded = Promise.all(
   (
@@ -34,6 +43,10 @@ const loaded = Promise.all(
       [MONO, pm500, '500', 'normal'],
       [MONO, pm600, '600', 'normal'],
       [MONO, pm400i, '400', 'italic'],
+      [TYPEWRITER, se400, '400', 'normal'],
+      [MARKER, marker400, '400', 'normal'],
+      [CONDENSED, os700, '700', 'normal'],
+      [DISPLAY, dm400, '400', 'normal'],
     ] as const
   ).map(([family, url, weight, style]) => loadFont({ family, url, weight, style })),
 );
@@ -43,6 +56,11 @@ export const fonts = {
   serifItalic: `'${SERIF}', Georgia, serif`,
   mono: `'${MONO}', monospace`,
   monoItalic: `'${MONO}', monospace`,
+  /** Sólo tema «recortes» (la regla de tres familias es del estilo Atlas de papel y noche). */
+  typewriter: `'${TYPEWRITER}', '${MONO}', monospace`,
+  marker: `'${MARKER}', cursive`,
+  condensed: `'${CONDENSED}', sans-serif`,
+  display: `'${DISPLAY}', Georgia, serif`,
 };
 
 export const waitForFonts = () => loaded;

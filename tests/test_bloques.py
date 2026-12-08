@@ -70,3 +70,33 @@ def test_the_owner_removes_or_changes_a_statement_before_spending(ctx):
     removed = bloques.edit(ctx, 2, "quitar")
     assert len(removed["blocks"]) == 4 and removed["edited"]
     assert json.loads((ctx.work_dir / bloques.OUTPUT).read_text())["estimate"]["voiceSeconds"] == 15
+
+
+def test_a_statement_longer_than_the_cap_keeps_the_words_its_clip_can_say_and_passes_the_check(tmp_path):
+    """Revisión 27-11, E2: check() cut the clip to the cap but kept the whole sentence; best_match then read past the
+    end of the clip's words (IndexError) and, without it, the cut sentence could never reach the minimum. A sentence
+    under four words could never pass either."""
+    from pipeline import montaje_mf
+    from pipeline.quotes import best_match
+
+    said = ("we followed him for twenty minutes down the highway and then he turned into the field "
+            "where the dog finally caught him next to the old barn")              # 26 words over 20 s
+    index = {"t1": {"id": "t1", "type": "declaracion", "item": 1, "source": "a", "start": 100.0, "end": 120.0,
+                    "said": said, "lang": "en", "speaker": {"role": "policía"}},
+             "t2": {"id": "t2", "type": "declaracion", "item": 1, "source": "a", "start": 200.0, "end": 201.5,
+                    "said": "Get out!", "lang": "en", "speaker": {"role": "policía"}}}
+    raw = {"blocks": [{"type": "declaracion", "ref": "t1", "translation": "Le seguimos veinte minutos por la autopista "
+                       "y luego se metió en el campo, donde el perro por fin lo atrapó junto al viejo granero"},
+                      {"type": "declaracion", "ref": "t2", "translation": "¡Fuera!"}]}
+    blocks = bloques.check(raw, index, cap=10, kind="noticia")["blocks"]
+    long_, short = blocks
+    assert long_["end"] - long_["start"] == 10 and long_["trimmed"] is True
+    assert said.startswith(long_["said"].rstrip("…")) and 9 <= len(long_["said"].split()) <= 15
+    assert long_["saidFull"] == said and len(long_["translation"].split()) < 20
+    heard_long = [(w, i * 0.75, i * 0.75 + 0.7) for i, w in enumerate(said.split()[:13])]   # what 10 s really say
+    assert best_match(heard_long, said) is not None                                          # no IndexError
+    scores = montaje_mf.verify(blocks, {0: {"path": tmp_path / "a.mp4"}, 1: {"path": tmp_path / "b.mp4"}},
+                               lambda path, lang: heard_long if path.name == "a.mp4" else [("get", 0, .3), ("out", .3, .6)],
+                               0.55, log=lambda *a: None)
+    assert scores[0] >= 0.55 and scores[1] >= 0.55
+    assert best_match([("get", 0, .3), ("out", .3, .6)], "Get out!") is None   # the cold open keeps its 4-word floor

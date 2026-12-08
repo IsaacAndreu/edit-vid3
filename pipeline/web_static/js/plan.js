@@ -644,8 +644,13 @@ async function materialNew() {
 
 async function materialVideoPage(slug) {
   const r = await api(`/api/material-primero/${encodeURIComponent(slug)}`);
-  const e = r.expediente, jobs = r.jobs || {};
+  const e = r.expediente, jobs = r.jobs || {}, st = r.state || {};
   const running = (jobs.expediente || {}).running;
+  const STEP = {expediente: "investigar", bloques: "escribir el guion por bloques", montar: "montar"};
+  const stepNote = !st.step ? "" : st.status === "pendiente" ? `<div class="notice mt-2">En cola para ${STEP[st.step]}${r.watcher ? "" : " (la cola del estudio lo empieza ahora)"}: la página se actualiza al recargar.</div>`
+    : st.status === "haciendo" ? `<div class="notice mt-2">${st.step === "montar" ? "Montando… (bajar, comprobar, voz, render: puede tardar una hora)" : st.step === "bloques" ? "Escribiendo el guion por bloques…" : "Investigando… (recarga en un rato)"}</div>`
+    : st.status === "interrumpido" ? `<div class="notice mt-2">Se cortó un reinicio mientras se hacía (${STEP[st.step]}): la cola lo retoma sola.</div>`
+    : st.status === "error" ? `<div class="notice mt-2 t-bad">No se pudo ${STEP[st.step]}: ${esc(st.error || "falló")}</div>` : "";
   const t = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const who = (sp) => !sp ? "" : `<b>${esc(sp.name || "")}</b>${sp.name ? " · " : ""}${esc(sp.role)} <span class="muted">(${esc(sp.evidence || "")},
     seguridad ${Math.round((sp.confidence || 0) * 100)} %)</span>${sp.droppedName ? ` <span class="t-bad" title="El modelo dio este nombre pero no está escrito ni dicho en la fuente: no saldrá">· nombre descartado: ${esc(sp.droppedName)}</span>` : ""}`;
@@ -667,14 +672,12 @@ async function materialVideoPage(slug) {
     <div class="row"><a href="#/material">← Material primero</a>
       <button onclick="post('/api/material-primero/${encodeURIComponent(slug)}/investigar').then(()=>materialVideoPage(${jsq(slug)}))">Investigar otra vez</button>
       ${e ? `<button onclick="post('/api/material-primero/${encodeURIComponent(slug)}/bloques').then(()=>materialVideoPage(${jsq(slug)}))">Escribir el guion por bloques</button>` : ""}</div>
-    ${running ? `<div class="notice mt-2">Investigando… (recarga en un rato)</div>` : ""}
+    ${stepNote}
     ${e ? `<div class="tablewrap mt-3"><table class="small"><tr><th>Puesto</th><th class="r">Fuentes</th><th class="r">Declaraciones</th>
       <th class="r">…con nombre de la fuente</th><th class="r">Metraje</th><th class="r">Datos</th></tr>${sum}</table></div>
       ${e.summary.weak.length ? `<div class="small t-bad">Poco material: ${e.summary.weak.map(esc).join(", ")}</div>` : ""}
       ${(e.notes || []).length ? `<div class="small muted">${e.notes.map(esc).join(" · ")}</div>` : ""}
       <div class="small muted">Unidades de API: ${e.apiUnits}</div>` : (running ? "" : `<div class="muted mt-2">Aún no hay expediente.</div>`)}
-    ${(jobs.montar || {}).running ? `<div class="notice mt-2">Montando… (bajar, comprobar, voz, render: puede tardar una hora)</div>` : ""}
-    ${(jobs.montar || {}).failed ? `<div class="notice mt-2 t-bad">El montaje falló: ${esc(((jobs.montar || {}).log || "").slice(-300))}</div>` : ""}
     ${r.montaje ? `<div class="card mt-3"><b>Montado</b>: ${r.montaje.seconds} s · ${r.montaje.clips} tramos · gancho de ${r.montaje.hookCuts} cortes
       · declaraciones comprobadas: ${Object.values(r.montaje.statementsChecked || {}).filter((v) => v >= 0.55).length} de ${Object.keys(r.montaje.statementsChecked || {}).length}
       ${r.hasVideo ? ` · <a href="#/video/${encodeURIComponent(slug)}">ver el vídeo</a>` : ""}</div>` : ""}

@@ -72,7 +72,7 @@ def fetch(tmp_path):
 
 
 def transcribe(path, lang):
-    n = path.name.split("-")[1][-1]                          # «003-src1-50.0.mp4»
+    n = path.name.split("-")[0][-1]                          # «src1-50.0-4.0.mp4»
     said = f"we chased him for hours number {n}" if n != "2" else "something else entirely was said here"
     return [(w, i * 0.4, i * 0.4 + 0.3) for i, w in enumerate(said.split())]
 
@@ -121,7 +121,7 @@ def test_too_many_megabytes_stop_before_downloading(ctx, tmp_path):
     big = [{"type": "secuencia", "source": "s", "start": 0, "end": 3000}]
     ctx.write_json("bloques.json", {"title": "x", "kind": "top", "blocks": big})
     with pytest.raises(ValueError, match="max_mb"):
-        montaje_mf.run(ctx.root, "top3", fetch_fn=lambda *a: None, render=False)
+        montaje_mf.run(ctx.root, "top3", fetch_fn=lambda *a: None, speak=_voice, render=False)
 
 
 def test_the_format_is_measured_like_the_reference(ctx, tmp_path):
@@ -157,3 +157,80 @@ def test_a_dub_voice_named_by_its_channel_takes_that_channels_whole_voice(tmp_pa
     assert montaje_mf.catalogue_voice(tmp_path, {"voice_id": "abc"})["voice_id"] == "abc"
     with pytest.raises(ValueError, match="no tiene voz"):
         montaje_mf.catalogue_voice(tmp_path, {"canal": "nadie"})
+
+
+def test_what_would_fail_late_fails_before_any_download_or_voice(ctx, tmp_path, monkeypatch):
+    """Revisión 27-11, E4: without a narrator voice the montage failed after paying the downloads; an entry with no
+    sequence failed after paying the voice. Voice, clip cap and footage per entry are checked first."""
+
+    fetched, spoken = [], []
+
+    def counting_fetch(video_id, start, length, target):
+        fetched.append(video_id)
+        if video_id == "src2":                        # the second entry's footage fails to download
+            return None
+        return fetch(tmp_path)(video_id, start, length, target)
+
+    def counting_voice(text, target):
+        spoken.append(text)
+        return _voice(text, target)
+
+    # 1. no voice on the channel: nothing downloaded
+    monkeypatch.setattr("pipeline.tts.voice_for_video", lambda c: None)
+    with pytest.raises(ValueError, match="voz"):
+        montaje_mf.run(ctx.root, "top3", fetch_fn=counting_fetch, transcribe=transcribe, render=False)
+    assert fetched == []
+    # 2. a clip cap too short for a sequence: nothing downloaded
+    (ctx.root / "config.yaml").write_text("content: {max_third_party_seconds: 3}\nmaterial_first: {max_mb: 500}\n")
+    with pytest.raises(ValueError, match="tope"):
+        montaje_mf.run(ctx.root, "top3", fetch_fn=counting_fetch, transcribe=transcribe, speak=counting_voice,
+                       render=False)
+    assert fetched == []
+    (ctx.root / "config.yaml").write_text("content: {max_third_party_seconds: 45}\nmaterial_first: {max_mb: 500}\n")
+    # 3. an entry whose blocks bring no sequence at all: nothing downloaded
+    blocks = _blocks()
+    blocks_without = [b for b in blocks if not (b["type"] == "secuencia" and b["source"] == "src3")]
+    ctx.write_json("bloques.json", {"title": "T", "kind": "top", "blocks": blocks_without})
+    with pytest.raises(ValueError, match="Caso 3"):
+        montaje_mf.run(ctx.root, "top3", fetch_fn=counting_fetch, transcribe=transcribe, speak=counting_voice,
+                       render=False)
+    assert fetched == []
+    # 4. an entry whose sequences all failed to download: stops before any voice is paid
+    ctx.write_json("bloques.json", {"title": "T", "kind": "top", "blocks": blocks})
+    with pytest.raises(ValueError, match="Caso 2"):
+        montaje_mf.run(ctx.root, "top3", fetch_fn=counting_fetch, transcribe=transcribe, speak=counting_voice,
+                       render=False)
+    assert fetched and spoken == []
+
+
+def test_a_second_montage_never_reuses_a_cut_made_for_another_shot(ctx, tmp_path):
+    """Revisión 27-11, E6: the cuts were saved as cut-NNN.mp4 by their order; montage again after a change and the
+    third cut of the new edit took the old third cut's file — one person's subtitle over another's clip. The
+    downloaded pieces were named by their position too."""
+
+    made = []
+
+    def fake_cut(source, target, offset, seconds):
+        if not target.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(f"{source.name}|{offset:.2f}|{seconds:.2f}")
+            made.append(target.name)
+        return target
+
+    clips = {0: {"path": tmp_path / "a.mp4", "duration": 4.0}, 1: {"path": tmp_path / "b.mp4", "duration": 6.0}}
+    blocks = [{"type": "declaracion", "said": "uno", "source": "a"}, {"type": "declaracion", "said": "dos", "source": "b"}]
+    b1 = montaje_mf.Builder(ctx, fake_cut)
+    for pos in (0, 1):
+        b1.statement(clips[pos], blocks[pos])
+    b2 = montaje_mf.Builder(ctx, fake_cut)                # the owner removed the first statement: montage again
+    b2.statement(clips[1], blocks[1])
+    piece = ctx.work_dir / b2.shots[0]["media"]["src"]
+    assert piece.read_text() == "b.mp4|0.00|6.00"          # its own clip, not the first cut of the old edit
+    assert len(made) == 2                                  # the same cut again is reused, not made twice
+    # the downloaded piece is named by what it is, not by where it sits
+    seen = []
+    montaje_mf.fetch_clips(ctx, [{"type": "secuencia", "source": "src1", "start": 10, "end": 18}],
+                           lambda vid, start, length, target: seen.append(target.name) or None, log=lambda *a: None)
+    montaje_mf.fetch_clips(ctx, [{"type": "tarjeta"}, {"type": "secuencia", "source": "src1", "start": 10, "end": 14}],
+                           lambda vid, start, length, target: seen.append(target.name) or None, log=lambda *a: None)
+    assert seen[0] != seen[1] and "src1" in seen[0]          # same place, same source, another length: another file

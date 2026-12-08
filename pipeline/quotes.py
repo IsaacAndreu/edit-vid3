@@ -93,15 +93,17 @@ def timed_words(cues: list[tuple[float, float, str]]) -> list[tuple[str, float, 
     return out
 
 
-def best_match(words: list[tuple[str, float, float]], quote: str) -> tuple[float, float, float, str] | None:
-    """(start, end, similarity 0-1, original words) of the stretch of `words` most like `quote`."""
+def best_match(words: list[tuple[str, float, float]], quote: str,
+               min_words: int = 4) -> tuple[float, float, float, str] | None:
+    """(start, end, similarity 0-1, original words) of the stretch of `words` most like `quote` (a quote of fewer
+    than `min_words` words: None)."""
 
     wanted = norm(quote)
-    if len(wanted) < 4 or not words:
+    if len(wanted) < max(1, min_words) or not words:
         return None
     tokens = [norm(w)[0] if norm(w) else "" for w, _, _ in words]
     best: tuple[float, int, int] | None = None
-    for size in range(max(3, int(len(wanted) * 0.7)), int(len(wanted) * 1.4) + 2):
+    for size in range(max(min(3, len(wanted)), int(len(wanted) * 0.7)), int(len(wanted) * 1.4) + 2):
         for i in range(0, max(1, len(tokens) - size + 1)):
             window = tokens[i:i + size]
             if not set(window) & set(wanted):
@@ -110,7 +112,7 @@ def best_match(words: list[tuple[str, float, float]], quote: str) -> tuple[float
             # mostly recall: better a clip that says the whole quote with a word too many than one that cuts it
             ratio = 0.7 * matched / len(wanted) + 0.3 * matched / len(window)
             if best is None or ratio > best[0]:
-                best = (ratio, i, i + size)
+                best = (ratio, i, min(i + size, len(tokens)))     # a clip shorter than the quote: its words
     if best is None:
         return None
     ratio, a, b = best

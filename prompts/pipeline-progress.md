@@ -1031,3 +1031,61 @@ Medido en el servidor: 454 GB ocupados; `out` 199 GB (`video-final` 115, `video-
 - `main.exit_status`: un proceso que en este intento dejó escrita su espera (`.espera-cuota`) y luego murió de otra forma
   cuenta como espera, no como fallo, y no cuenta para el cortacircuitos.
 - Prueba: `tests/test_espera_no_es_fallo.py`. Sin comprobar sin el servidor: qué hilo nativo aborta al cerrar.
+
+## Revisión 27-11 · Bloque E («material primero»): puntos 1, 2, 4, 6 y la cola
+
+- **E1 · Idioma.** Cada fuente del expediente guarda su código de idioma (`language`) aparte de cómo se sacaron las
+  palabras (`subtitles`: «subtítulos», «transcrito (…)» o el código). Los subtítulos del análisis, sin idioma propio,
+  lo deducen de las palabras (`doblaje.language_of`). A Whisper solo le llega un código de dos letras o nada
+  (`expediente.language_code`). Los expedientes viejos se leen igual. Una declaración con idioma desconocido usa su
+  traducción al doblar. Prueba: `test_expediente.py::test_the_language_code_travels_apart…`.
+- **E2 · Frases más largas que el tope.** `bloques.check` recorta la frase y su traducción en la misma proporción que el
+  clip (`leading_words`, la entera en `saidFull`). `best_match` ya no lee más allá de las palabras del clip, y la
+  comprobación del montaje acepta frases de 2-3 palabras (`min_words=2`; el gancho clásico sigue en 4).
+  Prueba: `test_bloques.py::test_a_statement_longer_than_the_cap…`.
+- **E4 · Fallar antes de gastar.** `montaje_mf.run` comprueba, antes de bajar nada: la voz del narrador, las voces de
+  doblaje, el tope de clip (≥ 6 s, `material_first.min_cap_seconds`; también antes de pagar los bloques) y que cada
+  puesto narrado tenga secuencias. Tras bajar, que cada puesto tenga alguna antes de pagar la voz.
+  Prueba: `test_montaje_mf.py::test_what_would_fail_late…`.
+- **E6 · Cortes viejos.** Los cortes se nombran por clip, desplazamiento y duración (`cut_name`), y los tramos bajados por
+  fuente, inicio y duración. Prueba: `test_montaje_mf.py::test_a_second_montage_never_reuses…`.
+- **E5 · En la cola, con estado en disco** (`pipeline/material_cola.py`, `work/<vídeo>/material_primero.json`).
+  - El estudio solo pide el paso.
+  - El vigilante lo hace en un hilo propio, de uno en uno: con el turno de descargas para expediente y montaje, con un
+    plazo por paso (`material_first.limit_minutes`: 90/30/240 min) y con aviso si falla o se pasa del plazo.
+  - El dueño del estado es el proceso del paso, que apunta él mismo cómo acabó, aunque el vigilante se reinicie.
+    Un paso cortado por un reinicio vuelve a la cola, hasta 3 veces.
+  - Sin vigilante, el estudio lanza `main.py --material-cola`.
+  - La cola clásica nunca toma un vídeo de «material primero».
+  - La página distingue en cola, haciéndose, interrumpido y fallo (con su motivo), en cualquier paso.
+  - Prueba: `tests/test_material_cola.py`.
+- **Sin hacer** (orden del plan): 3, 7-13 y 14, y el top de 3 real que el dueño tiene que ver entero, con la
+  comprobación de servidor del plan.
+- **Sin comprobar sin el servidor:**
+  - que Whisper acepta el código en un clip real;
+  - cuánto tarda cada paso frente a su plazo;
+  - que el turno de descargas no frena la cola clásica más de lo razonable (el montaje lo tiene durante todo el paso,
+    también durante el render).
+
+## 8-12 · Tema «recortes» (adelantado a petición del dueño)
+
+Referencia: un vídeo de mapa sobre la compra de Alaska (1867) que pasó el compañero de los vídeos de asesinatos.
+Hecho como tema nuevo del Atlas escrito por la IA (`--atlas-guion` / cola con `visual.engine: storyboard`):
+
+- `theme: recortes` (remotion/atlas/theme.ts, `RECORTES`): papel gris claro, tinta casi negra, mostaza `#D8B345`;
+  papel arrugado por encima de todo (remotion/data/papel-recortes.jpg, `scripts/atlas/papel_recortes.py`).
+- Escena `atlas-engraved-map`: Mercator en vectores (Natural Earth 50m) con mar rayado, anillos de costa, tierra
+  rayada, costa de plumilla, rejilla discontinua, regiones en mostaza con rayado cruzado, puntos con cinta mostaza,
+  cintas sueltas, nombres de país y mar, rutas y círculos a rotulador; cámara por keyframes y `continuous`.
+- Superposiciones: `fig-card` (FIG. NN, a máquina), `ransom` (letras recortadas), `scribble` (texto, círculo,
+  subrayado, flecha), `sticker` (reloj, documento con pluma, chincheta, foto en b/n), `clipping` (periódico).
+- `npm run atlas:data -- state <país> <región>`: silueta de un estado o provincia (Natural Earth admin-1 10m).
+- El canal lo elige con `visual: {engine: storyboard, theme: recortes}`: la IA recibe las reglas del tema y todas
+  las escenas salen en «recortes» aunque devuelva otro tema (`atlas_guion.apply_theme`).
+- Prueba: `storyboards/recortes-alaska.json` (42 s, muda) → out/recortes/recortes-alaska.mp4.
+
+Entre clips (vídeos con metraje): `graphics: {map_style: recortes}` (apagado por defecto) convierte cada gráfico
+«map» que el grafista ya elige del guion en un mapa grabado (`pipeline/recortes.py` → `remotion/components/graphics/
+Recortes.tsx`, que monta la escena del Atlas con `EmbeddedAtlasScene`). Se mide mirando el gráfico en el vídeo o con
+la composición Showcase (out/recortes/clip-ruta.png). Fuera: recortes de periódico y pegatinas aún no salen entre clips. Fuentes nuevas sólo para este tema: Special Elite, Permanent Marker, Oswald y
+DM Serif Display (la regla de tres familias sigue para papel y noche).

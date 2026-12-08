@@ -157,3 +157,62 @@ def test_the_queue_passes_a_transcriber_when_the_key_exists(tmp_path, monkeypatc
     assert callable(seen["transcribe"])
     monkeypatch.delenv("OPENAI_API_KEY")
     assert atlas_guion.queue_transcriber(RunContext.create("a1", root=tmp_path)) is None
+
+
+def test_a_recortes_channel_gets_its_pieces_and_every_scene_in_its_theme():
+    """Tema «recortes» (8-12): el canal lo pide con visual.theme; la IA recibe sus reglas, y una escena que vuelva en
+    «paper» (o sin tema conocido) sale en «recortes» igual. El storyboard con el mapa grabado y sus piezas valida."""
+    slug = "zz-test-recortes"
+    work = atlas_guion.PUBLIC / "atlas-work" / slug
+    work.mkdir(parents=True, exist_ok=True)
+    script = "Lo encontraron en Madrid a las cuatro de la mañana."
+    (work / "transcript.json").write_text(json.dumps(atlas_guion.estimated_transcript(script)))
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / f"{slug}.json"
+    scenes = [
+        {"id": "a", "type": "atlas-engraved-map", "start": {"t": 0}, "theme": "paper", "enter": "fade",
+         "camera": [{"at": {"t": 0}, "center": [-3.7, 40.4], "zoom": 30}],
+         "regions": [{"id": "es", "country": "Spain", "at": {"t": 0}, "style": "outline"}],
+         "points": [{"name": "MADRID", "pos": [-3.7, 40.42], "at": {"say": "en madrid"}}],
+         "overlays": [{"kind": "fig-card", "at": {"t": 0}, "lines": [{"text": "Madrid,"}]},
+                      {"kind": "sticker", "icon": "clock", "time": "4:00", "tag": "4:00", "at": {"say": "las cuatro"}, "x": 0.7, "y": 0.4},
+                      {"kind": "ransom", "text": "4:00", "at": {"t": 1}, "x": 0.5, "y": 0.8},
+                      {"kind": "scribble", "shape": "text", "text": "AQUÍ.", "at": {"t": 2}, "x": 0.4, "y": 0.6}]},
+        {"id": "b", "type": "atlas-engraved-map", "start": {"t": 2.5}, "theme": "sepia", "enter": "continuous",
+         "camera": [{"at": {"t": 2.5}, "center": [-3.7, 40.4], "zoom": 30}]},
+    ]
+    answer = {"storyboard": {"meta": {"slug": slug, "title": "x", "brand": {"name": "", "icon": ""}, "chapters": []},
+                             "audio": {}, "scenes": scenes}, "data": [{"kind": "state", "country": "Spain", "name": "Comunidad de Madrid"}]}
+    systems = []
+
+    def ask(system, user):
+        systems.append(system)
+        return json.loads(json.dumps(answer))
+
+    try:
+        result = atlas_guion.draft(ask, slug, script, "Mapa de Madrid.", 4.0, path, f"atlas-work/{slug}/transcript.json", None,
+                                   theme="recortes")
+        assert len(systems) == 1 and "«recortes»" in systems[0] and "atlas-engraved-map" in systems[0]
+        assert {s["theme"] for s in result["storyboard"]["scenes"]} == {"recortes"}
+        assert atlas_guion.data_commands(result["data"][0], slug) == [
+            ["atlas:data", "--", "state", "Spain", "Comunidad de Madrid", "comunidad-de-madrid"]]
+        assert atlas_guion.data_output(result["data"][0]).name == "comunidad-de-madrid.geojson"
+        assert atlas_guion.apply_theme({"scenes": [{"theme": "night"}]}, "paper") == {"scenes": [{"theme": "night"}]}
+        assert "«recortes»" not in atlas_guion.theme_rules("paper")
+    finally:
+        path.unlink(missing_ok=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def test_the_channel_chooses_the_theme_and_an_unknown_one_is_paper(tmp_path, monkeypatch):
+    from pipeline import context
+
+    class Ctx:
+        def __init__(self, visual):
+            self.visual = visual
+
+        def section(self, name):
+            return self.visual if name == "visual" else {}
+
+    for visual, want in (({"engine": "storyboard", "theme": "Recortes"}, "recortes"), ({"theme": "neón"}, "paper"), ({}, "paper")):
+        monkeypatch.setattr(context.RunContext, "create", classmethod(lambda cls, slug, root=None, v=visual: Ctx(v)))
+        assert atlas_guion.channel_theme("caso") == want

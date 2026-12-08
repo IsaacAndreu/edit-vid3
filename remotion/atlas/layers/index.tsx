@@ -2,6 +2,7 @@
 import type { FC } from 'react';
 import { AbsoluteFill, Img, staticFile, useCurrentFrame } from 'remotion';
 import GRAIN from '../../data/grain.png';
+import PAPEL from '../../data/papel-recortes.jpg';
 import { progress } from '../anim';
 import { useAtlasTime, useScene, useTheme } from '../context';
 import { fonts } from '../fonts';
@@ -26,6 +27,15 @@ export const Background: FC<{ theme: ThemeName }> = ({ theme }) => {
     </AbsoluteFill>
   );
 };
+
+/**
+ * Papel arrugado del tema «recortes» por encima de todo (mapa, tarjetas, letras), como en la referencia: manchas y
+ * pliegues en luz suave. En los otros temas no pinta nada.
+ */
+export const PaperTexture: FC<{ theme: ThemeName }> = ({ theme }) =>
+  theme === 'recortes' ? (
+    <AbsoluteFill style={{ pointerEvents: 'none', backgroundImage: `url(${PAPEL})`, backgroundSize: 'cover', mixBlendMode: 'soft-light', opacity: 0.75 }} />
+  ) : null;
 
 /** Viñeta ovalada suave hacia el color de borde. */
 export const Vignette: FC<{ theme: ThemeName }> = ({ theme }) => (
@@ -65,12 +75,12 @@ export const Brand: FC = () => {
   const { storyboard } = useScene();
   const { tokens } = useTheme();
   const { name, icon } = storyboard.meta.brand;
+  const recortes = useTheme().name === 'recortes';      // arriba a la izquierda va la tarjeta «FIG.»: la marca, abajo
   return (
     <div
       style={{
         position: 'absolute',
-        left: LAYOUT.margin - 8,
-        top: LAYOUT.hudTop + 4,
+        ...(recortes ? { right: LAYOUT.margin - 8, bottom: LAYOUT.hudTop - 10 } : { left: LAYOUT.margin - 8, top: LAYOUT.hudTop + 4 }),
         display: 'flex',
         alignItems: 'center',
         gap: 16,

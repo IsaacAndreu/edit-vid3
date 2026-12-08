@@ -1,0 +1,597 @@
+{
+ "meta": {
+  "slug": "recortes-alaska",
+  "title": "La compra de Alaska (prueba del tema recortes)",
+  "brand": {
+   "name": "",
+   "icon": ""
+  },
+  "chapters": [],
+  "duration": 42
+ },
+ "audio": {},
+ "scenes": [
+  {
+   "id": "compra",
+   "type": "atlas-engraved-map",
+   "theme": "recortes",
+   "enter": "fade",
+   "start": {
+    "t": 0
+   },
+   "camera": [
+    {
+     "at": {
+      "t": 0
+     },
+     "center": [
+      -150,
+      60
+     ],
+     "zoom": 3.2
+    }
+   ],
+   "regions": [
+    {
+     "id": "alaska",
+     "source": "atlas-data/shapes/alaska.geojson",
+     "at": {
+      "t": 0
+     },
+     "style": "outline"
+    }
+   ],
+   "labels": [
+    {
+     "text": "Alaska",
+     "pos": [
+      -152,
+      64.5
+     ],
+     "style": "country",
+     "size": 28
+    },
+    {
+     "text": "Mar de Bering",
+     "pos": [
+      -178,
+      57.5
+     ],
+     "style": "sea"
+    },
+    {
+     "text": "Norteamérica británica",
+     "pos": [
+      -110,
+      57
+     ],
+     "style": "country",
+     "size": 28
+    }
+   ],
+   "overlays": [
+    {
+     "kind": "fig-card",
+     "at": {
+      "t": 0.2
+     },
+     "lines": [
+      {
+       "text": "EE. UU. compra"
+      }
+     ]
+    },
+    {
+     "kind": "ransom",
+     "at": {
+      "t": 1.4
+     },
+     "text": "1867",
+     "x": 0.4,
+     "y": 0.62,
+     "size": 96
+    }
+   ],
+   "sources": [
+    "https://history.state.gov/milestones/1866-1898/alaska-purchase"
+   ]
+  },
+  {
+   "id": "vendedor",
+   "type": "atlas-engraved-map",
+   "theme": "recortes",
+   "enter": "continuous",
+   "start": {
+    "t": 4.5
+   },
+   "camera": [
+    {
+     "at": {
+      "t": 4.5
+     },
+     "center": [
+      62,
+      58
+     ],
+     "zoom": 2.4
+    }
+   ],
+   "labels": [
+    {
+     "text": "Imperio ruso",
+     "pos": [
+      80,
+      63
+     ],
+     "style": "country",
+     "size": 42
+    }
+   ],
+   "points": [
+    {
+     "name": "SAN PETERSBURGO",
+     "pos": [
+      30.3,
+      59.9
+     ],
+     "at": {
+      "t": 6.4
+     }
+    }
+   ],
+   "overlays": [
+    {
+     "kind": "fig-card",
+     "at": {
+      "t": 4.6
+     },
+     "lines": [
+      {
+       "text": "El vendedor:"
+      },
+      {
+       "text": "Rusia.",
+       "at": {
+        "t": 6.2
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "vecino",
+   "type": "atlas-engraved-map",
+   "theme": "recortes",
+   "enter": "continuous",
+   "start": {
+    "t": 9
+   },
+   "camera": [
+    {
+     "at": {
+      "t": 9
+     },
+     "center": [
+      -150,
+      63
+     ],
+     "zoom": 4.6
+    }
+   ],
+   "regions": [
+    {
+     "id": "alaska",
+     "source": "atlas-data/shapes/alaska.geojson",
+     "at": {
+      "t": 10.4
+     },
+     "label": "Alaska"
+    }
+   ],
+   "labels": [
+    {
+     "text": "Mar de Bering",
+     "pos": [
+      -176,
+      58
+     ],
+     "style": "sea"
+    }
+   ],
+   "overlays": [
+    {
+     "kind": "fig-card",
+     "at": {
+      "t": 9.1
+     },
+     "lines": [
+      {
+       "text": "Justo al lado:"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "firma",
+   "type": "atlas-engraved-map",
+   "theme": "recortes",
+   "enter": "fade",
+   "start": {
+    "t": 13.5
+   },
+   "camera": [
+    {
+     "at": {
+      "t": 13.5
+     },
+     "center": [
+      -79,
+      39.5
+     ],
+     "zoom": 24
+    }
+   ],
+   "labels": [
+    {
+     "text": "Estados Unidos",
+     "pos": [
+      -82.2,
+      40.6
+     ],
+     "style": "country",
+     "size": 80
+    }
+   ],
+   "points": [
+    {
+     "name": "WASHINGTON",
+     "pos": [
+      -77.04,
+      38.9
+     ],
+     "at": {
+      "t": 14.6
+     }
+    }
+   ],
+   "overlays": [
+    {
+     "kind": "fig-card",
+     "at": {
+      "t": 13.6
+     },
+     "lines": [
+      {
+       "text": "Washington,"
+      },
+      {
+       "text": "30 de marzo de 1867.",
+       "at": {
+        "t": 14.4
+       }
+      }
+     ]
+    },
+    {
+     "kind": "sticker",
+     "icon": "clock",
+     "time": "4:00",
+     "tag": "4 A.M.",
+     "at": {
+      "t": 16
+     },
+     "x": 0.76,
+     "y": 0.42,
+     "size": 150
+    },
+    {
+     "kind": "sticker",
+     "icon": "document",
+     "at": {
+      "t": 17.4
+     },
+     "x": 0.4,
+     "y": 0.62,
+     "size": 190,
+     "rotate": -3
+    },
+    {
+     "kind": "scribble",
+     "shape": "text",
+     "text": "FIRMADO.",
+     "at": {
+      "t": 18.6
+     },
+     "x": 0.36,
+     "y": 0.88,
+     "size": 54
+    }
+   ],
+   "sources": [
+    "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+    "https://www.loc.gov/item/today-in-history/march-30/"
+   ]
+  },
+  {
+   "id": "precio",
+   "type": "atlas-engraved-map",
+   "theme": "recortes",
+   "enter": "continuous",
+   "start": {
+    "t": 20
+   },
+   "camera": [
+    {
+     "at": {
+      "t": 20
+     },
+     "center": [
+      -79,
+      39.5
+     ],
+     "zoom": 24
+    }
+   ],
+   "labels": [
+    {
+     "text": "Estados Unidos",
+     "pos": [
+      -82.2,
+      40.6
+     ],
+     "style": "country",
+     "size": 80
+    }
+   ],
+   "points": [
+    {
+     "name": "WASHINGTON",
+     "pos": [
+      -77.04,
+      38.9
+     ],
+     "at": {
+      "t": 0
+     }
+    }
+   ],
+   "overlays": [
+    {
+     "kind": "fig-card",
+     "at": {
+      "t": 20.1
+     },
+     "lines": [
+      {
+       "text": "El precio:"
+      }
+     ]
+    },
+    {
+     "kind": "ransom",
+     "at": {
+      "t": 21
+     },
+     "text": "$7.200.000",
+     "x": 0.76,
+     "y": 0.84,
+     "size": 82,
+     "underline": true
+    },
+    {
+     "kind": "clipping",
+     "at": {
+      "t": 23.4
+     },
+     "headline": "La nevera de Seward",
+     "sub": "La prensa se burla de la compra",
+     "x": 0.8,
+     "y": 0.4,
+     "width": 420,
+     "rotate": -3
+    }
+   ],
+   "sources": [
+    "https://history.state.gov/milestones/1866-1898/alaska-purchase"
+   ]
+  },
+  {
+   "id": "despues",
+   "type": "atlas-engraved-map",
+   "theme": "recortes",
+   "enter": "fade",
+   "start": {
+    "t": 27
+   },
+   "camera": [
+    {
+     "at": {
+      "t": 27
+     },
+     "center": [
+      -150,
+      62.8
+     ],
+     "zoom": 4.2
+    }
+   ],
+   "regions": [
+    {
+     "id": "alaska",
+     "source": "atlas-data/shapes/alaska.geojson",
+     "at": {
+      "t": 27
+     },
+     "label": "Alaska"
+    }
+   ],
+   "labels": [
+    {
+     "text": "Mar de Bering",
+     "pos": [
+      -176,
+      57
+     ],
+     "style": "sea"
+    }
+   ],
+   "tags": [
+    {
+     "text": "JUNEAU 1880",
+     "pos": [
+      -134.4,
+      58.3
+     ],
+     "at": {
+      "t": 29.2
+     }
+    },
+    {
+     "text": "NOME 1899",
+     "pos": [
+      -165.4,
+      64.5
+     ],
+     "at": {
+      "t": 29.8
+     }
+    },
+    {
+     "text": "PRUDHOE BAY 1968",
+     "pos": [
+      -148.3,
+      70.3
+     ],
+     "at": {
+      "t": 32.6
+     }
+    }
+   ],
+   "overlays": [
+    {
+     "kind": "fig-card",
+     "at": {
+      "t": 27.1
+     },
+     "lines": [
+      {
+       "text": "Después:"
+      },
+      {
+       "text": "oro.",
+       "at": {
+        "t": 28.6
+       }
+      },
+      {
+       "text": "petróleo.",
+       "at": {
+        "t": 32
+       }
+      }
+     ]
+    }
+   ],
+   "sources": [
+    "https://en.wikipedia.org/wiki/Juneau,_Alaska",
+    "https://en.wikipedia.org/wiki/Nome_Gold_Rush",
+    "https://en.wikipedia.org/wiki/Prudhoe_Bay_Oil_Field"
+   ]
+  },
+  {
+   "id": "chollo",
+   "type": "atlas-engraved-map",
+   "theme": "recortes",
+   "enter": "fade",
+   "start": {
+    "t": 35
+   },
+   "camera": [
+    {
+     "at": {
+      "t": 35
+     },
+     "center": [
+      150,
+      58
+     ],
+     "zoom": 1.9
+    }
+   ],
+   "regions": [
+    {
+     "id": "alaska",
+     "source": "atlas-data/shapes/alaska.geojson",
+     "at": {
+      "t": 35
+     }
+    }
+   ],
+   "labels": [
+    {
+     "text": "Imperio ruso",
+     "pos": [
+      95,
+      63
+     ],
+     "style": "country",
+     "size": 30
+    }
+   ],
+   "circles": [
+    {
+     "pos": [
+      -152,
+      64
+     ],
+     "at": {
+      "t": 36.2
+     },
+     "size": 230
+    }
+   ],
+   "overlays": [
+    {
+     "kind": "fig-card",
+     "at": {
+      "t": 35.1
+     },
+     "lines": [
+      {
+       "text": "La «locura»"
+      },
+      {
+       "text": "acabó siendo…",
+       "at": {
+        "t": 35.9
+       }
+      }
+     ]
+    },
+    {
+     "kind": "ransom",
+     "at": {
+      "t": 37.2
+     },
+     "text": "el chollo del siglo",
+     "x": 0.5,
+     "y": 0.72,
+     "size": 66
+    },
+    {
+     "kind": "scribble",
+     "shape": "text",
+     "text": "UPS.",
+     "at": {
+      "t": 39.6
+     },
+     "x": 0.62,
+     "y": 0.3,
+     "size": 50
+    }
+   ]
+  }
+ ]
+}
