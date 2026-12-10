@@ -1126,4 +1126,7 @@ Del paquete de mapas que pasó el dueño se pasa a código sólo lo que mejora l
    copiados a public/atlas-work/<vídeo>/sfx. `visual.sfx: true` (o un volumen) lo enciende en `atlas_guion`.
    Medido con silencedetect: tic 1,0 s (el de 1,05 s se funde), tic 2,0 s, papel 3,0 y 4,5 s, golpe 5,0 s
    (out/recortes/sonidos-eventos.mp3).
+7. **Ritmo** (`visual.pacing`): regla para la IA del Atlas (algo nuevo cada 2,5-5,5 s, nunca más de 8 s quieto) y
+   el límite de pantalla quieta que se le devuelve baja de 12 a 8 s. El ritmo se mide siempre en el log del
+   borrador (`atlas_guion.pacing`: mediana entre cambios, % en 2,5-5,5 s y el tramo más largo).
 

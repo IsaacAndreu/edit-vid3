@@ -187,6 +187,16 @@ OPCIÓN DEL CANAL: comparar tamaños de verdad (visual.true_size).
 """.strip()
 
 
+PACING = """
+OPCIÓN DEL CANAL: ritmo (visual.pacing).
+- Algo nuevo en pantalla cada 2,5-5,5 s de voz: una escena nueva, un movimiento de cámara (otra clave en "camera"),
+  un punto, una etiqueta, una región, una tarjeta o una línea de texto, anclado a la palabra que lo dice.
+- Nunca más de 8 s con la misma imagen quieta: en un mapa largo, mueve la cámara o revela algo; si no hay nada más
+  que enseñar, cambia de escena.
+""".strip()
+PACING_STILL = 8.0        # con visual.pacing, el máximo de segundos sin nada nuevo que se le devuelve a la IA
+
+
 def archive_photos(folder: Path, work: Path, clean: str) -> list[dict[str, str]]:
     """Las fotos de materiales/<vídeo>/fotos/ que tienen crédito en fotos/creditos.yaml ({archivo: crédito}),
     copiadas a public/atlas-work/<vídeo>/fotos/. Una foto sin crédito no se ofrece: el crédito no se inventa."""
@@ -232,6 +242,8 @@ def option_rules(slug: str, photos: list[dict[str, str]] | None = None) -> str:
         rules.append(TILT_SHIFT)
     if visual.get("true_size"):
         rules.append(TRUE_SIZE)
+    if visual.get("pacing"):
+        rules.append(PACING)
     return "".join(f"\n\n{rule}" for rule in rules)
 
 
@@ -560,10 +572,52 @@ def still_gaps(board: dict[str, Any], words: list[dict[str, Any]], total: float,
     return problems
 
 
+def pacing(board: dict[str, Any], words: list[dict[str, Any]], total: float) -> dict[str, float] | None:
+    """El ritmo de un storyboard: los momentos en que algo cambia (inicio de escena, clave de cámara, revelado) y los
+    segundos entre uno y el siguiente → mediana, % entre 2,5 y 5,5 s, y el tramo más largo. None si no hay tiempos."""
+
+    def at(v: dict[str, Any]) -> float | None:
+        if "t" in v:
+            return float(v["t"])
+        hits = _occurrences(words, v["say"])
+        return hits[min(int(v.get("nth", 1)), len(hits)) - 1] + float(v.get("offset", 0)) if hits else None
+
+    found: list[float] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            if set(value) <= {"say", "nth", "offset", "t"} and ("say" in value or "t" in value):
+                t = at(value)
+                if t is not None:
+                    found.append(t)
+                return
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, list):
+            for v in value:
+                walk(v)
+
+    walk(board.get("scenes") or [])
+    beats = sorted({round(t, 2) for t in found if 0 <= t < total} | {0.0, round(total, 2)})
+    # dos cambios a menos de 0,8 s se ven como uno solo
+    merged = [beats[0]]
+    for t in beats[1:]:
+        if t - merged[-1] >= 0.8:
+            merged.append(t)
+    gaps = [b - a for a, b in zip(merged, merged[1:])]
+    if not gaps:
+        return None
+    ordered = sorted(gaps)
+    return {"median": round(ordered[len(ordered) // 2], 1),
+            "in_range": round(100 * sum(2.5 <= g <= 5.5 for g in gaps) / len(gaps)),
+            "longest": round(max(gaps), 1)}
+
+
 def draft(ask: Callable[[str, str], dict[str, Any]], slug: str, script: str, scenes: str, duration: float | None,
           storyboard_path: Path, transcript_rel: str, voice_rel: str | None, tries: int = 2,
-          theme: str = "paper", rules: str = "") -> dict[str, Any]:
-    """Storyboard escrito por la IA; los errores de validación se le devuelven para que los corrija."""
+          theme: str = "paper", rules: str = "", still: float = MAX_STILL) -> dict[str, Any]:
+    """Storyboard escrito por la IA; los errores de validación se le devuelven para que los corrija. `still`: los
+    segundos sin nada nuevo en pantalla a partir de los cuales se le devuelve (12; 8 con visual.pacing)."""
 
     system = f"{SYSTEM}{theme_rules(theme)}{rules}\n\n{catalog()}"
     user = (f"slug: {slug}\n\nGUION:\n{script}\n\nESCENAS (qué debe salir):\n{scenes}\n\n"
@@ -583,12 +637,16 @@ def draft(ask: Callable[[str, str], dict[str, Any]], slug: str, script: str, sce
         error = validate(storyboard_path)
         if error is None and words and attempt < tries:
             total = float(duration or (words[-1].get("end") or words[-1]["start"]))
-            gaps = still_gaps(board, words, total)
+            gaps = still_gaps(board, words, total, still)
             if gaps:              # válido pero con pantallas quietas: una vuelta más para repartirlas
-                error = ("Pantallas quietas (máximo ~8 s sin un revelado nuevo). Parte esas escenas en dos o añade "
+                error = (f"Pantallas quietas (máximo ~{min(8.0, still):.0f} s sin un revelado nuevo). Parte esas escenas en dos o añade "
                          "revelados anclados a lo que dice la voz en ese tramo (etiquetas, puntos, tarjetas, una escena "
                          "nueva):\n- " + "\n- ".join(gaps))
         if error is None:
+            rhythm = pacing(board, words, float(duration or (words[-1].get("end") or words[-1]["start"]))) if words else None
+            if rhythm:
+                print(f"   Ritmo: un cambio cada {rhythm['median']} s (mediana), {rhythm['in_range']} % entre 2,5 y 5,5 s, "
+                      f"el tramo más largo {rhythm['longest']} s")
             return {"storyboard": board, "data": answer.get("data") or []}
         if attempt == tries:
             raise RuntimeError(f"El storyboard sigue sin validar tras {tries} correcciones:\n{error}")
@@ -699,7 +757,8 @@ def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, t
             (folder / "escenas.md").write_text(plan(ask, script, theme, rules) + "\n", encoding="utf-8")
         log("2. Storyboard: la IA lo escribe a partir de escenas.md")
         result = draft(ask, slug, script, (folder / "escenas.md").read_text(encoding="utf-8"), duration,
-                       storyboard_path, transcript_rel, voice_rel, theme=theme, rules=rules)
+                       storyboard_path, transcript_rel, voice_rel, theme=theme, rules=rules,
+                       still=PACING_STILL if channel_visual(slug).get("pacing") else MAX_STILL)
         data = result["data"]
         (work / "data.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         log("4. Datos geográficos")

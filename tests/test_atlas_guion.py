@@ -359,3 +359,55 @@ def test_event_sounds_are_off_by_default_and_a_bad_value_leaves_the_video_silent
         assert ("sfx" in board["audio"]) is want
         if want:
             assert board["audio"]["sfx"] == {"dir": "atlas-work/mi-v-deo/sfx"}
+
+
+def test_the_pacing_rule_lowers_the_still_limit_and_the_rhythm_is_measured(monkeypatch):
+    """Vox 7 (10-12): visual.pacing (apagado) da la regla de 2,5-5,5 s y baja de 12 a 8 s lo que se devuelve a la IA;
+    el ritmo se mide con los anclajes que sí están en la voz (uno que no se dice no cuenta) y dos cambios a menos de
+    0,8 s cuentan como uno."""
+    for visual, want in (({}, False), ({"pacing": True}, True)):
+        monkeypatch.setattr(atlas_guion, "channel_visual", lambda slug, v=visual: v)
+        assert ("2,5-5,5 s" in atlas_guion.option_rules("caso")) is want
+
+    words = [{"word": w, "start": float(i), "end": i + 0.5} for i, w in enumerate("uno dos tres cuatro cinco seis siete ocho nueve diez".split())]
+    board = {"scenes": [
+        {"id": "a", "start": {"t": 0}, "points": [{"at": {"say": "cuatro"}}, {"at": {"say": "cuatro", "offset": 0.3}},
+                                                   {"at": {"say": "palabra que no está"}}]},
+        {"id": "b", "start": {"say": "nueve"}}]}
+    # beats: 0, 3 (and 3.3, merged), 8, end 20 → gaps 3, 5, 12
+    assert atlas_guion.pacing(board, words, 20.0) == {"median": 5.0, "in_range": 67, "longest": 12.0}
+    assert atlas_guion.pacing({"scenes": []}, words, 20.0) == {"median": 20.0, "in_range": 0, "longest": 20.0}
+    assert len(atlas_guion.still_gaps(board, words, 20.0, atlas_guion.PACING_STILL)) == 1
+    assert atlas_guion.still_gaps(board, words, 15.0, atlas_guion.PACING_STILL) == []      # 8 → 15: 7 s, fine
+    assert atlas_guion.still_gaps(board, words, 15.0) == []
+
+
+def test_with_pacing_a_ten_second_still_map_goes_back_to_the_ai():
+    slug = "zz-test-pacing"
+    work = atlas_guion.PUBLIC / "atlas-work" / slug
+    work.mkdir(parents=True, exist_ok=True)
+    script = " ".join(f"palabra{i}" for i in range(24))
+    transcript = {"words": [{"word": f"palabra{i}", "start": i * 0.5, "end": i * 0.5 + 0.4} for i in range(24)],
+                  "duration_seconds": 12.0}
+    (work / "transcript.json").write_text(json.dumps(transcript))
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / f"{slug}.json"
+    scene = {"id": "a", "type": "atlas-engraved-map", "start": {"t": 0}, "theme": "recortes", "enter": "fade",
+             "camera": [{"at": {"t": 0}, "center": [-3.7, 40.4], "zoom": 12}]}
+    answer = {"storyboard": {"meta": {"slug": slug, "title": "x", "brand": {"name": "", "icon": ""}, "chapters": []},
+                             "audio": {}, "scenes": [scene]}, "data": []}
+    for still, calls in ((atlas_guion.MAX_STILL, 1), (atlas_guion.PACING_STILL, 3)):
+        users = []
+
+        def ask(system, user):
+            users.append(user)
+            return json.loads(json.dumps(answer))
+
+        try:
+            atlas_guion.draft(ask, slug, script, "Mapa.", 12.0, path, f"atlas-work/{slug}/transcript.json", None,
+                              theme="recortes", still=still)
+        finally:
+            path.unlink(missing_ok=True)
+        assert len(users) == calls, still                  # 12 s still: fine by default, sent back twice with pacing
+        if calls > 1:
+            assert "máximo ~8 s" in users[1]
+    shutil.rmtree(work, ignore_errors=True)

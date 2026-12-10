@@ -625,6 +625,9 @@ qa:
 # visual: {sfx: true} (o un volumen 0-1) = sonido ligado a los eventos del Atlas: tic cuando aparece un punto o una
 # cinta, papel en cada corte con fundido y golpe grave en la cifra final (sonidos de pipeline/sfx_synth.py, sin
 # descargas). Apagado. Se mide con silencedetect sobre el audio (out/recortes/sonidos-eventos.mp3).
+# visual: {pacing: true} = ritmo para la IA del Atlas: algo nuevo cada 2,5-5,5 s y nunca más de 8 s con la misma
+# imagen (se le devuelve el storyboard si se queda quieto más de 8 s, en vez de 12). Apagado. Se mide en el log
+# («Ritmo: un cambio cada X s (mediana), Y % entre 2,5 y 5,5 s, el tramo más largo Z s»).
 render:
   # Híbrido: los planos que son solo vídeo + crédito se montan con ffmpeg (rápido); el resto
   # (paneles, cifras, capítulos, fotos con Ken Burns) lo dibuja Remotion en una sola pasada.
