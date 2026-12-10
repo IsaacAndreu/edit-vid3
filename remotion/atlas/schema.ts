@@ -620,6 +620,20 @@ export const engravedMapSceneSchema = z
             label: z.string().optional(),
             /** 'fill' = mostaza rayada; 'outline' = sólo el contorno grueso. */
             style: z.enum(['fill', 'outline']).optional(),
+            /**
+             * Comparar tamaños: la silueta viaja por la esfera hasta que su centroide cae aquí, con su tamaño real
+             * (en Mercator crece hacia los polos y encoge hacia el ecuador). Para comparar con otra región, a la misma
+             * latitud que ella. Queda el contorno discontinuo donde estaba.
+             */
+            moveTo: lonLatSchema.optional(),
+            /**
+             * …o junto a otra región de la escena (su `id`), a su misma latitud, al oeste o al este: el punto sale de la
+             * geografía, sin coordenadas escritas a mano.
+             */
+            beside: z.object({ id: z.string(), side: z.enum(['west', 'east']).optional() }).strict().optional(),
+            /** Cuándo empieza el viaje (por defecto, 0,8 s después de `at`); dura `moveSeconds` (1,8). */
+            moveAt: atSchema.optional(),
+            moveSeconds: z.number().min(0.4).max(6).optional(),
           })
           .strict(),
       )
@@ -642,6 +656,21 @@ export const engravedMapSceneSchema = z
     circles: z.array(z.object({ pos: lonLatSchema, at: atSchema, size: z.number().min(30).max(900) }).strict()).optional(),
     /** Grados entre líneas de la rejilla (por defecto según el zoom); 0 la quita. */
     grid: z.number().min(0).max(45).optional(),
+    /**
+     * Relieve sombreado debajo de la tierra (npm run atlas:data -- hillshade <id> <bbox>): el .json que genera, relativo
+     * a public/. Las montañas se ven como en un atlas impreso. `opacity` 0-1 (por defecto 0.7).
+     */
+    hillshade: z
+      .object({
+        source: z.string().min(1).optional(),
+        /** …o la imagen y sus límites [oeste, sur, este, norte] directamente (los gráficos entre clips). */
+        src: z.string().min(1).optional(),
+        bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+        opacity: z.number().min(0).max(1).optional(),
+      })
+      .strict()
+      .refine((h) => Boolean(h.source) !== Boolean(h.src && h.bounds), { message: 'hillshade: o source, o src + bounds' })
+      .optional(),
   })
   .strict();
 
@@ -688,6 +717,19 @@ export const terrain3dSceneSchema = z
     /** El mapa plano se extruye hasta su altura en este momento (si falta, ya está extruido). */
     extrude: z.object({ at: atSchema, seconds: z.number().positive() }).strict().optional(),
     camera: z.array(tiltKeySchema).min(1),
+    /**
+     * Efecto maqueta (opcional): desenfoque arriba y abajo con una franja nítida en `center` (0-1 de la altura) de
+     * alto `band`. Entra según se inclina la cámara: nada a 75° o más, entero a 45° o menos. Las etiquetas no se
+     * desenfocan.
+     */
+    tiltShift: z
+      .object({
+        blur: z.number().min(0).max(14).optional(),
+        band: z.number().min(0.15).max(0.8).optional(),
+        center: z.number().min(0.25).max(0.75).optional(),
+      })
+      .strict()
+      .optional(),
     threshold: z
       .object({ m: z.number(), at: atSchema, accent: accentSchema.optional(), label: z.string().optional(), labelPos: lonLatSchema.optional() })
       .strict()
@@ -988,6 +1030,68 @@ export const diagramSceneSchema = z
   })
   .strict();
 
+/* ── Explicadores de mapas (10-12, opcionales): foto de archivo con frase y cifra final ── */
+
+/**
+ * Foto de archivo a pantalla completa que se acerca despacio; la frase del guion entra palabra a palabra y la cifra
+ * clave (`highlight`, tal cual aparece en `text`) se resalta con un trazo del acento. `credit` es obligatorio.
+ */
+export const archivePhotoSceneSchema = z
+  .object({
+    ...sceneBaseShape,
+    type: z.literal('atlas-archive-photo'),
+    photo: z
+      .object({
+        /** Ruta relativa a public/ (o a la carpeta del render entre clips). */
+        src: z.string().min(1),
+        credit: z.string().min(1).max(80),
+        /** Punto de la foto hacia el que se acerca la cámara (0-1). */
+        focus: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]).optional(),
+        /** mono (por defecto en night y recortes), sepia (por defecto en paper) o color. */
+        treatment: z.enum(['mono', 'sepia', 'color']).optional(),
+      })
+      .strict(),
+    phrase: z
+      .object({
+        text: z.string().min(1).max(140),
+        at: atSchema,
+        highlight: z.string().min(1).max(40).optional(),
+        accent: accentSchema.optional(),
+        /** Segundos entre palabra y palabra (0,22 por defecto). */
+        wordSeconds: z.number().min(0.05).max(1).optional(),
+        size: z.number().min(40).max(120).optional(),
+      })
+      .strict()
+      .refine((p) => !p.highlight || p.text.toLowerCase().includes(p.highlight.toLowerCase()), {
+        message: 'phrase.highlight tiene que estar escrito tal cual dentro de phrase.text',
+      }),
+  })
+  .strict();
+
+/**
+ * La cifra final, gigante, sobre la escena anterior (`backdrop: 'previous'`, atenuada) con un círculo que late tres
+ * veces en `ring.pos` (0-1 de la pantalla). El golpe grave suena si el storyboard lleva `audio.sfx`.
+ */
+export const climaxSceneSchema = z
+  .object({
+    ...sceneBaseShape,
+    type: z.literal('atlas-climax'),
+    backdrop: z.enum(['none', 'previous']).optional(),
+    value: z.string().min(1).max(16),
+    at: atSchema,
+    sub: z.string().max(60).optional(),
+    accent: accentSchema.optional(),
+    size: z.number().min(120).max(360).optional(),
+    ring: z
+      .object({
+        pos: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]).optional(),
+        size: z.number().min(40).max(400).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 /**
  * Registro de esquemas de escena. Cada fase añade aquí los suyos.
  * La clave `type` debe coincidir con la del registro de componentes (scenes/index.ts).
@@ -1018,6 +1122,8 @@ export const sceneSchema = z.discriminatedUnion('type', [
   flightCamSceneSchema,
   pfdSceneSchema,
   engravedMapSceneSchema,
+  archivePhotoSceneSchema,
+  climaxSceneSchema,
 ]);
 export type AtlasScene = z.infer<typeof sceneSchema>;
 export type SceneType = AtlasScene['type'];
@@ -1042,6 +1148,11 @@ const storyboardShape = {
         music: z.string().optional(),
         /** JSON de pipeline/transcribe.py ({ words: [{word,start,end}] }). Necesario si hay anclas `say`. */
         transcript: z.string().optional(),
+        /**
+         * Sonido ligado a eventos (opcional): carpeta en public/ con tick.wav, paper.wav y boom.wav (pipeline/sfx_synth).
+         * Tic en cada punto o cinta que aparece, papel en cada corte con fundido, golpe grave en atlas-climax.
+         */
+        sfx: z.object({ dir: z.string().min(1), volume: z.number().min(0).max(1).optional() }).strict().optional(),
       })
       .strict(),
     scenes: z.array(sceneSchema).min(1, 'scenes: el storyboard necesita al menos una escena'),
@@ -1058,6 +1169,17 @@ export const storyboardSchema = z
       }
       ids.add(scene.id);
       const n = sb.meta.chapters.length;
+      if (scene.type === 'atlas-engraved-map') {
+        const regionIds = new Set((scene.regions ?? []).map((r) => r.id));
+        (scene.regions ?? []).forEach((r, j) => {
+          if (r.moveTo && r.beside) {
+            ctx.addIssue({ code: 'custom', path: ['scenes', i, 'regions', j], message: 'moveTo o beside, no los dos' });
+          }
+          if (r.beside && (r.beside.id === r.id || !regionIds.has(r.beside.id))) {
+            ctx.addIssue({ code: 'custom', path: ['scenes', i, 'regions', j, 'beside'], message: `beside: «${r.beside.id}» no es otra región de la escena` });
+          }
+        });
+      }
       if (scene.type === 'atlas-chapter-card' && scene.of >= n) {
         ctx.addIssue({ code: 'custom', path: ['scenes', i, 'of'], message: `capítulo ${scene.of} no existe (meta.chapters tiene ${n})` });
       }

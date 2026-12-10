@@ -584,6 +584,8 @@ export interface CirculoGraphic {
 export interface RecortesGraphic {
   type: 'recortes';
   scene: { type: string; [key: string]: unknown };
+  /** Los archivos que enseña (la foto de una pegatina, el relieve): pipeline/render.graphic_media los copia. */
+  files?: { src: string; kind: 'image' }[];
 }
 
 export type Graphic =

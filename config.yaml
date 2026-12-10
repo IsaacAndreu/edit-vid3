@@ -410,6 +410,14 @@ graphics:                          # gráficos animados elegidos del guion (mapa
   #                               apareció el cuerpo) salen como mapa grabado: país en mostaza, puntos con cinta, ruta
   #                               discontinua, tarjeta «FIG. NN» con el titular y la fecha dicha en letras recortadas.
   #                               Apagado por defecto (cambia lo que sale en pantalla); el mapa «pins» no cambia.
+  # map_hillshade: true            # con map_style/style recortes: relieve sombreado (Terrarium, nuestras teselas de
+  #                               elevación) bajo la tierra del mapa grabado; se genera una vez por recuadro en
+  #                               public/atlas-data/hillshade/clip-*.png (~2-4 MB de descarga, ~20 s). Apagado por
+  #                               defecto; si falla, el mapa sale igual sin él. Se mide en Showcase (out/recortes/hs-180.png).
+  # photo_phrase: true             # el grafista puede elegir «frase»: una frase literal del guion que se escribe palabra
+  #                               a palabra sobre la foto de archivo de lo que nombra (Wikipedia, con su crédito) y la
+  #                               cifra dicha resaltada. Sin foto no sale. Apagado por defecto (cambia lo que sale en
+  #                               pantalla y pide una foto a Wikipedia por gráfico). Se mide en Showcase (frase-150.png).
   # style: recortes                # el tema entero entre clips: los mapas como arriba y además la noticia, la prensa y
   #                               el artículo como recortes de periódico (con la foto de la persona en una pegatina),
   #                               y dos gráficos propios: «hora» (reloj con la hora dicha) y «documento» (testamento,
@@ -606,6 +614,20 @@ qa:
 # pipeline/simulacion.py) y la simulación corre sola mientras ese mundo sigue en pantalla.
 # visual: {depth: true} = fotos con profundidad (2.5D): en las fotos con movimiento parallax se recorta el sujeto (rembg)
 # y avanza por delante de la foto, con el hueco rellenado detrás (pipeline/depth.py). Apagado por defecto.
+# visual: {engine: storyboard, hillshade: true} = el Atlas escrito por la IA pide el relieve sombreado de los mapas
+# grabados con montañas (data «hillshade», scene.hillshade; docs/atlas-authoring.md). Apagado por defecto.
+# visual: {archive_photos: true} = el Atlas ofrece a la IA las fotos de materiales/<vídeo>/fotos/ que tengan crédito en
+# fotos/creditos.yaml ({archivo: crédito}) para la escena atlas-archive-photo (foto + frase palabra a palabra).
+# visual: {climax: true} = la cifra más fuerte del final en grande sobre el mapa (atlas-climax). Ambas apagadas.
+# visual: {tilt_shift: true} = efecto maqueta en los bloques 3D inclinados (atlas-terrain-3d tiltShift). Apagado.
+# visual: {true_size: true} = al comparar tamaños, la IA pone una región junto a la otra a su misma latitud y con su
+# tamaño real (atlas-engraved-map regions[].beside). Apagado.
+# visual: {sfx: true} (o un volumen 0-1) = sonido ligado a los eventos del Atlas: tic cuando aparece un punto o una
+# cinta, papel en cada corte con fundido y golpe grave en la cifra final (sonidos de pipeline/sfx_synth.py, sin
+# descargas). Apagado. Se mide con silencedetect sobre el audio (out/recortes/sonidos-eventos.mp3).
+# visual: {pacing: true} = ritmo para la IA del Atlas: algo nuevo cada 2,5-5,5 s y nunca más de 8 s con la misma
+# imagen (se le devuelve el storyboard si se queda quieto más de 8 s, en vez de 12). Apagado. Se mide en el log
+# («Ritmo: un cambio cada X s (mediana), Y % entre 2,5 y 5,5 s, el tramo más largo Z s»).
 render:
   # Híbrido: los planos que son solo vídeo + crédito se montan con ffmpeg (rápido); el resto
   # (paneles, cifras, capítulos, fotos con Ken Burns) lo dibuja Remotion en una sola pasada.

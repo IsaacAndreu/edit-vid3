@@ -6,13 +6,14 @@
 import type { FC } from 'react';
 import { useMemo } from 'react';
 import { AbsoluteFill, Img, staticFile } from 'remotion';
-import { geoBounds, geoCentroid, geoInterpolate, geoPath, geoRotation } from 'd3-geo';
+import { geoBounds, geoCentroid, geoInterpolate, geoPath } from 'd3-geo';
 import type { GeoPermissibleObjects, GeoProjection } from 'd3-geo';
 import type { Feature, Geometry, Position } from 'geojson';
 import { drift, ease, progress, reveal } from '../anim';
 import { useAtlasTime, useScene, useTheme } from '../context';
 import { fonts } from '../fonts';
 import { makeProjection, type RegionMeta } from '../geo/projection';
+import { moveOnSphere } from '../geo/sphere';
 import { useJsonFiles } from '../geo/useData';
 import { PLANE_TOP_PATH } from '../icons';
 import type { AtlasScene, LonLat } from '../schema';
@@ -43,15 +44,6 @@ const cameraAt = (keys: { t: number; center: LonLat; zoom: number }[], t: number
     };
   }
   return { center: cam.center, zoom: cam.zoom * drift(t - start, end - start, 0.03) };
-};
-
-/** Mueve una geometría por la esfera para que su centroide caiga en `to`: conserva el tamaño real. */
-const moveOnSphere = (geom: Geometry, from: LonLat, to: LonLat): Geometry => {
-  const toOrigin = geoRotation([-from[0], -from[1]]);
-  const toTarget = geoRotation([-to[0], -to[1]]).invert;
-  const mapCoords = (c: unknown): unknown =>
-    typeof (c as number[])[0] === 'number' ? toTarget(toOrigin(c as [number, number])) : (c as unknown[]).map(mapCoords);
-  return { ...geom, coordinates: mapCoords((geom as { coordinates: unknown }).coordinates) } as Geometry;
 };
 
 /** Polilínea en pantalla parcialmente dibujada (0–1), con el punto y el rumbo de la punta. */

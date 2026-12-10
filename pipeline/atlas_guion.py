@@ -144,6 +144,109 @@ def theme_rules(theme: str) -> str:
     return f"\n\n{RECORTES}" if theme == "recortes" else ""
 
 
+HILLSHADE = """
+OPCIÓN DEL CANAL: relieve sombreado bajo los mapas grabados (visual.hillshade).
+- En cada atlas-engraved-map de tierra con montañas que importen (cordilleras, valles, mesetas), pide el relieve de su
+  recuadro con data {"kind": "hillshade", "id": "<id>", "bbox": [oeste, sur, este, norte]} y ponlo en la escena:
+  "hillshade": {"source": "atlas-data/hillshade/<id>.json"}. Un recuadro algo mayor que lo que enseña la cámara; no
+  más de ~60° de ancho. Sobre el océano o el mundo entero, no.
+""".strip()
+
+
+ARCHIVE_PHOTO = """
+OPCIÓN DEL CANAL: fotos de archivo con frase (visual.archive_photos). Fotos disponibles (src → crédito):
+{photos}
+- Cuando el guion habla de lo que enseña una de estas fotos, una escena atlas-archive-photo (4-7 s): "photo" con su
+  "src" y su "credit" TAL CUAL de la lista; "phrase" con una frase LITERAL del guion (≤ 16 palabras), "at" anclado a
+  su comienzo y, si dice una cifra, "highlight" con la cifra escrita igual que en "text". Como mucho una cada ~40 s.
+- Sólo fotos de la lista: nunca inventes una ruta ni un crédito.
+""".strip()
+
+CLIMAX = """
+OPCIÓN DEL CANAL: cifra final (visual.climax).
+- La cifra más fuerte del guion, cuando la voz la dice cerca del final, va en UNA escena atlas-climax (3-5 s):
+  "value" la cifra corta tal como se dice («3,4 M», «1.200 km»), "at" anclado a esas palabras, "sub" 2-5 palabras de
+  qué es, "backdrop": "previous" justo después de un mapa y "ring": {"pos": [x, y]} en el sitio del mapa del que habla
+  (0-1 de la pantalla). Sólo cifras dichas en el guion; si no hay ninguna clara, no la pongas.
+""".strip()
+
+
+TILT_SHIFT = """
+OPCIÓN DEL CANAL: efecto maqueta (visual.tilt_shift).
+- En las escenas atlas-terrain-3d con la cámara inclinada (tilt entre 20 y 60) añade "tiltShift": {} para que el
+  bloque parezca una maqueta (desenfoque arriba y abajo). En vistas cenitales o de perfil no hace falta.
+""".strip()
+
+
+TRUE_SIZE = """
+OPCIÓN DEL CANAL: comparar tamaños de verdad (visual.true_size).
+- Cuando el guion compara el tamaño de dos sitios, en atlas-engraved-map pon los dos como regiones y a la que se
+  compara añádele "beside": {"id": "<id de la otra>", "side": "west" | "east"}: viaja por la esfera hasta su lado, a
+  su MISMA latitud y con su tamaño real (en Mercator, comparar a latitudes distintas engaña). La cámara, que encuadre
+  las dos al final. Nunca compares tamaños sólo con las siluetas en su sitio.
+""".strip()
+
+
+PACING = """
+OPCIÓN DEL CANAL: ritmo (visual.pacing).
+- Algo nuevo en pantalla cada 2,5-5,5 s de voz: una escena nueva, un movimiento de cámara (otra clave en "camera"),
+  un punto, una etiqueta, una región, una tarjeta o una línea de texto, anclado a la palabra que lo dice.
+- Nunca más de 8 s con la misma imagen quieta: en un mapa largo, mueve la cámara o revela algo; si no hay nada más
+  que enseñar, cambia de escena.
+""".strip()
+PACING_STILL = 8.0        # con visual.pacing, el máximo de segundos sin nada nuevo que se le devuelve a la IA
+
+
+def archive_photos(folder: Path, work: Path, clean: str) -> list[dict[str, str]]:
+    """Las fotos de materiales/<vídeo>/fotos/ que tienen crédito en fotos/creditos.yaml ({archivo: crédito}),
+    copiadas a public/atlas-work/<vídeo>/fotos/. Una foto sin crédito no se ofrece: el crédito no se inventa."""
+
+    import yaml
+
+    source = folder / "fotos"
+    try:
+        credits = yaml.safe_load((source / "creditos.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    out = []
+    for photo in sorted(source.iterdir()) if isinstance(credits, dict) else []:
+        credit = " ".join(str(credits.get(photo.name) or "").split())[:80]
+        if photo.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp") or not credit:
+            continue
+        target = work / "fotos" / photo.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(photo, target)
+        out.append({"src": f"atlas-work/{clean}/fotos/{photo.name}", "credit": credit})
+    return out
+
+
+def channel_visual(slug: str) -> dict[str, Any]:
+    try:
+        from .context import RunContext
+
+        return dict(RunContext.create(slug, root=PROJECT_ROOT).section("visual") or {})
+    except Exception:
+        return {}
+
+
+def option_rules(slug: str, photos: list[dict[str, str]] | None = None) -> str:
+    """Reglas para la IA que dependen de opciones del canal (canales/<canal>.yaml → visual), todas apagadas por defecto."""
+
+    visual = channel_visual(slug)
+    rules = [HILLSHADE] if visual.get("hillshade") else []
+    if visual.get("archive_photos") and photos:
+        rules.append(ARCHIVE_PHOTO.format(photos="\n".join(f"  {p['src']} → {p['credit']}" for p in photos)))
+    if visual.get("climax"):
+        rules.append(CLIMAX)
+    if visual.get("tilt_shift"):
+        rules.append(TILT_SHIFT)
+    if visual.get("true_size"):
+        rules.append(TRUE_SIZE)
+    if visual.get("pacing"):
+        rules.append(PACING)
+    return "".join(f"\n\n{rule}" for rule in rules)
+
+
 def apply_theme(board: dict[str, Any], theme: str) -> dict[str, Any]:
     """El tema del canal manda sobre lo que escriba la IA: con «recortes», todas las escenas en «recortes»."""
 
@@ -178,10 +281,10 @@ def existing_data() -> str:
     return "\n".join(lines) or "(nada todavía)"
 
 
-def plan(ask: Callable[[str, str], dict[str, Any]], script: str, theme: str = "paper") -> str:
+def plan(ask: Callable[[str, str], dict[str, Any]], script: str, theme: str = "paper", rules: str = "") -> str:
     """La lista de escenas escrita por la IA a partir del guion solo (cuando el vídeo no trae escenas.md ni .json)."""
 
-    answer = ask(f"{PLAN_SYSTEM}{theme_rules(theme)}\n\n{catalog()}", f"GUION:\n{script}\n\nGEOGRAFÍA YA GENERADA:\n{existing_data()}")
+    answer = ask(f"{PLAN_SYSTEM}{theme_rules(theme)}{rules}\n\n{catalog()}", f"GUION:\n{script}\n\nGEOGRAFÍA YA GENERADA:\n{existing_data()}")
     scenes = answer.get("escenas") if isinstance(answer, dict) else None
     if not isinstance(scenes, str) or not scenes.strip():
         raise RuntimeError("La IA no devolvió {\"escenas\": …}")
@@ -259,6 +362,12 @@ def data_commands(spec: dict[str, Any], slug: str) -> list[list[str]]:
                  *([spec["region"]] if spec.get("region") else [])]]
     if kind == "flight-ground":
         return [["atlas:data", "--", "flight-ground", f"public/accidentes/{spec['case']}/vuelo.json"]]
+    if kind == "hillshade":                   # relieve sombreado bajo un mapa grabado (scene.hillshade.source)
+        bbox = [float(v) for v in spec["bbox"]]
+        if len(bbox) != 4:
+            raise ValueError(f"data hillshade: bbox de 4 números [oeste, sur, este, norte] en {spec}")
+        return [["atlas:data", "--", "hillshade", spec["id"], ",".join(f"{v:g}" for v in bbox),
+                 *([str(int(spec["zoom"]))] if spec.get("zoom") else [])]]
     raise ValueError(f"data: tipo desconocido {kind!r} en {spec}")
 
 
@@ -276,6 +385,7 @@ def data_output(spec: dict[str, Any]) -> Path:
         "cells": lambda: base / "cells" / f"{spec['id']}.json",
         "terrain": lambda: base / "terrain" / spec["id"] / "meta.json",
         "flight": lambda: PUBLIC / "accidentes" / spec["case"] / "vuelo.json",
+        "hillshade": lambda: base / "hillshade" / f"{spec['id']}.json",
     }[kind]()
 
 
@@ -462,12 +572,54 @@ def still_gaps(board: dict[str, Any], words: list[dict[str, Any]], total: float,
     return problems
 
 
+def pacing(board: dict[str, Any], words: list[dict[str, Any]], total: float) -> dict[str, float] | None:
+    """El ritmo de un storyboard: los momentos en que algo cambia (inicio de escena, clave de cámara, revelado) y los
+    segundos entre uno y el siguiente → mediana, % entre 2,5 y 5,5 s, y el tramo más largo. None si no hay tiempos."""
+
+    def at(v: dict[str, Any]) -> float | None:
+        if "t" in v:
+            return float(v["t"])
+        hits = _occurrences(words, v["say"])
+        return hits[min(int(v.get("nth", 1)), len(hits)) - 1] + float(v.get("offset", 0)) if hits else None
+
+    found: list[float] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            if set(value) <= {"say", "nth", "offset", "t"} and ("say" in value or "t" in value):
+                t = at(value)
+                if t is not None:
+                    found.append(t)
+                return
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, list):
+            for v in value:
+                walk(v)
+
+    walk(board.get("scenes") or [])
+    beats = sorted({round(t, 2) for t in found if 0 <= t < total} | {0.0, round(total, 2)})
+    # dos cambios a menos de 0,8 s se ven como uno solo
+    merged = [beats[0]]
+    for t in beats[1:]:
+        if t - merged[-1] >= 0.8:
+            merged.append(t)
+    gaps = [b - a for a, b in zip(merged, merged[1:])]
+    if not gaps:
+        return None
+    ordered = sorted(gaps)
+    return {"median": round(ordered[len(ordered) // 2], 1),
+            "in_range": round(100 * sum(2.5 <= g <= 5.5 for g in gaps) / len(gaps)),
+            "longest": round(max(gaps), 1)}
+
+
 def draft(ask: Callable[[str, str], dict[str, Any]], slug: str, script: str, scenes: str, duration: float | None,
           storyboard_path: Path, transcript_rel: str, voice_rel: str | None, tries: int = 2,
-          theme: str = "paper") -> dict[str, Any]:
-    """Storyboard escrito por la IA; los errores de validación se le devuelven para que los corrija."""
+          theme: str = "paper", rules: str = "", still: float = MAX_STILL) -> dict[str, Any]:
+    """Storyboard escrito por la IA; los errores de validación se le devuelven para que los corrija. `still`: los
+    segundos sin nada nuevo en pantalla a partir de los cuales se le devuelve (12; 8 con visual.pacing)."""
 
-    system = f"{SYSTEM}{theme_rules(theme)}\n\n{catalog()}"
+    system = f"{SYSTEM}{theme_rules(theme)}{rules}\n\n{catalog()}"
     user = (f"slug: {slug}\n\nGUION:\n{script}\n\nESCENAS (qué debe salir):\n{scenes}\n\n"
             f"GEOGRAFÍA YA GENERADA (reutilízala; en \"data\" sólo lo que falte):\n{existing_data()}")
     for attempt in range(tries + 1):
@@ -485,12 +637,16 @@ def draft(ask: Callable[[str, str], dict[str, Any]], slug: str, script: str, sce
         error = validate(storyboard_path)
         if error is None and words and attempt < tries:
             total = float(duration or (words[-1].get("end") or words[-1]["start"]))
-            gaps = still_gaps(board, words, total)
+            gaps = still_gaps(board, words, total, still)
             if gaps:              # válido pero con pantallas quietas: una vuelta más para repartirlas
-                error = ("Pantallas quietas (máximo ~8 s sin un revelado nuevo). Parte esas escenas en dos o añade "
+                error = (f"Pantallas quietas (máximo ~{min(8.0, still):.0f} s sin un revelado nuevo). Parte esas escenas en dos o añade "
                          "revelados anclados a lo que dice la voz en ese tramo (etiquetas, puntos, tarjetas, una escena "
                          "nueva):\n- " + "\n- ".join(gaps))
         if error is None:
+            rhythm = pacing(board, words, float(duration or (words[-1].get("end") or words[-1]["start"]))) if words else None
+            if rhythm:
+                print(f"   Ritmo: un cambio cada {rhythm['median']} s (mediana), {rhythm['in_range']} % entre 2,5 y 5,5 s, "
+                      f"el tramo más largo {rhythm['longest']} s")
             return {"storyboard": board, "data": answer.get("data") or []}
         if attempt == tries:
             raise RuntimeError(f"El storyboard sigue sin validar tras {tries} correcciones:\n{error}")
@@ -510,8 +666,34 @@ def with_audio(board: dict[str, Any], slug: str, transcript_rel: str, voice_rel:
         board["meta"].pop("duration", None)
     elif duration:
         board["meta"]["duration"] = duration
+    sfx = event_sounds(board["meta"]["slug"], channel_visual(slug).get("sfx"))
+    if sfx:
+        audio["sfx"] = sfx
     board["audio"] = audio
     return board
+
+
+SFX_FILES = {"tick": "tick", "paper": "paper", "boom": "impact"}      # nombre en el storyboard → pipeline/sfx_synth
+
+
+def event_sounds(clean: str, option: Any) -> dict[str, Any] | None:
+    """visual.sfx (apagado): true o un volumen 0-1 → los sonidos de pipeline/sfx_synth copiados a
+    public/atlas-work/<vídeo>/sfx/ y {"dir", "volume"} para audio.sfx. Si no se pueden hacer, el vídeo sale sin ellos."""
+
+    if option in (None, False) or isinstance(option, str):
+        return None
+    try:
+        volume = 0.5 if option is True else max(0.0, min(1.0, float(option)))
+        from . import sfx_synth
+
+        folder = PUBLIC / "atlas-work" / clean / "sfx"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, source in SFX_FILES.items():
+            shutil.copy2(sfx_synth.path(PROJECT_ROOT, source), folder / f"{name}.wav")
+    except Exception as error:
+        print(f"   Atlas sin sonidos de eventos: {str(error)[:160]}")
+        return None
+    return {"dir": f"atlas-work/{clean}/sfx", "volume": round(volume, 2)}
 
 
 def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, transcribe: Callable[[Path], dict[str, Any]] | None = None,
@@ -529,6 +711,8 @@ def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, t
     work.mkdir(parents=True, exist_ok=True)
     storyboard_path = PROJECT_ROOT / "storyboards" / f"{clean}.json"
     theme = channel_theme(slug)                      # canales/<canal>.yaml → visual.theme (recortes)
+    photos = archive_photos(folder, work, clean) if channel_visual(slug).get("archive_photos") else []
+    rules = option_rules(slug, photos)               # visual.hillshade, archive_photos, climax…: apagadas por defecto
 
     # 1. tiempos de la voz
     voice = next((p for p in folder.iterdir() if p.stem == "voz" and p.suffix.lower() in (".mp3", ".wav", ".m4a")), None)
@@ -570,10 +754,11 @@ def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, t
             raise SystemExit("escenas.md necesita la IA (LLM_API_KEY); o escribe escenas.json")
         if not (folder / "escenas.md").is_file():
             log("2. Escenas: la IA las elige a partir del guion → escenas.md (edítalo y «Rehacer» si quieres cambiar algo)")
-            (folder / "escenas.md").write_text(plan(ask, script, theme) + "\n", encoding="utf-8")
+            (folder / "escenas.md").write_text(plan(ask, script, theme, rules) + "\n", encoding="utf-8")
         log("2. Storyboard: la IA lo escribe a partir de escenas.md")
         result = draft(ask, slug, script, (folder / "escenas.md").read_text(encoding="utf-8"), duration,
-                       storyboard_path, transcript_rel, voice_rel, theme=theme)
+                       storyboard_path, transcript_rel, voice_rel, theme=theme, rules=rules,
+                       still=PACING_STILL if channel_visual(slug).get("pacing") else MAX_STILL)
         data = result["data"]
         (work / "data.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         log("4. Datos geográficos")

@@ -147,3 +147,75 @@ def test_the_planner_offers_the_clock_and_the_document_only_with_the_theme(tmp_p
         allowed = asked["system"].split("Tipos permitidos en este canal:")[1].split("\n")[0]
         assert ("hora" in allowed and "documento" in allowed and '"hora"' in asked["system"]) is offered, config
     assert graphics.clean("hora", {"time": "4:00", "said": "a las cuatro de la madrugada"}, SCRIPT, None, set())["type"] == "hora"
+
+
+def test_the_photo_of_a_news_sticker_is_copied_to_the_render():
+    """The sticker only had `src`: render.graphic_media copies only {src, kind} media, so the photo was left out of
+    the render's folder."""
+    from pipeline import render
+
+    news = {"type": "news", "headline": "Detenido el sospechoso", "body": None, "date": None, "outlet": None,
+            "person": "Juan Pérez", "media": {"src": "people/juan.png", "kind": "image", "layout": "person"}}
+    made = recortes.paper_graphic(Ctx({"style": "recortes"}), news, 6.0, [])
+    assert [m["src"] for m in render.graphic_media(made)] == ["people/juan.png"]
+    # too short for the sticker: nothing to copy
+    short = recortes.paper_graphic(Ctx({"style": "recortes"}), news, 3.0, [])
+    assert render.graphic_media(short) == [] and "files" not in short
+
+
+def test_the_view_of_the_camera_becomes_the_box_of_the_relief_and_none_where_it_would_not_show():
+    # Madrid → Valencia, two camera keys: the box covers both views, with margin
+    box = recortes.view_bbox([{"center": [-3.7, 40.4], "zoom": 18}, {"center": [-0.4, 39.5], "zoom": 24.5}])
+    west, south, east, north = box
+    assert west < -3.7 - 10 and east > -0.4 + 7 and south < 39.5 < 40.4 < north
+    assert recortes.view_bbox([{"center": [178.0, -17.0], "zoom": 20}]) is None     # crosses the antimeridian
+    assert recortes.view_bbox([{"center": [0.0, 20.0], "zoom": 2}]) is None          # almost the whole world
+    assert recortes.view_bbox([{"center": [10.0, 89.0], "zoom": 30}])[3] <= 84        # polar latitude clamped
+
+
+class RunCtx(Ctx):
+    def __init__(self, graphics, root, work_dir):
+        super().__init__(graphics)
+        self.root, self.work_dir = root, work_dir
+
+
+def test_the_relief_is_off_by_default_and_a_failure_leaves_the_map_without_it(tmp_path, monkeypatch, capsys):
+    import subprocess
+
+    scene = {"camera": [{"center": [-3.7, 40.4], "zoom": 18}]}
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(a) or subprocess.CompletedProcess(a, 1, "", "sin red"))
+    assert recortes.hillshade(RunCtx({}, tmp_path, tmp_path / "w"), scene) is None and calls == []
+    assert recortes.hillshade(RunCtx({"map_hillshade": True}, tmp_path, tmp_path / "w"), scene) is None
+    assert len(calls) == 1 and "Mapa sin relieve" in capsys.readouterr().out
+    # a world map: no relief and no download
+    assert recortes.hillshade(RunCtx({"map_hillshade": True}, tmp_path, tmp_path / "w"), {"camera": [{"center": [0, 0], "zoom": 1}]}) is None
+    assert len(calls) == 1
+
+
+def test_the_relief_is_generated_once_copied_next_to_the_timeline_and_declared_for_the_render(tmp_path, monkeypatch):
+    import subprocess
+
+    from pipeline import render
+
+    calls = []
+
+    def fake_run(cmd, **_):
+        calls.append(cmd)
+        name = cmd[cmd.index("hillshade") + 1]
+        folder = tmp_path / "public" / "atlas-data" / "hillshade"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{name}.png").write_bytes(b"png")
+        (folder / f"{name}.json").write_text(json.dumps({"bounds": [-20, 30, 10, 50], "src": f"atlas-data/hillshade/{name}.png"}))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(recortes, "map_scene", lambda ctx, graphic, seconds: {"type": "atlas-engraved-map",
+                                                                             "camera": [{"center": [-3.7, 40.4], "zoom": 18}]})
+    ctx = RunCtx({"map_hillshade": True}, tmp_path, tmp_path / "w")
+    made = recortes.map_graphic(ctx, {"type": "map"}, 6.0)
+    shade = made["scene"]["hillshade"]
+    assert shade["bounds"] == [-20, 30, 10, 50] and (tmp_path / "w" / shade["src"]).read_bytes() == b"png"
+    assert [m["src"] for m in render.graphic_media(made)] == [shade["src"]]
+    recortes.map_graphic(ctx, {"type": "map"}, 6.0)
+    assert len(calls) == 1                                   # cached in public/atlas-data/hillshade

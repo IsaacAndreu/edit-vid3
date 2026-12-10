@@ -265,6 +265,18 @@ Earth 50m (a más de zoom ~40 se ve gruesa). `regions`: un país por `country` (
 `source` (data `country` o `state`). `points` = punto negro con cinta mostaza; `tags` = cinta suelta en un sitio.
 `labels` sin `at` están desde el principio. Escenas seguidas del mismo sitio con `"enter": "continuous"`.
 
+Comparar tamaños: una región con `"beside": {"id": "<otra región>", "side": "west"}` viaja por la esfera hasta el
+lado de la otra, a su misma latitud y con su tamaño real (el contorno discontinuo queda donde estaba); con `"moveTo":
+[lon, lat]` va a un punto concreto. `moveAt` (por defecto 0,8 s tras `at`) y `moveSeconds` (1,8). La IA lo usa con
+`visual: {true_size: true}`.
+
+Relieve sombreado bajo la tierra (opcional): `"hillshade": {"source": "atlas-data/hillshade/<id>.json", "opacity": 0.7}`
+con el dato `{"kind": "hillshade", "id": "pirineo", "bbox": [oeste, sur, este, norte]}` (`npm run atlas:data --
+hillshade <id> <oeste,sur,este,norte> [zoom]`: teselas de elevación Terrarium, luz del noroeste, bordes fundidos).
+También en línea: `{"src": "<png>", "bounds": [o, s, e, n]}` (lo usa el mapa entre clips). Sólo dentro de la costa;
+el llano queda blanco. No sirve sobre el mundo entero ni cruzando el antimeridiano. La IA lo pide sólo si el canal
+tiene `visual: {hillshade: true}`.
+
 ### Superposiciones del tema
 ```json
 { "kind": "fig-card", "at": {"say": "the seller"}, "lines": [{ "text": "El vendedor:" }, { "text": "Rusia.", "at": {"say": "Russia"} }] }
@@ -280,6 +292,34 @@ en su `at`. `ransom`: cada letra con su papel, fuente y giro (la misma cada vez;
 `scribble`: `text` (rotulador), `circle`, `underline` o `arrow` (nace a `w`,`h` de su punta `x`,`y`).
 `sticker`: `clock` (con `time`), `document` (hoja con pluma), `pin`, o `photo` con `src` (en blanco y negro, borde de
 papel). `clipping`: titular de periódico; `body` opcional (sin él, renglones grises): sólo titulares citados en el guion.
+
+## Sonido ligado a los eventos (sólo si el canal lo activa)
+
+`"audio": {"sfx": {"dir": "atlas-work/<vídeo>/sfx", "volume": 0.5}}` (lo pone el pipeline con `visual: {sfx: true}`;
+la IA no lo escribe): tic cuando aparece un punto o una cinta (`points`, `tags`; dos a menos de 0,12 s suenan una
+vez), papel en cada corte con `"enter": "fade"` y golpe grave en el `at` de atlas-climax.
+
+## Foto de archivo y cifra final (sólo si el canal lo activa)
+
+### atlas-archive-photo
+```json
+{ "type": "atlas-archive-photo", "theme": "paper", "enter": "fade",
+  "photo": { "src": "atlas-work/<vídeo>/fotos/puerto.jpg", "credit": "Arxiu Municipal, 1950", "focus": [0.6, 0.5] },
+  "phrase": { "text": "En 1950 la ciudad tenía 1,6 millones de habitantes", "at": {"say": "en 1950"},
+              "highlight": "1,6 millones" } }
+```
+La foto se acerca despacio hacia `focus`; en `paper` sale en sepia, en `night` y `recortes` en blanco y negro
+(`treatment` lo cambia). La frase entra palabra a palabra (`wordSeconds`, 0,22) y la cifra se marca con el acento al
+terminar de escribirse; `highlight` tiene que estar escrito igual dentro de `text`. `credit` es obligatorio. La IA
+sólo la usa con `visual: {archive_photos: true}` y las fotos con crédito de `fotos/creditos.yaml`.
+
+### atlas-climax
+```json
+{ "type": "atlas-climax", "theme": "paper", "enter": "fade", "backdrop": "previous",
+  "value": "3,4 M", "at": {"say": "tres coma cuatro millones"}, "sub": "habitantes hoy", "ring": { "pos": [0.42, 0.55] } }
+```
+La cifra entra con el golpe del sello sobre la escena anterior atenuada; el círculo late tres veces en `ring.pos`
+(0-1 de la pantalla). `value` corto (≤ 16 caracteres). La IA sólo la usa con `visual: {climax: true}`.
 
 ## 3D
 
@@ -298,6 +338,9 @@ Más: `cruise {km, label, at}`, `plane {from, to, km, at, seconds, dropLine, tra
 label `style: "value"` (cifra junto a una cumbre). `tilt` 90 = cenital; `distance` en múltiplos del lado del bloque.
 Datos: `{"kind": "terrain", "id": "…", "bbox": [...], "cols": 400, "zoom": 8, "contourStep": 1000, "smooth": 2}`
 (`exaggeration` 1 = escala real; con 20-30 usa `smooth` 2-3).
+Efecto maqueta (opcional): `"tiltShift": {}` (o `{"blur": 9, "band": 0.3, "center": 0.55}`) desenfoca arriba y
+abajo y deja nítida una franja; entra con la inclinación (nada a 75° o más, entero a 45° o menos) y no toca las
+etiquetas. La IA lo pone sólo con `visual: {tilt_shift: true}`.
 
 ## Vuelos reales (accidentes aéreos)
 

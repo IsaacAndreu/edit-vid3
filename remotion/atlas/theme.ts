@@ -160,3 +160,14 @@ export const LIVERIES: Record<string, { body: string; belly: string; tail: strin
   'tail-amber': { body: '#F2F0EA', belly: '#C9CCD1', tail: '#C98A2B', engine: '#B7BBC2', text: '#2A2118', stripe: null },
 };
 export type LiveryName = 'white' | 'grey' | 'stripe-blue' | 'stripe-red' | 'tail-blue' | 'tail-red' | 'tail-amber';
+
+/**
+ * Foto de archivo a pantalla completa (atlas-archive-photo): la sombra de abajo para que la frase se lea sobre
+ * cualquier foto, el color de la frase y el del crédito. El resaltado de la cifra usa el acento del tema.
+ */
+export const PHOTO = {
+  shade: 'rgba(14, 12, 10, 0.82)',
+  text: '#F4EFE4',
+  credit: 'rgba(244, 239, 228, 0.7)',
+  markInk: '#1A1714',
+} as const;

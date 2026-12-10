@@ -1093,3 +1093,40 @@ la composición Showcase (out/recortes/clip-ruta.png).
 este tema: «hora» (reloj; la hora tiene que estar dicha) y «documento» (papel con pluma). Vista previa:
 out/recortes/piezas.json en la composición Showcase (pieza-150/330/510/690.png). Fuentes nuevas sólo para este tema: Special Elite, Permanent Marker, Oswald y
 DM Serif Display (la regla de tres familias sigue para papel y noche).
+
+## 10-12 · Piezas al estilo de los explicadores de mapas (todas apagadas por defecto)
+
+Del paquete de mapas que pasó el dueño se pasa a código sólo lo que mejora lo nuestro, cada cosa como opción apagada.
+
+1. **Relieve sombreado bajo los mapas de papel.** `npm run atlas:data -- hillshade <id> <bbox> [zoom]`
+   (scripts/atlas-data/build-hillshade.ts): teselas de elevación Terrarium (las que ya usamos para el 3D), sombra de
+   Lambert con luz del noroeste, llano en blanco, bordes fundidos → `public/atlas-data/hillshade/<id>.png/.json`.
+   `atlas-engraved-map` lo pone bajo la tierra (recortado por la costa, multiplicado) con `hillshade.source` o en
+   línea `src + bounds`. Opciones: `visual.hillshade` (la IA del Atlas lo pide; `atlas_guion.option_rules`) y
+   `graphics.map_hillshade` (el mapa entre clips; `recortes.hillshade`, en caché por recuadro, si falla sale sin él).
+   Se mide en Showcase: out/recortes/hs-180.png (Madrid → Valencia: Pirineos, Cantábrica y Béticas visibles).
+2. **Foto de archivo + frase palabra a palabra** (`atlas-archive-photo`, remotion/atlas/scenes/vox.tsx): foto a
+   pantalla completa que se acerca, frase que entra palabra a palabra y la cifra marcada con el acento.
+   Atlas: `visual.archive_photos` ofrece a la IA sólo las fotos de `fotos/` con crédito en `fotos/creditos.yaml`.
+   Entre clips: `graphics.photo_phrase` añade el tipo «frase» (pipeline/frase_foto.py): frase literal, cifra escrita
+   en ella, foto de Wikipedia de lo que nombra; sin foto no sale. Vistas: out/recortes/vox-120.png, frase-150.png, vox-200.png.
+3. **Cifra final** (`atlas-climax`): número gigante con el golpe del sello sobre la escena anterior atenuada (60 %) y
+   un círculo que late tres veces donde importa. `visual.climax` da la regla a la IA. El golpe grave va con el
+   sonido ligado a eventos (punto 6). Escenas 2 y 3 van en el mismo commit (mismo archivo y registro de escenas).
+4. **Efecto maqueta** (`atlas-terrain-3d` → `tiltShift`): desenfoque arriba y abajo (backdrop-filter con máscara)
+   que entra según se inclina la cámara; las etiquetas siguen nítidas. `visual.tilt_shift` da la regla a la IA.
+   Comparación: out/recortes/maqueta-cmp.png (mitad izquierda sin, derecha con).
+5. **Comparar tamaños a la misma latitud** (`atlas-engraved-map` → `regions[].beside` o `moveTo`): la silueta viaja
+   por la esfera (tamaño real; en Mercator encoge hacia el ecuador) hasta el lado de la otra región, a su latitud,
+   con el punto sacado de la geografía, no escrito a mano. `moveOnSphere` pasa a remotion/atlas/geo/sphere.ts (lo
+   usan el mapa de relieve y el grabado). `visual.true_size` da la regla a la IA. Vista: out/recortes/tamano-real.png
+   (Groenlandia junto a Argelia).
+6. **Sonido ligado a los eventos** (`audio.sfx`, remotion/atlas/sfx.ts): tic en cada punto o cinta que aparece, papel
+   en cada corte con fundido y golpe grave (impact) en la cifra final, con los sonidos de pipeline/sfx_synth.py
+   copiados a public/atlas-work/<vídeo>/sfx. `visual.sfx: true` (o un volumen) lo enciende en `atlas_guion`.
+   Medido con silencedetect: tic 1,0 s (el de 1,05 s se funde), tic 2,0 s, papel 3,0 y 4,5 s, golpe 5,0 s
+   (out/recortes/sonidos-eventos.mp3).
+7. **Ritmo** (`visual.pacing`): regla para la IA del Atlas (algo nuevo cada 2,5-5,5 s, nunca más de 8 s quieto) y
+   el límite de pantalla quieta que se le devuelve baja de 12 a 8 s. El ritmo se mide siempre en el log del
+   borrador (`atlas_guion.pacing`: mediana entre cambios, % en 2,5-5,5 s y el tramo más largo).
+

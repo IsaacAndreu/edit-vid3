@@ -6,8 +6,8 @@
  */
 import type { FC } from 'react';
 import { useMemo } from 'react';
-import { AbsoluteFill } from 'remotion';
-import { geoGraticule, geoInterpolate, geoMercator, geoPath } from 'd3-geo';
+import { AbsoluteFill, staticFile } from 'remotion';
+import { geoBounds, geoCentroid, geoGraticule, geoInterpolate, geoMercator, geoPath } from 'd3-geo';
 import type { GeoPermissibleObjects } from 'd3-geo';
 import type { Feature, FeatureCollection, Geometry, MultiLineString } from 'geojson';
 import { feature, mesh } from 'topojson-client';
@@ -17,6 +17,7 @@ import land50 from 'world-atlas/land-50m.json';
 import { drift, ease, progress, reveal } from '../anim';
 import { useAtlasTime, useScene, useTheme } from '../context';
 import { fonts } from '../fonts';
+import { travelOnSphere } from '../geo/sphere';
 import { useJsonFiles } from '../geo/useData';
 import type { AtlasScene, LonLat } from '../schema';
 import { accentOn, RECORTES } from '../theme';
@@ -71,12 +72,17 @@ const gridStep = (zoom: number) => {
 
 const RINGS = [34, 23, 13];
 
+/** scripts/atlas-data/build-hillshade.ts: [oeste, sur, este, norte] de la imagen. */
+type HillshadeMeta = { bounds: [number, number, number, number]; src: string };
+
 export const EngravedMapScene: FC = () => {
   const { scene, previous, start, end } = useScene() as unknown as { scene: Engraved; previous: AtlasScene | null; start: number; end: number };
   const { tokens } = useTheme();
   const time = useAtlasTime();
   const files = (scene.regions ?? []).filter((r) => r.source).map((r) => r.source as string);
+  const shadeFile = scene.hillshade?.source ? [scene.hillshade.source] : [];
   const data = useJsonFiles<Feature>(files);
+  const shadeData = useJsonFiles<HillshadeMeta>(shadeFile);
   const keys = useMemo(() => {
     const own = scene.camera.map((c) => ({ t: sec(c.at), center: c.center, zoom: c.zoom }));
     if (scene.enter === 'continuous' && previous?.type === 'atlas-engraved-map') {
@@ -85,19 +91,48 @@ export const EngravedMapScene: FC = () => {
     }
     return own;
   }, [scene, previous, start]);
-  if (!data) return null;
+  if (!data || !shadeData) return null;
 
   const cam = cameraAt(keys, time, start, end);
   const projection = projectionFor(cam);
   const path = geoPath(projection);
+  type Region = NonNullable<Engraved['regions']>[number];
+  /** La silueta donde está en este momento: en su sitio o viajando por la esfera hasta `moveTo` (tamaño real). */
+  const placed = <T extends Geometry | Feature | FeatureCollection>(region: Region, geom: T): T => {
+    const to = region.moveTo ?? (region.beside ? besideOf(region, geom) : null);
+    if (!to) return geom;
+    const t0 = region.moveAt ? sec(region.moveAt) : sec(region.at) + 0.8;
+    const travel = ease(Math.min(1, Math.max(0, (time - t0) / (region.moveSeconds ?? 1.8))));
+    return travel > 0 ? travelOnSphere(geom, to, travel) : geom;
+  };
   const P = (ll: LonLat) => projection(ll) ?? [-999, -999];
   const landD = path(landShape as GeoPermissibleObjects) ?? '';
   const step = scene.grid === 0 ? 0 : scene.grid ?? gridStep(cam.zoom);
   const gridD = step ? path(geoGraticule().step([step, step]).extentMajor([[-180, -85], [180, 85]])() as GeoPermissibleObjects) ?? '' : '';
   const bordersD = path(borders as GeoPermissibleObjects) ?? '';
   const sourced = new Map(files.map((f, i) => [f, data[i]]));
+  const geomOf = (region: Region) =>
+    region.source ? sourced.get(region.source) : countries.features.find((f) => f.properties.name === region.country);
+  /** Junto a otra región a su misma latitud: su centroide a la latitud del de la otra, pegado a su lado oeste o este. */
+  const besideOf = (region: Region, geom: Geometry | Feature | FeatureCollection): LonLat | null => {
+    const other = (scene.regions ?? []).find((r) => r.id === region.beside?.id);
+    const otherGeom = other ? geomOf(other) : undefined;
+    if (!otherGeom) return null;
+    const [[ow, , ], [oe]] = geoBounds(otherGeom as GeoPermissibleObjects);
+    const lat = (geoCentroid(otherGeom as GeoPermissibleObjects) as LonLat)[1];
+    const [[w], [e]] = geoBounds(geom as GeoPermissibleObjects);
+    const ownLat = (geoCentroid(geom as GeoPermissibleObjects) as LonLat)[1];
+    const cos = (deg: number) => Math.max(0.05, Math.cos((deg * Math.PI) / 180));
+    const half = (((e - w + 360) % 360) * cos(ownLat)) / cos(lat) / 2;      // medio ancho, ya a la nueva latitud
+    return region.beside?.side === 'east' ? [oe + half * 1.25, lat] : [ow - half * 1.25, lat];
+  };
   const ink = RECORTES.coast;
   const id = `eng-${scene.id.replace(/\W/g, '')}`;
+  // relieve sombreado: la imagen está en Mercator web, así que basta con proyectar sus dos esquinas
+  const inline = scene.hillshade?.src && scene.hillshade.bounds ? { src: scene.hillshade.src, bounds: scene.hillshade.bounds } : null;
+  const shade: HillshadeMeta | undefined = inline ?? shadeData[0];
+  const [sx0, sy0] = shade ? P([shade.bounds[0], shade.bounds[3]]) : [0, 0];
+  const [sx1, sy1] = shade ? P([shade.bounds[2], shade.bounds[1]]) : [0, 0];
 
   return (
     <AbsoluteFill>
@@ -114,6 +149,9 @@ export const EngravedMapScene: FC = () => {
             <line x1={4.5} y1={0} x2={4.5} y2={9} stroke={ink} strokeOpacity={0.42} strokeWidth={1} />
           </pattern>
           {/* trazo de plumilla: la costa tiembla un poco */}
+          <clipPath id={`${id}-landclip`}>
+            <path d={landD} />
+          </clipPath>
           <filter id={`${id}-pen`} x="-5%" y="-5%" width="110%" height="110%">
             <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves={2} seed={4} />
             <feDisplacementMap in="SourceGraphic" scale={4} />
@@ -133,22 +171,38 @@ export const EngravedMapScene: FC = () => {
         {(scene.regions ?? []).map((region) => {
           const p = progress(time, sec(region.at), 0.7);
           if (p <= 0) return null;
-          const geom = region.source ? sourced.get(region.source) : countries.features.find((f) => f.properties.name === region.country);
+          const geom = geomOf(region);
           if (!geom) {
             // un país mal escrito no tumba el vídeo: se avisa y se dibuja el resto
             console.warn(`atlas-engraved-map: «${region.country ?? region.source}» no está en Natural Earth`);
             return null;
           }
-          const d = path(geom as GeoPermissibleObjects) ?? '';
+          const moved = placed(region, geom);
+          const d = path(moved as GeoPermissibleObjects) ?? '';
+          const ghost = region.moveTo || region.beside ? path(geom as GeoPermissibleObjects) ?? '' : '';
           const fill = (region.style ?? 'fill') === 'fill';
           return (
             <g key={region.id} opacity={p}>
+              {ghost ? <path d={ghost} fill="none" stroke={ink} strokeWidth={2.6} strokeDasharray="9 7" strokeLinejoin="round" /> : null}
               {fill ? <path d={d} fill={RECORTES.mustard} /> : null}
               {fill ? <path d={d} fill={`url(#${id}-cross)`} /> : null}
               <path d={d} fill="none" stroke={ink} strokeWidth={fill ? 3.4 : 5} strokeLinejoin="round" filter={`url(#${id}-pen)`} />
             </g>
           );
         })}
+        {shade && sx1 > sx0 && sy1 > sy0 ? (
+          <image
+            href={staticFile(shade.src)}
+            x={sx0}
+            y={sy0}
+            width={sx1 - sx0}
+            height={sy1 - sy0}
+            preserveAspectRatio="none"
+            clipPath={`url(#${id}-landclip)`}
+            opacity={scene.hillshade?.opacity ?? 0.7}
+            style={{ mixBlendMode: 'multiply' }}
+          />
+        ) : null}
         <path d={bordersD} fill="none" stroke={ink} strokeOpacity={0.75} strokeWidth={2.2} strokeDasharray="10 7" />
         <path d={landD} fill="none" stroke={ink} strokeWidth={3.6} strokeLinejoin="round" filter={`url(#${id}-pen)`} />
         {gridD ? <path d={gridD} fill="none" stroke={tokens.grid} strokeWidth={2.2} strokeDasharray="16 9" /> : null}
@@ -237,11 +291,12 @@ export const EngravedMapScene: FC = () => {
         if (!region.label) return null;
         const r = reveal(time, sec(region.at) + 0.4, 0.6);
         if (r.opacity <= 0) return null;
-        const geom = region.source ? sourced.get(region.source) : countries.features.find((f) => f.properties.name === region.country);
+        const geom = geomOf(region);
         if (!geom) return null;
-        const [[x0, y0], [x1, y1]] = path.bounds(geom as GeoPermissibleObjects);
+        const moved = placed(region, geom) as GeoPermissibleObjects;
+        const [[x0, y0], [x1, y1]] = path.bounds(moved);
         // el centro de su caja suele caer en tierra para siluetas compactas; para Alaska, el interior
-        const [x, y] = path.centroid(geom as GeoPermissibleObjects);
+        const [x, y] = path.centroid(moved);
         const cx = Number.isFinite(x) ? x : (x0 + x1) / 2;
         const cy = Number.isFinite(y) ? y : (y0 + y1) / 2;
         const size = Math.max(16, Math.min(40, (x1 - x0) / 14));

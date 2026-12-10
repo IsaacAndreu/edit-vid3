@@ -216,3 +216,198 @@ def test_the_channel_chooses_the_theme_and_an_unknown_one_is_paper(tmp_path, mon
     for visual, want in (({"engine": "storyboard", "theme": "Recortes"}, "recortes"), ({"theme": "neón"}, "paper"), ({}, "paper")):
         monkeypatch.setattr(context.RunContext, "create", classmethod(lambda cls, slug, root=None, v=visual: Ctx(v)))
         assert atlas_guion.channel_theme("caso") == want
+
+
+def test_the_relief_rule_reaches_the_ai_only_when_the_channel_asks_and_its_data_is_built(monkeypatch):
+    """Vox 1 (10-12): visual.hillshade (apagado) añade la regla del relieve sombreado; el dato «hillshade» se pide con
+    un recuadro de 4 números (uno mal escrito falla) y el mapa grabado lo acepta por fichero o en línea, no los dos."""
+    from pipeline import context
+
+    class Ctx:
+        def __init__(self, visual):
+            self.visual = visual
+
+        def section(self, name):
+            return self.visual if name == "visual" else {}
+
+    for visual, want in (({}, False), ({"hillshade": False}, False), ({"hillshade": True}, True)):
+        monkeypatch.setattr(context.RunContext, "create", classmethod(lambda cls, slug, root=None, v=visual: Ctx(v)))
+        assert ('"kind": "hillshade"' in atlas_guion.option_rules("caso")) is want
+    monkeypatch.setattr(context.RunContext, "create", classmethod(lambda cls, slug, root=None: 1 / 0))
+    assert atlas_guion.option_rules("caso") == ""                  # a channel that cannot be read: no extra rules
+
+    spec = {"kind": "hillshade", "id": "pirineo", "bbox": ["-2.5", 42, 3.5, 43.5]}
+    assert atlas_guion.data_commands(spec, "x") == [["atlas:data", "--", "hillshade", "pirineo", "-2.5,42,3.5,43.5"]]
+    assert atlas_guion.data_commands({**spec, "zoom": 8.0}, "x")[0][-1] == "8"
+    assert atlas_guion.data_output(spec).as_posix().endswith("atlas-data/hillshade/pirineo.json")
+    try:
+        atlas_guion.data_commands({**spec, "bbox": [-2.5, 42, 3.5]}, "x")
+        raise AssertionError("a box of 3 numbers must fail")
+    except ValueError as error:
+        assert "4 números" in str(error)
+
+    def scene(shade):
+        return {"id": "a", "type": "atlas-engraved-map", "start": {"t": 0}, "theme": "recortes", "enter": "fade",
+                "camera": [{"at": {"t": 0}, "center": [0.5, 42.7], "zoom": 30}], "hillshade": shade}
+
+    slug = "zz-test-hillshade"
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / f"{slug}.json"
+    try:
+        for shade, ok in (({"source": "atlas-data/hillshade/pirineo.json", "opacity": 0.5}, True),
+                          ({"src": "graphics/hillshade/a.png", "bounds": [-2.5, 42, 3.5, 43.5]}, True),
+                          ({"src": "graphics/hillshade/a.png"}, False),
+                          ({"source": "atlas-data/hillshade/p.json", "src": "a.png", "bounds": [0, 0, 1, 1]}, False),
+                          ({"source": "atlas-data/hillshade/p.json", "opacity": 2}, False)):
+            board = {"meta": {"slug": slug, "title": "x", "brand": {"name": "", "icon": ""}, "chapters": [], "duration": 4},
+                     "audio": {}, "scenes": [scene(shade)]}
+            path.write_text(json.dumps(board))
+            assert (atlas_guion.validate(path) is None) is ok, shade
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_the_final_figure_is_offered_only_with_its_option_and_stays_short(monkeypatch):
+    """Vox 3 (10-12): visual.climax (apagado) añade la regla de la cifra final; la escena atlas-climax valida con una
+    cifra corta y sin el círculo, y no con una cifra larga como una frase ni con el círculo fuera de la pantalla."""
+    for visual, want in (({}, False), ({"climax": True}, True)):
+        monkeypatch.setattr(atlas_guion, "channel_visual", lambda slug, v=visual: v)
+        assert ("atlas-climax" in atlas_guion.option_rules("caso")) is want
+
+    def board(**extra):
+        scene = {"id": "c", "type": "atlas-climax", "start": {"t": 0}, "theme": "paper", "enter": "fade", "value": "3,4 M",
+                 "at": {"t": 0.5}, **extra}
+        return {"meta": {"slug": "zz-test-climax", "title": "x", "brand": {"name": "", "icon": ""}, "chapters": [],
+                         "duration": 4}, "audio": {}, "scenes": [scene]}
+
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / "zz-test-climax.json"
+    try:
+        for extra, ok in (({}, True), ({"sub": "habitantes", "ring": {"pos": [0.3, 0.6]}, "backdrop": "previous"}, True),
+                          ({"value": "tres millones cuatrocientos mil"}, False), ({"ring": {"pos": [1.4, 0.5]}}, False)):
+            path.write_text(json.dumps(board(**extra)))
+            assert (atlas_guion.validate(path) is None) is ok, extra
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_the_model_look_is_offered_only_with_its_option_and_its_band_stays_on_screen(monkeypatch):
+    """Vox 4 (10-12): visual.tilt_shift (apagado) da la regla del efecto maqueta; tiltShift valida vacío o con valores
+    dentro de pantalla, y no con un desenfoque exagerado ni una franja fuera."""
+    for visual, want in (({}, False), ({"tilt_shift": True}, True)):
+        monkeypatch.setattr(atlas_guion, "channel_visual", lambda slug, v=visual: v)
+        assert ('"tiltShift"' in atlas_guion.option_rules("caso")) is want
+
+    base = json.loads((atlas_guion.PROJECT_ROOT / "storyboards" / "test-phase5.json").read_text("utf-8"))
+    scene = next(s for s in base["scenes"] if s["type"] == "atlas-terrain-3d")
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / "zz-test-tilt.json"
+    try:
+        for shift, ok in (({}, True), ({"blur": 9, "band": 0.3, "center": 0.55}, True), ({"blur": 40}, False),
+                          ({"center": 0.95}, False), ({"strength": 1}, False)):
+            board = {**base, "meta": {**base["meta"], "slug": "zz-test-tilt"}, "scenes": [{**scene, "tiltShift": shift}]}
+            path.write_text(json.dumps(board))
+            assert (atlas_guion.validate(path) is None) is ok, shift
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_sizes_are_compared_beside_the_other_region_and_only_with_the_option(monkeypatch):
+    """Vox 5 (10-12): visual.true_size (apagado) da la regla; «beside» tiene que nombrar otra región de la escena y no
+    va junto a moveTo; moveTo con coordenadas sigue valiendo."""
+    for visual, want in (({}, False), ({"true_size": True}, True)):
+        monkeypatch.setattr(atlas_guion, "channel_visual", lambda slug, v=visual: v)
+        assert ('"beside"' in atlas_guion.option_rules("caso")) is want
+
+    def board(greenland):
+        regions = [{"id": "dz", "country": "Algeria", "at": {"t": 0}, "style": "outline"},
+                   {"id": "gl", "country": "Greenland", "at": {"t": 0.2}, **greenland}]
+        scene = {"id": "m", "type": "atlas-engraved-map", "start": {"t": 0}, "theme": "recortes", "enter": "fade",
+                 "camera": [{"at": {"t": 0}, "center": [-15, 40], "zoom": 2.4}], "regions": regions}
+        return {"meta": {"slug": "zz-test-size", "title": "x", "brand": {"name": "", "icon": ""}, "chapters": [],
+                         "duration": 4}, "audio": {}, "scenes": [scene]}
+
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / "zz-test-size.json"
+    try:
+        for greenland, ok in (({"beside": {"id": "dz"}}, True), ({"beside": {"id": "dz", "side": "east"}, "moveSeconds": 2}, True),
+                              ({"moveTo": [-22, 28]}, True), ({"beside": {"id": "argelia"}}, False),
+                              ({"beside": {"id": "gl"}}, False), ({"beside": {"id": "dz"}, "moveTo": [-22, 28]}, False),
+                              ({"beside": {"id": "dz", "side": "north"}}, False), ({"moveTo": [-22, 28], "moveSeconds": 30}, False)):
+            path.write_text(json.dumps(board(greenland)))
+            assert (atlas_guion.validate(path) is None) is ok, greenland
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_event_sounds_are_off_by_default_and_a_bad_value_leaves_the_video_silent(monkeypatch, tmp_path):
+    """Vox 6 (10-12): visual.sfx (apagado) copia tic, papel y golpe a public/atlas-work/<vídeo>/sfx y los pone en
+    audio.sfx; un valor raro («sí») o un fallo al hacerlos dejan el vídeo sin ellos, no lo tumban."""
+    monkeypatch.setattr(atlas_guion, "PUBLIC", tmp_path)
+    assert atlas_guion.event_sounds("v", None) is None and atlas_guion.event_sounds("v", False) is None
+    assert atlas_guion.event_sounds("v", "sí") is None
+    made = atlas_guion.event_sounds("v", True)
+    assert made == {"dir": "atlas-work/v/sfx", "volume": 0.5}
+    assert sorted(p.name for p in (tmp_path / "atlas-work" / "v" / "sfx").iterdir()) == ["boom.wav", "paper.wav", "tick.wav"]
+    assert atlas_guion.event_sounds("v", 3)["volume"] == 1.0                 # clamped
+
+    from pipeline import sfx_synth
+
+    monkeypatch.setattr(sfx_synth, "path", lambda root, name: 1 / 0)
+    assert atlas_guion.event_sounds("v", True) is None
+
+    for visual, want in (({}, False), ({"sfx": True}, True)):
+        monkeypatch.setattr(atlas_guion, "channel_visual", lambda slug, v=visual: v)
+        monkeypatch.setattr(atlas_guion, "event_sounds", lambda clean, option: {"dir": f"atlas-work/{clean}/sfx"} if option else None)
+        board = atlas_guion.with_audio({"meta": {}, "scenes": []}, "Mi Vídeo", "t.json", "voz.mp3", None)
+        assert ("sfx" in board["audio"]) is want
+        if want:
+            assert board["audio"]["sfx"] == {"dir": "atlas-work/mi-v-deo/sfx"}
+
+
+def test_the_pacing_rule_lowers_the_still_limit_and_the_rhythm_is_measured(monkeypatch):
+    """Vox 7 (10-12): visual.pacing (apagado) da la regla de 2,5-5,5 s y baja de 12 a 8 s lo que se devuelve a la IA;
+    el ritmo se mide con los anclajes que sí están en la voz (uno que no se dice no cuenta) y dos cambios a menos de
+    0,8 s cuentan como uno."""
+    for visual, want in (({}, False), ({"pacing": True}, True)):
+        monkeypatch.setattr(atlas_guion, "channel_visual", lambda slug, v=visual: v)
+        assert ("2,5-5,5 s" in atlas_guion.option_rules("caso")) is want
+
+    words = [{"word": w, "start": float(i), "end": i + 0.5} for i, w in enumerate("uno dos tres cuatro cinco seis siete ocho nueve diez".split())]
+    board = {"scenes": [
+        {"id": "a", "start": {"t": 0}, "points": [{"at": {"say": "cuatro"}}, {"at": {"say": "cuatro", "offset": 0.3}},
+                                                   {"at": {"say": "palabra que no está"}}]},
+        {"id": "b", "start": {"say": "nueve"}}]}
+    # beats: 0, 3 (and 3.3, merged), 8, end 20 → gaps 3, 5, 12
+    assert atlas_guion.pacing(board, words, 20.0) == {"median": 5.0, "in_range": 67, "longest": 12.0}
+    assert atlas_guion.pacing({"scenes": []}, words, 20.0) == {"median": 20.0, "in_range": 0, "longest": 20.0}
+    assert len(atlas_guion.still_gaps(board, words, 20.0, atlas_guion.PACING_STILL)) == 1
+    assert atlas_guion.still_gaps(board, words, 15.0, atlas_guion.PACING_STILL) == []      # 8 → 15: 7 s, fine
+    assert atlas_guion.still_gaps(board, words, 15.0) == []
+
+
+def test_with_pacing_a_ten_second_still_map_goes_back_to_the_ai():
+    slug = "zz-test-pacing"
+    work = atlas_guion.PUBLIC / "atlas-work" / slug
+    work.mkdir(parents=True, exist_ok=True)
+    script = " ".join(f"palabra{i}" for i in range(24))
+    transcript = {"words": [{"word": f"palabra{i}", "start": i * 0.5, "end": i * 0.5 + 0.4} for i in range(24)],
+                  "duration_seconds": 12.0}
+    (work / "transcript.json").write_text(json.dumps(transcript))
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / f"{slug}.json"
+    scene = {"id": "a", "type": "atlas-engraved-map", "start": {"t": 0}, "theme": "recortes", "enter": "fade",
+             "camera": [{"at": {"t": 0}, "center": [-3.7, 40.4], "zoom": 12}]}
+    answer = {"storyboard": {"meta": {"slug": slug, "title": "x", "brand": {"name": "", "icon": ""}, "chapters": []},
+                             "audio": {}, "scenes": [scene]}, "data": []}
+    for still, calls in ((atlas_guion.MAX_STILL, 1), (atlas_guion.PACING_STILL, 3)):
+        users = []
+
+        def ask(system, user):
+            users.append(user)
+            return json.loads(json.dumps(answer))
+
+        try:
+            atlas_guion.draft(ask, slug, script, "Mapa.", 12.0, path, f"atlas-work/{slug}/transcript.json", None,
+                              theme="recortes", still=still)
+        finally:
+            path.unlink(missing_ok=True)
+        assert len(users) == calls, still                  # 12 s still: fine by default, sent back twice with pacing
+        if calls > 1:
+            assert "máximo ~8 s" in users[1]
+    shutil.rmtree(work, ignore_errors=True)
