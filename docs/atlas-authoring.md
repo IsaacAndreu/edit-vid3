@@ -293,6 +293,12 @@ en su `at`. `ransom`: cada letra con su papel, fuente y giro (la misma cada vez;
 `sticker`: `clock` (con `time`), `document` (hoja con pluma), `pin`, o `photo` con `src` (en blanco y negro, borde de
 papel). `clipping`: titular de periódico; `body` opcional (sin él, renglones grises): sólo titulares citados en el guion.
 
+## Sonido ligado a los eventos (sólo si el canal lo activa)
+
+`"audio": {"sfx": {"dir": "atlas-work/<vídeo>/sfx", "volume": 0.5}}` (lo pone el pipeline con `visual: {sfx: true}`;
+la IA no lo escribe): tic cuando aparece un punto o una cinta (`points`, `tags`; dos a menos de 0,12 s suenan una
+vez), papel en cada corte con `"enter": "fade"` y golpe grave en el `at` de atlas-climax.
+
 ## Foto de archivo y cifra final (sólo si el canal lo activa)
 
 ### atlas-archive-photo

@@ -1148,6 +1148,11 @@ const storyboardShape = {
         music: z.string().optional(),
         /** JSON de pipeline/transcribe.py ({ words: [{word,start,end}] }). Necesario si hay anclas `say`. */
         transcript: z.string().optional(),
+        /**
+         * Sonido ligado a eventos (opcional): carpeta en public/ con tick.wav, paper.wav y boom.wav (pipeline/sfx_synth).
+         * Tic en cada punto o cinta que aparece, papel en cada corte con fundido, golpe grave en atlas-climax.
+         */
+        sfx: z.object({ dir: z.string().min(1), volume: z.number().min(0).max(1).optional() }).strict().optional(),
       })
       .strict(),
     scenes: z.array(sceneSchema).min(1, 'scenes: el storyboard necesita al menos una escena'),

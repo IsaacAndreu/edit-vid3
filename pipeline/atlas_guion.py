@@ -608,8 +608,34 @@ def with_audio(board: dict[str, Any], slug: str, transcript_rel: str, voice_rel:
         board["meta"].pop("duration", None)
     elif duration:
         board["meta"]["duration"] = duration
+    sfx = event_sounds(board["meta"]["slug"], channel_visual(slug).get("sfx"))
+    if sfx:
+        audio["sfx"] = sfx
     board["audio"] = audio
     return board
+
+
+SFX_FILES = {"tick": "tick", "paper": "paper", "boom": "impact"}      # nombre en el storyboard → pipeline/sfx_synth
+
+
+def event_sounds(clean: str, option: Any) -> dict[str, Any] | None:
+    """visual.sfx (apagado): true o un volumen 0-1 → los sonidos de pipeline/sfx_synth copiados a
+    public/atlas-work/<vídeo>/sfx/ y {"dir", "volume"} para audio.sfx. Si no se pueden hacer, el vídeo sale sin ellos."""
+
+    if option in (None, False) or isinstance(option, str):
+        return None
+    try:
+        volume = 0.5 if option is True else max(0.0, min(1.0, float(option)))
+        from . import sfx_synth
+
+        folder = PUBLIC / "atlas-work" / clean / "sfx"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, source in SFX_FILES.items():
+            shutil.copy2(sfx_synth.path(PROJECT_ROOT, source), folder / f"{name}.wav")
+    except Exception as error:
+        print(f"   Atlas sin sonidos de eventos: {str(error)[:160]}")
+        return None
+    return {"dir": f"atlas-work/{clean}/sfx", "volume": round(volume, 2)}
 
 
 def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, transcribe: Callable[[Path], dict[str, Any]] | None = None,

@@ -1121,4 +1121,9 @@ Del paquete de mapas que pasó el dueño se pasa a código sólo lo que mejora l
    con el punto sacado de la geografía, no escrito a mano. `moveOnSphere` pasa a remotion/atlas/geo/sphere.ts (lo
    usan el mapa de relieve y el grabado). `visual.true_size` da la regla a la IA. Vista: out/recortes/tamano-real.png
    (Groenlandia junto a Argelia).
+6. **Sonido ligado a los eventos** (`audio.sfx`, remotion/atlas/sfx.ts): tic en cada punto o cinta que aparece, papel
+   en cada corte con fundido y golpe grave (impact) en la cifra final, con los sonidos de pipeline/sfx_synth.py
+   copiados a public/atlas-work/<vídeo>/sfx. `visual.sfx: true` (o un volumen) lo enciende en `atlas_guion`.
+   Medido con silencedetect: tic 1,0 s (el de 1,05 s se funde), tic 2,0 s, papel 3,0 y 4,5 s, golpe 5,0 s
+   (out/recortes/sonidos-eventos.mp3).
 

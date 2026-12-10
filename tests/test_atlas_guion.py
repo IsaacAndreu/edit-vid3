@@ -334,3 +334,28 @@ def test_sizes_are_compared_beside_the_other_region_and_only_with_the_option(mon
             assert (atlas_guion.validate(path) is None) is ok, greenland
     finally:
         path.unlink(missing_ok=True)
+
+
+def test_event_sounds_are_off_by_default_and_a_bad_value_leaves_the_video_silent(monkeypatch, tmp_path):
+    """Vox 6 (10-12): visual.sfx (apagado) copia tic, papel y golpe a public/atlas-work/<vídeo>/sfx y los pone en
+    audio.sfx; un valor raro («sí») o un fallo al hacerlos dejan el vídeo sin ellos, no lo tumban."""
+    monkeypatch.setattr(atlas_guion, "PUBLIC", tmp_path)
+    assert atlas_guion.event_sounds("v", None) is None and atlas_guion.event_sounds("v", False) is None
+    assert atlas_guion.event_sounds("v", "sí") is None
+    made = atlas_guion.event_sounds("v", True)
+    assert made == {"dir": "atlas-work/v/sfx", "volume": 0.5}
+    assert sorted(p.name for p in (tmp_path / "atlas-work" / "v" / "sfx").iterdir()) == ["boom.wav", "paper.wav", "tick.wav"]
+    assert atlas_guion.event_sounds("v", 3)["volume"] == 1.0                 # clamped
+
+    from pipeline import sfx_synth
+
+    monkeypatch.setattr(sfx_synth, "path", lambda root, name: 1 / 0)
+    assert atlas_guion.event_sounds("v", True) is None
+
+    for visual, want in (({}, False), ({"sfx": True}, True)):
+        monkeypatch.setattr(atlas_guion, "channel_visual", lambda slug, v=visual: v)
+        monkeypatch.setattr(atlas_guion, "event_sounds", lambda clean, option: {"dir": f"atlas-work/{clean}/sfx"} if option else None)
+        board = atlas_guion.with_audio({"meta": {}, "scenes": []}, "Mi Vídeo", "t.json", "voz.mp3", None)
+        assert ("sfx" in board["audio"]) is want
+        if want:
+            assert board["audio"]["sfx"] == {"dir": "atlas-work/mi-v-deo/sfx"}

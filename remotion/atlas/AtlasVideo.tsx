@@ -5,6 +5,7 @@
 import type { FC } from 'react';
 import type { CalculateMetadataFunction } from 'remotion';
 import { AbsoluteFill, Audio, Sequence, interpolate, staticFile, useCurrentFrame } from 'remotion';
+import { sfxEvents } from './sfx';
 import { getAudioDurationInSeconds } from '@remotion/media-utils';
 import { ease } from './anim';
 import { SceneContext } from './context';
@@ -133,6 +134,7 @@ export const AtlasVideo: FC<AtlasVideoProps> = ({ resolvedDuration, ...storyboar
   const fadeFrames = Math.round(VIDEO.crossfade * fps);
   const timings = sceneTimings(storyboard, resolvedDuration);
   const total = Math.round(resolvedDuration * fps);
+  const sfx = storyboard.audio.sfx;
   return (
     <AbsoluteFill style={{ backgroundColor: '#000' }}>
       {timings.map((t) => {
@@ -149,6 +151,13 @@ export const AtlasVideo: FC<AtlasVideoProps> = ({ resolvedDuration, ...storyboar
       <Grain />
       {storyboard.audio.voice ? <Audio src={staticFile(storyboard.audio.voice)} /> : null}
       {storyboard.audio.music ? <Audio src={staticFile(storyboard.audio.music)} volume={0.18} /> : null}
+      {sfx
+        ? sfxEvents(storyboard, timings.map((t) => t.end)).map((e, i) => (
+            <Sequence key={`sfx${i}`} from={Math.round(e.t * fps)} durationInFrames={Math.round(1.5 * fps)} name={`sfx-${e.name}`}>
+              <Audio src={staticFile(`${sfx.dir}/${e.name}.wav`)} volume={e.volume * (sfx.volume ?? 0.5)} />
+            </Sequence>
+          ))
+        : null}
     </AbsoluteFill>
   );
 };
