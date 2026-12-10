@@ -265,6 +265,11 @@ Earth 50m (a más de zoom ~40 se ve gruesa). `regions`: un país por `country` (
 `source` (data `country` o `state`). `points` = punto negro con cinta mostaza; `tags` = cinta suelta en un sitio.
 `labels` sin `at` están desde el principio. Escenas seguidas del mismo sitio con `"enter": "continuous"`.
 
+Comparar tamaños: una región con `"beside": {"id": "<otra región>", "side": "west"}` viaja por la esfera hasta el
+lado de la otra, a su misma latitud y con su tamaño real (el contorno discontinuo queda donde estaba); con `"moveTo":
+[lon, lat]` va a un punto concreto. `moveAt` (por defecto 0,8 s tras `at`) y `moveSeconds` (1,8). La IA lo usa con
+`visual: {true_size: true}`.
+
 Relieve sombreado bajo la tierra (opcional): `"hillshade": {"source": "atlas-data/hillshade/<id>.json", "opacity": 0.7}`
 con el dato `{"kind": "hillshade", "id": "pirineo", "bbox": [oeste, sur, este, norte]}` (`npm run atlas:data --
 hillshade <id> <oeste,sur,este,norte> [zoom]`: teselas de elevación Terrarium, luz del noroeste, bordes fundidos).

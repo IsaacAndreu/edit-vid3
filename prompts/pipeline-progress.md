@@ -1116,4 +1116,9 @@ Del paquete de mapas que pasó el dueño se pasa a código sólo lo que mejora l
 4. **Efecto maqueta** (`atlas-terrain-3d` → `tiltShift`): desenfoque arriba y abajo (backdrop-filter con máscara)
    que entra según se inclina la cámara; las etiquetas siguen nítidas. `visual.tilt_shift` da la regla a la IA.
    Comparación: out/recortes/maqueta-cmp.png (mitad izquierda sin, derecha con).
+5. **Comparar tamaños a la misma latitud** (`atlas-engraved-map` → `regions[].beside` o `moveTo`): la silueta viaja
+   por la esfera (tamaño real; en Mercator encoge hacia el ecuador) hasta el lado de la otra región, a su latitud,
+   con el punto sacado de la geografía, no escrito a mano. `moveOnSphere` pasa a remotion/atlas/geo/sphere.ts (lo
+   usan el mapa de relieve y el grabado). `visual.true_size` da la regla a la IA. Vista: out/recortes/tamano-real.png
+   (Groenlandia junto a Argelia).
 

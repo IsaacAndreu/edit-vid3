@@ -620,6 +620,8 @@ qa:
 # fotos/creditos.yaml ({archivo: crédito}) para la escena atlas-archive-photo (foto + frase palabra a palabra).
 # visual: {climax: true} = la cifra más fuerte del final en grande sobre el mapa (atlas-climax). Ambas apagadas.
 # visual: {tilt_shift: true} = efecto maqueta en los bloques 3D inclinados (atlas-terrain-3d tiltShift). Apagado.
+# visual: {true_size: true} = al comparar tamaños, la IA pone una región junto a la otra a su misma latitud y con su
+# tamaño real (atlas-engraved-map regions[].beside). Apagado.
 render:
   # Híbrido: los planos que son solo vídeo + crédito se montan con ffmpeg (rápido); el resto
   # (paneles, cifras, capítulos, fotos con Ken Burns) lo dibuja Remotion en una sola pasada.

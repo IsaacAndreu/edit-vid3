@@ -620,6 +620,20 @@ export const engravedMapSceneSchema = z
             label: z.string().optional(),
             /** 'fill' = mostaza rayada; 'outline' = sólo el contorno grueso. */
             style: z.enum(['fill', 'outline']).optional(),
+            /**
+             * Comparar tamaños: la silueta viaja por la esfera hasta que su centroide cae aquí, con su tamaño real
+             * (en Mercator crece hacia los polos y encoge hacia el ecuador). Para comparar con otra región, a la misma
+             * latitud que ella. Queda el contorno discontinuo donde estaba.
+             */
+            moveTo: lonLatSchema.optional(),
+            /**
+             * …o junto a otra región de la escena (su `id`), a su misma latitud, al oeste o al este: el punto sale de la
+             * geografía, sin coordenadas escritas a mano.
+             */
+            beside: z.object({ id: z.string(), side: z.enum(['west', 'east']).optional() }).strict().optional(),
+            /** Cuándo empieza el viaje (por defecto, 0,8 s después de `at`); dura `moveSeconds` (1,8). */
+            moveAt: atSchema.optional(),
+            moveSeconds: z.number().min(0.4).max(6).optional(),
           })
           .strict(),
       )
@@ -1150,6 +1164,17 @@ export const storyboardSchema = z
       }
       ids.add(scene.id);
       const n = sb.meta.chapters.length;
+      if (scene.type === 'atlas-engraved-map') {
+        const regionIds = new Set((scene.regions ?? []).map((r) => r.id));
+        (scene.regions ?? []).forEach((r, j) => {
+          if (r.moveTo && r.beside) {
+            ctx.addIssue({ code: 'custom', path: ['scenes', i, 'regions', j], message: 'moveTo o beside, no los dos' });
+          }
+          if (r.beside && (r.beside.id === r.id || !regionIds.has(r.beside.id))) {
+            ctx.addIssue({ code: 'custom', path: ['scenes', i, 'regions', j, 'beside'], message: `beside: «${r.beside.id}» no es otra región de la escena` });
+          }
+        });
+      }
       if (scene.type === 'atlas-chapter-card' && scene.of >= n) {
         ctx.addIssue({ code: 'custom', path: ['scenes', i, 'of'], message: `capítulo ${scene.of} no existe (meta.chapters tiene ${n})` });
       }

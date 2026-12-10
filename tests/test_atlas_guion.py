@@ -307,3 +307,30 @@ def test_the_model_look_is_offered_only_with_its_option_and_its_band_stays_on_sc
             assert (atlas_guion.validate(path) is None) is ok, shift
     finally:
         path.unlink(missing_ok=True)
+
+
+def test_sizes_are_compared_beside_the_other_region_and_only_with_the_option(monkeypatch):
+    """Vox 5 (10-12): visual.true_size (apagado) da la regla; «beside» tiene que nombrar otra región de la escena y no
+    va junto a moveTo; moveTo con coordenadas sigue valiendo."""
+    for visual, want in (({}, False), ({"true_size": True}, True)):
+        monkeypatch.setattr(atlas_guion, "channel_visual", lambda slug, v=visual: v)
+        assert ('"beside"' in atlas_guion.option_rules("caso")) is want
+
+    def board(greenland):
+        regions = [{"id": "dz", "country": "Algeria", "at": {"t": 0}, "style": "outline"},
+                   {"id": "gl", "country": "Greenland", "at": {"t": 0.2}, **greenland}]
+        scene = {"id": "m", "type": "atlas-engraved-map", "start": {"t": 0}, "theme": "recortes", "enter": "fade",
+                 "camera": [{"at": {"t": 0}, "center": [-15, 40], "zoom": 2.4}], "regions": regions}
+        return {"meta": {"slug": "zz-test-size", "title": "x", "brand": {"name": "", "icon": ""}, "chapters": [],
+                         "duration": 4}, "audio": {}, "scenes": [scene]}
+
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / "zz-test-size.json"
+    try:
+        for greenland, ok in (({"beside": {"id": "dz"}}, True), ({"beside": {"id": "dz", "side": "east"}, "moveSeconds": 2}, True),
+                              ({"moveTo": [-22, 28]}, True), ({"beside": {"id": "argelia"}}, False),
+                              ({"beside": {"id": "gl"}}, False), ({"beside": {"id": "dz"}, "moveTo": [-22, 28]}, False),
+                              ({"beside": {"id": "dz", "side": "north"}}, False), ({"moveTo": [-22, 28], "moveSeconds": 30}, False)):
+            path.write_text(json.dumps(board(greenland)))
+            assert (atlas_guion.validate(path) is None) is ok, greenland
+    finally:
+        path.unlink(missing_ok=True)

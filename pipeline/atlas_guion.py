@@ -178,6 +178,15 @@ OPCIÓN DEL CANAL: efecto maqueta (visual.tilt_shift).
 """.strip()
 
 
+TRUE_SIZE = """
+OPCIÓN DEL CANAL: comparar tamaños de verdad (visual.true_size).
+- Cuando el guion compara el tamaño de dos sitios, en atlas-engraved-map pon los dos como regiones y a la que se
+  compara añádele "beside": {"id": "<id de la otra>", "side": "west" | "east"}: viaja por la esfera hasta su lado, a
+  su MISMA latitud y con su tamaño real (en Mercator, comparar a latitudes distintas engaña). La cámara, que encuadre
+  las dos al final. Nunca compares tamaños sólo con las siluetas en su sitio.
+""".strip()
+
+
 def archive_photos(folder: Path, work: Path, clean: str) -> list[dict[str, str]]:
     """Las fotos de materiales/<vídeo>/fotos/ que tienen crédito en fotos/creditos.yaml ({archivo: crédito}),
     copiadas a public/atlas-work/<vídeo>/fotos/. Una foto sin crédito no se ofrece: el crédito no se inventa."""
@@ -221,6 +230,8 @@ def option_rules(slug: str, photos: list[dict[str, str]] | None = None) -> str:
         rules.append(CLIMAX)
     if visual.get("tilt_shift"):
         rules.append(TILT_SHIFT)
+    if visual.get("true_size"):
+        rules.append(TRUE_SIZE)
     return "".join(f"\n\n{rule}" for rule in rules)
 
 
