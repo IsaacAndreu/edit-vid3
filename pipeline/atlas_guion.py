@@ -171,6 +171,13 @@ OPCIÓN DEL CANAL: cifra final (visual.climax).
 """.strip()
 
 
+TILT_SHIFT = """
+OPCIÓN DEL CANAL: efecto maqueta (visual.tilt_shift).
+- En las escenas atlas-terrain-3d con la cámara inclinada (tilt entre 20 y 60) añade "tiltShift": {} para que el
+  bloque parezca una maqueta (desenfoque arriba y abajo). En vistas cenitales o de perfil no hace falta.
+""".strip()
+
+
 def archive_photos(folder: Path, work: Path, clean: str) -> list[dict[str, str]]:
     """Las fotos de materiales/<vídeo>/fotos/ que tienen crédito en fotos/creditos.yaml ({archivo: crédito}),
     copiadas a public/atlas-work/<vídeo>/fotos/. Una foto sin crédito no se ofrece: el crédito no se inventa."""
@@ -212,6 +219,8 @@ def option_rules(slug: str, photos: list[dict[str, str]] | None = None) -> str:
         rules.append(ARCHIVE_PHOTO.format(photos="\n".join(f"  {p['src']} → {p['credit']}" for p in photos)))
     if visual.get("climax"):
         rules.append(CLIMAX)
+    if visual.get("tilt_shift"):
+        rules.append(TILT_SHIFT)
     return "".join(f"\n\n{rule}" for rule in rules)
 
 

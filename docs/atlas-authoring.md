@@ -327,6 +327,9 @@ Más: `cruise {km, label, at}`, `plane {from, to, km, at, seconds, dropLine, tra
 label `style: "value"` (cifra junto a una cumbre). `tilt` 90 = cenital; `distance` en múltiplos del lado del bloque.
 Datos: `{"kind": "terrain", "id": "…", "bbox": [...], "cols": 400, "zoom": 8, "contourStep": 1000, "smooth": 2}`
 (`exaggeration` 1 = escala real; con 20-30 usa `smooth` 2-3).
+Efecto maqueta (opcional): `"tiltShift": {}` (o `{"blur": 9, "band": 0.3, "center": 0.55}`) desenfoca arriba y
+abajo y deja nítida una franja; entra con la inclinación (nada a 75° o más, entero a 45° o menos) y no toca las
+etiquetas. La IA lo pone sólo con `visual: {tilt_shift: true}`.
 
 ## Vuelos reales (accidentes aéreos)
 

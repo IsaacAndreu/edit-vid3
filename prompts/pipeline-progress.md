@@ -1113,4 +1113,7 @@ Del paquete de mapas que pasó el dueño se pasa a código sólo lo que mejora l
 3. **Cifra final** (`atlas-climax`): número gigante con el golpe del sello sobre la escena anterior atenuada (60 %) y
    un círculo que late tres veces donde importa. `visual.climax` da la regla a la IA. El golpe grave va con el
    sonido ligado a eventos (punto 6). Escenas 2 y 3 van en el mismo commit (mismo archivo y registro de escenas).
+4. **Efecto maqueta** (`atlas-terrain-3d` → `tiltShift`): desenfoque arriba y abajo (backdrop-filter con máscara)
+   que entra según se inclina la cámara; las etiquetas siguen nítidas. `visual.tilt_shift` da la regla a la IA.
+   Comparación: out/recortes/maqueta-cmp.png (mitad izquierda sin, derecha con).
 

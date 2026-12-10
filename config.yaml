@@ -619,6 +619,7 @@ qa:
 # visual: {archive_photos: true} = el Atlas ofrece a la IA las fotos de materiales/<vídeo>/fotos/ que tengan crédito en
 # fotos/creditos.yaml ({archivo: crédito}) para la escena atlas-archive-photo (foto + frase palabra a palabra).
 # visual: {climax: true} = la cifra más fuerte del final en grande sobre el mapa (atlas-climax). Ambas apagadas.
+# visual: {tilt_shift: true} = efecto maqueta en los bloques 3D inclinados (atlas-terrain-3d tiltShift). Apagado.
 render:
   # Híbrido: los planos que son solo vídeo + crédito se montan con ffmpeg (rápido); el resto
   # (paneles, cifras, capítulos, fotos con Ken Burns) lo dibuja Remotion en una sola pasada.

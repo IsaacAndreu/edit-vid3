@@ -287,3 +287,23 @@ def test_the_final_figure_is_offered_only_with_its_option_and_stays_short(monkey
             assert (atlas_guion.validate(path) is None) is ok, extra
     finally:
         path.unlink(missing_ok=True)
+
+
+def test_the_model_look_is_offered_only_with_its_option_and_its_band_stays_on_screen(monkeypatch):
+    """Vox 4 (10-12): visual.tilt_shift (apagado) da la regla del efecto maqueta; tiltShift valida vacío o con valores
+    dentro de pantalla, y no con un desenfoque exagerado ni una franja fuera."""
+    for visual, want in (({}, False), ({"tilt_shift": True}, True)):
+        monkeypatch.setattr(atlas_guion, "channel_visual", lambda slug, v=visual: v)
+        assert ('"tiltShift"' in atlas_guion.option_rules("caso")) is want
+
+    base = json.loads((atlas_guion.PROJECT_ROOT / "storyboards" / "test-phase5.json").read_text("utf-8"))
+    scene = next(s for s in base["scenes"] if s["type"] == "atlas-terrain-3d")
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / "zz-test-tilt.json"
+    try:
+        for shift, ok in (({}, True), ({"blur": 9, "band": 0.3, "center": 0.55}, True), ({"blur": 40}, False),
+                          ({"center": 0.95}, False), ({"strength": 1}, False)):
+            board = {**base, "meta": {**base["meta"], "slug": "zz-test-tilt"}, "scenes": [{**scene, "tiltShift": shift}]}
+            path.write_text(json.dumps(board))
+            assert (atlas_guion.validate(path) is None) is ok, shift
+    finally:
+        path.unlink(missing_ok=True)

@@ -703,6 +703,19 @@ export const terrain3dSceneSchema = z
     /** El mapa plano se extruye hasta su altura en este momento (si falta, ya está extruido). */
     extrude: z.object({ at: atSchema, seconds: z.number().positive() }).strict().optional(),
     camera: z.array(tiltKeySchema).min(1),
+    /**
+     * Efecto maqueta (opcional): desenfoque arriba y abajo con una franja nítida en `center` (0-1 de la altura) de
+     * alto `band`. Entra según se inclina la cámara: nada a 75° o más, entero a 45° o menos. Las etiquetas no se
+     * desenfocan.
+     */
+    tiltShift: z
+      .object({
+        blur: z.number().min(0).max(14).optional(),
+        band: z.number().min(0.15).max(0.8).optional(),
+        center: z.number().min(0.25).max(0.75).optional(),
+      })
+      .strict()
+      .optional(),
     threshold: z
       .object({ m: z.number(), at: atSchema, accent: accentSchema.optional(), label: z.string().optional(), labelPos: lonLatSchema.optional() })
       .strict()
