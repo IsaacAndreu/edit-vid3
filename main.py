@@ -1352,6 +1352,11 @@ def run_queue(*, force: set[str], until: str | None, review: bool, limit: int = 
     return failures
 
 
+# The voice APIs (pipeline/tts.py → TTSError «AI84 402: …», «GenAIPro: la tarea X falló (…)») out of credits or balance.
+VOICE_DRY = re.compile(r"\b(AI84|GenAIPro)\b[^\n]*?(?:\b402\b|insufficient|not enough|credit|cr[ée]dito|balance|saldo|"
+                       r"quota|cuenta de pago)", re.IGNORECASE)
+
+
 def out_of_credit(error: BaseException) -> str | None:
     """«Insufficient Balance» (DeepSeek) / «insufficient_quota» (OpenAI): not the video's fault. The queue waits
     (and tries again every 30 min) instead of marking every video as failed; the message says what to top up."""
@@ -1366,7 +1371,11 @@ def out_of_credit(error: BaseException) -> str | None:
                if "Authentication Fails" in text else "una API (la del error)")
         return (f"La clave de {who} ya no vale (401): la cola espera y lo reintenta cada 30 min. Crea una nueva, "
                 "ponla en .env y reinicia; los vídeos siguen donde se quedaron.")
-    if "Insufficient Balance" in text:
+    voice = VOICE_DRY.search(text)
+    if voice:                                # 10-12: the voice without credits counted as a failure of every video
+        who, where = (("AI84 (la voz)", "ai84.pro") if voice.group(1).upper() == "AI84"
+                      else ("GenAIPro (la voz)", "genaipro.io → avatar → Manage Account"))
+    elif "Insufficient Balance" in text:
         who, where = "DeepSeek", "platform.deepseek.com → Top up"
     elif "credit balance is too low" in text:
         who, where = "Anthropic (Claude)", "console.anthropic.com → Billing"
