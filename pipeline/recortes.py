@@ -246,7 +246,11 @@ def paper_graphic(ctx: Any, graphic: dict[str, Any], seconds: float, people: lis
 
         photo = graphic.get("media") or portrait(ctx, graphic["person"], people)
     scene = paper_scene(graphic, seconds, photo)
-    return {"type": "recortes", "scene": scene} if scene else None
+    if not scene:
+        return None
+    used = photo if photo and any(o.get("src") == photo.get("src") for o in scene.get("overlays") or []) else None
+    # los archivos que la escena enseña, con su `kind`: render.graphic_media los copia a la carpeta del render
+    return {"type": "recortes", "scene": scene, **({"files": [{"src": used["src"], "kind": "image"}]} if used else {})}
 
 
 def map_graphic(ctx: Any, graphic: dict[str, Any], seconds: float) -> dict[str, Any] | None:

@@ -147,3 +147,17 @@ def test_the_planner_offers_the_clock_and_the_document_only_with_the_theme(tmp_p
         allowed = asked["system"].split("Tipos permitidos en este canal:")[1].split("\n")[0]
         assert ("hora" in allowed and "documento" in allowed and '"hora"' in asked["system"]) is offered, config
     assert graphics.clean("hora", {"time": "4:00", "said": "a las cuatro de la madrugada"}, SCRIPT, None, set())["type"] == "hora"
+
+
+def test_the_photo_of_a_news_sticker_is_copied_to_the_render():
+    """The sticker only had `src`: render.graphic_media copies only {src, kind} media, so the photo was left out of
+    the render's folder."""
+    from pipeline import render
+
+    news = {"type": "news", "headline": "Detenido el sospechoso", "body": None, "date": None, "outlet": None,
+            "person": "Juan Pérez", "media": {"src": "people/juan.png", "kind": "image", "layout": "person"}}
+    made = recortes.paper_graphic(Ctx({"style": "recortes"}), news, 6.0, [])
+    assert [m["src"] for m in render.graphic_media(made)] == ["people/juan.png"]
+    # too short for the sticker: nothing to copy
+    short = recortes.paper_graphic(Ctx({"style": "recortes"}), news, 3.0, [])
+    assert render.graphic_media(short) == [] and "files" not in short
