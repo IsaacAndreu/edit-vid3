@@ -642,6 +642,21 @@ export const engravedMapSceneSchema = z
     circles: z.array(z.object({ pos: lonLatSchema, at: atSchema, size: z.number().min(30).max(900) }).strict()).optional(),
     /** Grados entre líneas de la rejilla (por defecto según el zoom); 0 la quita. */
     grid: z.number().min(0).max(45).optional(),
+    /**
+     * Relieve sombreado debajo de la tierra (npm run atlas:data -- hillshade <id> <bbox>): el .json que genera, relativo
+     * a public/. Las montañas se ven como en un atlas impreso. `opacity` 0-1 (por defecto 0.7).
+     */
+    hillshade: z
+      .object({
+        source: z.string().min(1).optional(),
+        /** …o la imagen y sus límites [oeste, sur, este, norte] directamente (los gráficos entre clips). */
+        src: z.string().min(1).optional(),
+        bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+        opacity: z.number().min(0).max(1).optional(),
+      })
+      .strict()
+      .refine((h) => Boolean(h.source) !== Boolean(h.src && h.bounds), { message: 'hillshade: o source, o src + bounds' })
+      .optional(),
   })
   .strict();
 

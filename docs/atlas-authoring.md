@@ -265,6 +265,13 @@ Earth 50m (a más de zoom ~40 se ve gruesa). `regions`: un país por `country` (
 `source` (data `country` o `state`). `points` = punto negro con cinta mostaza; `tags` = cinta suelta en un sitio.
 `labels` sin `at` están desde el principio. Escenas seguidas del mismo sitio con `"enter": "continuous"`.
 
+Relieve sombreado bajo la tierra (opcional): `"hillshade": {"source": "atlas-data/hillshade/<id>.json", "opacity": 0.7}`
+con el dato `{"kind": "hillshade", "id": "pirineo", "bbox": [oeste, sur, este, norte]}` (`npm run atlas:data --
+hillshade <id> <oeste,sur,este,norte> [zoom]`: teselas de elevación Terrarium, luz del noroeste, bordes fundidos).
+También en línea: `{"src": "<png>", "bounds": [o, s, e, n]}` (lo usa el mapa entre clips). Sólo dentro de la costa;
+el llano queda blanco. No sirve sobre el mundo entero ni cruzando el antimeridiano. La IA lo pide sólo si el canal
+tiene `visual: {hillshade: true}`.
+
 ### Superposiciones del tema
 ```json
 { "kind": "fig-card", "at": {"say": "the seller"}, "lines": [{ "text": "El vendedor:" }, { "text": "Rusia.", "at": {"say": "Russia"} }] }

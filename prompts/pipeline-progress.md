@@ -1093,3 +1093,16 @@ la composición Showcase (out/recortes/clip-ruta.png).
 este tema: «hora» (reloj; la hora tiene que estar dicha) y «documento» (papel con pluma). Vista previa:
 out/recortes/piezas.json en la composición Showcase (pieza-150/330/510/690.png). Fuentes nuevas sólo para este tema: Special Elite, Permanent Marker, Oswald y
 DM Serif Display (la regla de tres familias sigue para papel y noche).
+
+## 10-12 · Piezas al estilo de los explicadores de mapas (todas apagadas por defecto)
+
+Del paquete de mapas que pasó el dueño se pasa a código sólo lo que mejora lo nuestro, cada cosa como opción apagada.
+
+1. **Relieve sombreado bajo los mapas de papel.** `npm run atlas:data -- hillshade <id> <bbox> [zoom]`
+   (scripts/atlas-data/build-hillshade.ts): teselas de elevación Terrarium (las que ya usamos para el 3D), sombra de
+   Lambert con luz del noroeste, llano en blanco, bordes fundidos → `public/atlas-data/hillshade/<id>.png/.json`.
+   `atlas-engraved-map` lo pone bajo la tierra (recortado por la costa, multiplicado) con `hillshade.source` o en
+   línea `src + bounds`. Opciones: `visual.hillshade` (la IA del Atlas lo pide; `atlas_guion.option_rules`) y
+   `graphics.map_hillshade` (el mapa entre clips; `recortes.hillshade`, en caché por recuadro, si falla sale sin él).
+   Se mide en Showcase: out/recortes/hs-180.png (Madrid → Valencia: Pirineos, Cantábrica y Béticas visibles).
+

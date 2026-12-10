@@ -144,6 +144,28 @@ def theme_rules(theme: str) -> str:
     return f"\n\n{RECORTES}" if theme == "recortes" else ""
 
 
+HILLSHADE = """
+OPCIÓN DEL CANAL: relieve sombreado bajo los mapas grabados (visual.hillshade).
+- En cada atlas-engraved-map de tierra con montañas que importen (cordilleras, valles, mesetas), pide el relieve de su
+  recuadro con data {"kind": "hillshade", "id": "<id>", "bbox": [oeste, sur, este, norte]} y ponlo en la escena:
+  "hillshade": {"source": "atlas-data/hillshade/<id>.json"}. Un recuadro algo mayor que lo que enseña la cámara; no
+  más de ~60° de ancho. Sobre el océano o el mundo entero, no.
+""".strip()
+
+
+def option_rules(slug: str) -> str:
+    """Reglas para la IA que dependen de opciones del canal (canales/<canal>.yaml → visual), todas apagadas por defecto."""
+
+    try:
+        from .context import RunContext
+
+        visual = RunContext.create(slug, root=PROJECT_ROOT).section("visual")
+    except Exception:
+        return ""
+    rules = [HILLSHADE] if visual.get("hillshade") else []
+    return "".join(f"\n\n{rule}" for rule in rules)
+
+
 def apply_theme(board: dict[str, Any], theme: str) -> dict[str, Any]:
     """El tema del canal manda sobre lo que escriba la IA: con «recortes», todas las escenas en «recortes»."""
 
@@ -178,10 +200,10 @@ def existing_data() -> str:
     return "\n".join(lines) or "(nada todavía)"
 
 
-def plan(ask: Callable[[str, str], dict[str, Any]], script: str, theme: str = "paper") -> str:
+def plan(ask: Callable[[str, str], dict[str, Any]], script: str, theme: str = "paper", rules: str = "") -> str:
     """La lista de escenas escrita por la IA a partir del guion solo (cuando el vídeo no trae escenas.md ni .json)."""
 
-    answer = ask(f"{PLAN_SYSTEM}{theme_rules(theme)}\n\n{catalog()}", f"GUION:\n{script}\n\nGEOGRAFÍA YA GENERADA:\n{existing_data()}")
+    answer = ask(f"{PLAN_SYSTEM}{theme_rules(theme)}{rules}\n\n{catalog()}", f"GUION:\n{script}\n\nGEOGRAFÍA YA GENERADA:\n{existing_data()}")
     scenes = answer.get("escenas") if isinstance(answer, dict) else None
     if not isinstance(scenes, str) or not scenes.strip():
         raise RuntimeError("La IA no devolvió {\"escenas\": …}")
@@ -259,6 +281,12 @@ def data_commands(spec: dict[str, Any], slug: str) -> list[list[str]]:
                  *([spec["region"]] if spec.get("region") else [])]]
     if kind == "flight-ground":
         return [["atlas:data", "--", "flight-ground", f"public/accidentes/{spec['case']}/vuelo.json"]]
+    if kind == "hillshade":                   # relieve sombreado bajo un mapa grabado (scene.hillshade.source)
+        bbox = [float(v) for v in spec["bbox"]]
+        if len(bbox) != 4:
+            raise ValueError(f"data hillshade: bbox de 4 números [oeste, sur, este, norte] en {spec}")
+        return [["atlas:data", "--", "hillshade", spec["id"], ",".join(f"{v:g}" for v in bbox),
+                 *([str(int(spec["zoom"]))] if spec.get("zoom") else [])]]
     raise ValueError(f"data: tipo desconocido {kind!r} en {spec}")
 
 
@@ -276,6 +304,7 @@ def data_output(spec: dict[str, Any]) -> Path:
         "cells": lambda: base / "cells" / f"{spec['id']}.json",
         "terrain": lambda: base / "terrain" / spec["id"] / "meta.json",
         "flight": lambda: PUBLIC / "accidentes" / spec["case"] / "vuelo.json",
+        "hillshade": lambda: base / "hillshade" / f"{spec['id']}.json",
     }[kind]()
 
 
@@ -464,10 +493,10 @@ def still_gaps(board: dict[str, Any], words: list[dict[str, Any]], total: float,
 
 def draft(ask: Callable[[str, str], dict[str, Any]], slug: str, script: str, scenes: str, duration: float | None,
           storyboard_path: Path, transcript_rel: str, voice_rel: str | None, tries: int = 2,
-          theme: str = "paper") -> dict[str, Any]:
+          theme: str = "paper", rules: str = "") -> dict[str, Any]:
     """Storyboard escrito por la IA; los errores de validación se le devuelven para que los corrija."""
 
-    system = f"{SYSTEM}{theme_rules(theme)}\n\n{catalog()}"
+    system = f"{SYSTEM}{theme_rules(theme)}{rules}\n\n{catalog()}"
     user = (f"slug: {slug}\n\nGUION:\n{script}\n\nESCENAS (qué debe salir):\n{scenes}\n\n"
             f"GEOGRAFÍA YA GENERADA (reutilízala; en \"data\" sólo lo que falte):\n{existing_data()}")
     for attempt in range(tries + 1):
@@ -529,6 +558,7 @@ def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, t
     work.mkdir(parents=True, exist_ok=True)
     storyboard_path = PROJECT_ROOT / "storyboards" / f"{clean}.json"
     theme = channel_theme(slug)                      # canales/<canal>.yaml → visual.theme (recortes)
+    rules = option_rules(slug)                       # visual.hillshade, …: apagadas por defecto
 
     # 1. tiempos de la voz
     voice = next((p for p in folder.iterdir() if p.stem == "voz" and p.suffix.lower() in (".mp3", ".wav", ".m4a")), None)
@@ -570,10 +600,10 @@ def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, t
             raise SystemExit("escenas.md necesita la IA (LLM_API_KEY); o escribe escenas.json")
         if not (folder / "escenas.md").is_file():
             log("2. Escenas: la IA las elige a partir del guion → escenas.md (edítalo y «Rehacer» si quieres cambiar algo)")
-            (folder / "escenas.md").write_text(plan(ask, script, theme) + "\n", encoding="utf-8")
+            (folder / "escenas.md").write_text(plan(ask, script, theme, rules) + "\n", encoding="utf-8")
         log("2. Storyboard: la IA lo escribe a partir de escenas.md")
         result = draft(ask, slug, script, (folder / "escenas.md").read_text(encoding="utf-8"), duration,
-                       storyboard_path, transcript_rel, voice_rel, theme=theme)
+                       storyboard_path, transcript_rel, voice_rel, theme=theme, rules=rules)
         data = result["data"]
         (work / "data.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         log("4. Datos geográficos")

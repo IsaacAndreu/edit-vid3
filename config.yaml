@@ -410,6 +410,10 @@ graphics:                          # gráficos animados elegidos del guion (mapa
   #                               apareció el cuerpo) salen como mapa grabado: país en mostaza, puntos con cinta, ruta
   #                               discontinua, tarjeta «FIG. NN» con el titular y la fecha dicha en letras recortadas.
   #                               Apagado por defecto (cambia lo que sale en pantalla); el mapa «pins» no cambia.
+  # map_hillshade: true            # con map_style/style recortes: relieve sombreado (Terrarium, nuestras teselas de
+  #                               elevación) bajo la tierra del mapa grabado; se genera una vez por recuadro en
+  #                               public/atlas-data/hillshade/clip-*.png (~2-4 MB de descarga, ~20 s). Apagado por
+  #                               defecto; si falla, el mapa sale igual sin él. Se mide en Showcase (out/recortes/hs-180.png).
   # style: recortes                # el tema entero entre clips: los mapas como arriba y además la noticia, la prensa y
   #                               el artículo como recortes de periódico (con la foto de la persona en una pegatina),
   #                               y dos gráficos propios: «hora» (reloj con la hora dicha) y «documento» (testamento,
@@ -606,6 +610,8 @@ qa:
 # pipeline/simulacion.py) y la simulación corre sola mientras ese mundo sigue en pantalla.
 # visual: {depth: true} = fotos con profundidad (2.5D): en las fotos con movimiento parallax se recorta el sujeto (rembg)
 # y avanza por delante de la foto, con el hueco rellenado detrás (pipeline/depth.py). Apagado por defecto.
+# visual: {engine: storyboard, hillshade: true} = el Atlas escrito por la IA pide el relieve sombreado de los mapas
+# grabados con montañas (data «hillshade», scene.hillshade; docs/atlas-authoring.md). Apagado por defecto.
 render:
   # Híbrido: los planos que son solo vídeo + crédito se montan con ffmpeg (rápido); el resto
   # (paneles, cifras, capítulos, fotos con Ken Burns) lo dibuja Remotion en una sola pasada.

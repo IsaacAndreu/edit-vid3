@@ -6,7 +6,7 @@
  */
 import type { FC } from 'react';
 import { useMemo } from 'react';
-import { AbsoluteFill } from 'remotion';
+import { AbsoluteFill, staticFile } from 'remotion';
 import { geoGraticule, geoInterpolate, geoMercator, geoPath } from 'd3-geo';
 import type { GeoPermissibleObjects } from 'd3-geo';
 import type { Feature, FeatureCollection, Geometry, MultiLineString } from 'geojson';
@@ -71,12 +71,17 @@ const gridStep = (zoom: number) => {
 
 const RINGS = [34, 23, 13];
 
+/** scripts/atlas-data/build-hillshade.ts: [oeste, sur, este, norte] de la imagen. */
+type HillshadeMeta = { bounds: [number, number, number, number]; src: string };
+
 export const EngravedMapScene: FC = () => {
   const { scene, previous, start, end } = useScene() as unknown as { scene: Engraved; previous: AtlasScene | null; start: number; end: number };
   const { tokens } = useTheme();
   const time = useAtlasTime();
   const files = (scene.regions ?? []).filter((r) => r.source).map((r) => r.source as string);
+  const shadeFile = scene.hillshade?.source ? [scene.hillshade.source] : [];
   const data = useJsonFiles<Feature>(files);
+  const shadeData = useJsonFiles<HillshadeMeta>(shadeFile);
   const keys = useMemo(() => {
     const own = scene.camera.map((c) => ({ t: sec(c.at), center: c.center, zoom: c.zoom }));
     if (scene.enter === 'continuous' && previous?.type === 'atlas-engraved-map') {
@@ -85,7 +90,7 @@ export const EngravedMapScene: FC = () => {
     }
     return own;
   }, [scene, previous, start]);
-  if (!data) return null;
+  if (!data || !shadeData) return null;
 
   const cam = cameraAt(keys, time, start, end);
   const projection = projectionFor(cam);
@@ -98,6 +103,11 @@ export const EngravedMapScene: FC = () => {
   const sourced = new Map(files.map((f, i) => [f, data[i]]));
   const ink = RECORTES.coast;
   const id = `eng-${scene.id.replace(/\W/g, '')}`;
+  // relieve sombreado: la imagen está en Mercator web, así que basta con proyectar sus dos esquinas
+  const inline = scene.hillshade?.src && scene.hillshade.bounds ? { src: scene.hillshade.src, bounds: scene.hillshade.bounds } : null;
+  const shade: HillshadeMeta | undefined = inline ?? shadeData[0];
+  const [sx0, sy0] = shade ? P([shade.bounds[0], shade.bounds[3]]) : [0, 0];
+  const [sx1, sy1] = shade ? P([shade.bounds[2], shade.bounds[1]]) : [0, 0];
 
   return (
     <AbsoluteFill>
@@ -114,6 +124,9 @@ export const EngravedMapScene: FC = () => {
             <line x1={4.5} y1={0} x2={4.5} y2={9} stroke={ink} strokeOpacity={0.42} strokeWidth={1} />
           </pattern>
           {/* trazo de plumilla: la costa tiembla un poco */}
+          <clipPath id={`${id}-landclip`}>
+            <path d={landD} />
+          </clipPath>
           <filter id={`${id}-pen`} x="-5%" y="-5%" width="110%" height="110%">
             <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves={2} seed={4} />
             <feDisplacementMap in="SourceGraphic" scale={4} />
@@ -149,6 +162,19 @@ export const EngravedMapScene: FC = () => {
             </g>
           );
         })}
+        {shade && sx1 > sx0 && sy1 > sy0 ? (
+          <image
+            href={staticFile(shade.src)}
+            x={sx0}
+            y={sy0}
+            width={sx1 - sx0}
+            height={sy1 - sy0}
+            preserveAspectRatio="none"
+            clipPath={`url(#${id}-landclip)`}
+            opacity={scene.hillshade?.opacity ?? 0.7}
+            style={{ mixBlendMode: 'multiply' }}
+          />
+        ) : null}
         <path d={bordersD} fill="none" stroke={ink} strokeOpacity={0.75} strokeWidth={2.2} strokeDasharray="10 7" />
         <path d={landD} fill="none" stroke={ink} strokeWidth={3.6} strokeLinejoin="round" filter={`url(#${id}-pen)`} />
         {gridD ? <path d={gridD} fill="none" stroke={tokens.grid} strokeWidth={2.2} strokeDasharray="16 9" /> : null}

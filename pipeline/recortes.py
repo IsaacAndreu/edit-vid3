@@ -253,8 +253,66 @@ def paper_graphic(ctx: Any, graphic: dict[str, Any], seconds: float, people: lis
     return {"type": "recortes", "scene": scene, **({"files": [{"src": used["src"], "kind": "image"}]} if used else {})}
 
 
+def view_bbox(camera: list[dict[str, Any]], margin: float = 1.3) -> list[float] | None:
+    """[oeste, sur, este, norte] de lo que enseñan las cámaras (zoom 1 = 360° a lo ancho del cuadro 16:9), con
+    margen; None si cruza el antimeridiano o es casi el mundo entero (ahí el relieve no se ve)."""
+
+    boxes = []
+    for key in camera:
+        (lon, lat), zoom = key["center"], float(key["zoom"])
+        half_w = 360 / zoom / 2 * margin
+        merc = math.log(math.tan(math.pi / 4 + math.radians(max(-80.0, min(84.0, lat))) / 2))
+        half_h = math.radians(half_w) * 9 / 16
+        unmerc = lambda y: math.degrees(2 * math.atan(math.exp(y)) - math.pi / 2)   # noqa: E731
+        boxes.append([lon - half_w, unmerc(merc - half_h), lon + half_w, unmerc(merc + half_h)])
+    west, south = min(b[0] for b in boxes), max(-84.0, min(b[1] for b in boxes))
+    east, north = max(b[2] for b in boxes), min(84.0, max(b[3] for b in boxes))
+    if west < -180 or east > 180 or east - west > 120:
+        return None
+    return [round(west, 3), round(south, 3), round(east, 3), round(north, 3)]
+
+
+def hillshade(ctx: Any, scene: dict[str, Any]) -> dict[str, Any] | None:
+    """graphics.map_hillshade: true → el relieve sombreado de lo que enseña el mapa (npm run atlas:data -- hillshade,
+    teselas de elevación Terrarium, en caché), copiado junto a la línea de tiempo. None si no toca o si falla: el mapa
+    está completo sin él."""
+
+    import hashlib
+    import json
+    import shutil
+    import subprocess
+
+    if not ctx.section("graphics").get("map_hillshade"):
+        return None
+    bbox = view_bbox(scene.get("camera") or [])
+    if not bbox:
+        return None
+    box = ",".join(f"{v:g}" for v in bbox)
+    name = "clip-" + hashlib.sha1(box.encode()).hexdigest()[:10]
+    meta_path = ctx.root / "public" / "atlas-data" / "hillshade" / f"{name}.json"
+    try:
+        if not meta_path.is_file():
+            done = subprocess.run(["npm", "run", "-s", "atlas:data", "--", "hillshade", name, box], cwd=ctx.root,
+                                  capture_output=True, text=True, timeout=600)
+            if done.returncode != 0:
+                raise RuntimeError((done.stderr or done.stdout).strip()[-300:])
+        meta = json.loads(meta_path.read_text("utf-8"))
+        target = ctx.work_dir / "graphics" / "hillshade" / f"{name}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ctx.root / "public" / meta["src"], target)
+    except Exception as error:
+        print(f"   Mapa sin relieve: {str(error)[:200]}")
+        return None
+    return {"src": f"graphics/hillshade/{name}.png", "bounds": meta["bounds"]}
+
+
 def map_graphic(ctx: Any, graphic: dict[str, Any], seconds: float) -> dict[str, Any] | None:
     """El gráfico "map" convertido en uno "recortes" (remotion/components/graphics/Recortes.tsx), o None."""
 
     scene = map_scene(ctx, graphic, seconds)
-    return {"type": "recortes", "scene": scene} if scene else None
+    if not scene:
+        return None
+    shade = hillshade(ctx, scene)
+    if shade:
+        scene["hillshade"] = shade
+    return {"type": "recortes", "scene": scene, **({"files": [{"src": shade["src"], "kind": "image"}]} if shade else {})}

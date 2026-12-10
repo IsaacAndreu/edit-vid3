@@ -216,3 +216,51 @@ def test_the_channel_chooses_the_theme_and_an_unknown_one_is_paper(tmp_path, mon
     for visual, want in (({"engine": "storyboard", "theme": "Recortes"}, "recortes"), ({"theme": "neón"}, "paper"), ({}, "paper")):
         monkeypatch.setattr(context.RunContext, "create", classmethod(lambda cls, slug, root=None, v=visual: Ctx(v)))
         assert atlas_guion.channel_theme("caso") == want
+
+
+def test_the_relief_rule_reaches_the_ai_only_when_the_channel_asks_and_its_data_is_built(monkeypatch):
+    """Vox 1 (10-12): visual.hillshade (apagado) añade la regla del relieve sombreado; el dato «hillshade» se pide con
+    un recuadro de 4 números (uno mal escrito falla) y el mapa grabado lo acepta por fichero o en línea, no los dos."""
+    from pipeline import context
+
+    class Ctx:
+        def __init__(self, visual):
+            self.visual = visual
+
+        def section(self, name):
+            return self.visual if name == "visual" else {}
+
+    for visual, want in (({}, False), ({"hillshade": False}, False), ({"hillshade": True}, True)):
+        monkeypatch.setattr(context.RunContext, "create", classmethod(lambda cls, slug, root=None, v=visual: Ctx(v)))
+        assert ('"kind": "hillshade"' in atlas_guion.option_rules("caso")) is want
+    monkeypatch.setattr(context.RunContext, "create", classmethod(lambda cls, slug, root=None: 1 / 0))
+    assert atlas_guion.option_rules("caso") == ""                  # a channel that cannot be read: no extra rules
+
+    spec = {"kind": "hillshade", "id": "pirineo", "bbox": ["-2.5", 42, 3.5, 43.5]}
+    assert atlas_guion.data_commands(spec, "x") == [["atlas:data", "--", "hillshade", "pirineo", "-2.5,42,3.5,43.5"]]
+    assert atlas_guion.data_commands({**spec, "zoom": 8.0}, "x")[0][-1] == "8"
+    assert atlas_guion.data_output(spec).as_posix().endswith("atlas-data/hillshade/pirineo.json")
+    try:
+        atlas_guion.data_commands({**spec, "bbox": [-2.5, 42, 3.5]}, "x")
+        raise AssertionError("a box of 3 numbers must fail")
+    except ValueError as error:
+        assert "4 números" in str(error)
+
+    def scene(shade):
+        return {"id": "a", "type": "atlas-engraved-map", "start": {"t": 0}, "theme": "recortes", "enter": "fade",
+                "camera": [{"at": {"t": 0}, "center": [0.5, 42.7], "zoom": 30}], "hillshade": shade}
+
+    slug = "zz-test-hillshade"
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / f"{slug}.json"
+    try:
+        for shade, ok in (({"source": "atlas-data/hillshade/pirineo.json", "opacity": 0.5}, True),
+                          ({"src": "graphics/hillshade/a.png", "bounds": [-2.5, 42, 3.5, 43.5]}, True),
+                          ({"src": "graphics/hillshade/a.png"}, False),
+                          ({"source": "atlas-data/hillshade/p.json", "src": "a.png", "bounds": [0, 0, 1, 1]}, False),
+                          ({"source": "atlas-data/hillshade/p.json", "opacity": 2}, False)):
+            board = {"meta": {"slug": slug, "title": "x", "brand": {"name": "", "icon": ""}, "chapters": [], "duration": 4},
+                     "audio": {}, "scenes": [scene(shade)]}
+            path.write_text(json.dumps(board))
+            assert (atlas_guion.validate(path) is None) is ok, shade
+    finally:
+        path.unlink(missing_ok=True)
