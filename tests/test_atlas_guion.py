@@ -264,3 +264,26 @@ def test_the_relief_rule_reaches_the_ai_only_when_the_channel_asks_and_its_data_
             assert (atlas_guion.validate(path) is None) is ok, shade
     finally:
         path.unlink(missing_ok=True)
+
+
+def test_the_final_figure_is_offered_only_with_its_option_and_stays_short(monkeypatch):
+    """Vox 3 (10-12): visual.climax (apagado) añade la regla de la cifra final; la escena atlas-climax valida con una
+    cifra corta y sin el círculo, y no con una cifra larga como una frase ni con el círculo fuera de la pantalla."""
+    for visual, want in (({}, False), ({"climax": True}, True)):
+        monkeypatch.setattr(atlas_guion, "channel_visual", lambda slug, v=visual: v)
+        assert ("atlas-climax" in atlas_guion.option_rules("caso")) is want
+
+    def board(**extra):
+        scene = {"id": "c", "type": "atlas-climax", "start": {"t": 0}, "theme": "paper", "enter": "fade", "value": "3,4 M",
+                 "at": {"t": 0.5}, **extra}
+        return {"meta": {"slug": "zz-test-climax", "title": "x", "brand": {"name": "", "icon": ""}, "chapters": [],
+                         "duration": 4}, "audio": {}, "scenes": [scene]}
+
+    path = atlas_guion.PROJECT_ROOT / "storyboards" / "zz-test-climax.json"
+    try:
+        for extra, ok in (({}, True), ({"sub": "habitantes", "ring": {"pos": [0.3, 0.6]}, "backdrop": "previous"}, True),
+                          ({"value": "tres millones cuatrocientos mil"}, False), ({"ring": {"pos": [1.4, 0.5]}}, False)):
+            path.write_text(json.dumps(board(**extra)))
+            assert (atlas_guion.validate(path) is None) is ok, extra
+    finally:
+        path.unlink(missing_ok=True)

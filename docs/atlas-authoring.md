@@ -288,6 +288,28 @@ en su `at`. `ransom`: cada letra con su papel, fuente y giro (la misma cada vez;
 `sticker`: `clock` (con `time`), `document` (hoja con pluma), `pin`, o `photo` con `src` (en blanco y negro, borde de
 papel). `clipping`: titular de periódico; `body` opcional (sin él, renglones grises): sólo titulares citados en el guion.
 
+## Foto de archivo y cifra final (sólo si el canal lo activa)
+
+### atlas-archive-photo
+```json
+{ "type": "atlas-archive-photo", "theme": "paper", "enter": "fade",
+  "photo": { "src": "atlas-work/<vídeo>/fotos/puerto.jpg", "credit": "Arxiu Municipal, 1950", "focus": [0.6, 0.5] },
+  "phrase": { "text": "En 1950 la ciudad tenía 1,6 millones de habitantes", "at": {"say": "en 1950"},
+              "highlight": "1,6 millones" } }
+```
+La foto se acerca despacio hacia `focus`; en `paper` sale en sepia, en `night` y `recortes` en blanco y negro
+(`treatment` lo cambia). La frase entra palabra a palabra (`wordSeconds`, 0,22) y la cifra se marca con el acento al
+terminar de escribirse; `highlight` tiene que estar escrito igual dentro de `text`. `credit` es obligatorio. La IA
+sólo la usa con `visual: {archive_photos: true}` y las fotos con crédito de `fotos/creditos.yaml`.
+
+### atlas-climax
+```json
+{ "type": "atlas-climax", "theme": "paper", "enter": "fade", "backdrop": "previous",
+  "value": "3,4 M", "at": {"say": "tres coma cuatro millones"}, "sub": "habitantes hoy", "ring": { "pos": [0.42, 0.55] } }
+```
+La cifra entra con el golpe del sello sobre la escena anterior atenuada; el círculo late tres veces en `ring.pos`
+(0-1 de la pantalla). `value` corto (≤ 16 caracteres). La IA sólo la usa con `visual: {climax: true}`.
+
 ## 3D
 
 ### atlas-terrain-3d

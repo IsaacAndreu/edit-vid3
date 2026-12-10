@@ -1003,6 +1003,68 @@ export const diagramSceneSchema = z
   })
   .strict();
 
+/* ── Explicadores de mapas (10-12, opcionales): foto de archivo con frase y cifra final ── */
+
+/**
+ * Foto de archivo a pantalla completa que se acerca despacio; la frase del guion entra palabra a palabra y la cifra
+ * clave (`highlight`, tal cual aparece en `text`) se resalta con un trazo del acento. `credit` es obligatorio.
+ */
+export const archivePhotoSceneSchema = z
+  .object({
+    ...sceneBaseShape,
+    type: z.literal('atlas-archive-photo'),
+    photo: z
+      .object({
+        /** Ruta relativa a public/ (o a la carpeta del render entre clips). */
+        src: z.string().min(1),
+        credit: z.string().min(1).max(80),
+        /** Punto de la foto hacia el que se acerca la cámara (0-1). */
+        focus: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]).optional(),
+        /** mono (por defecto en night y recortes), sepia (por defecto en paper) o color. */
+        treatment: z.enum(['mono', 'sepia', 'color']).optional(),
+      })
+      .strict(),
+    phrase: z
+      .object({
+        text: z.string().min(1).max(140),
+        at: atSchema,
+        highlight: z.string().min(1).max(40).optional(),
+        accent: accentSchema.optional(),
+        /** Segundos entre palabra y palabra (0,22 por defecto). */
+        wordSeconds: z.number().min(0.05).max(1).optional(),
+        size: z.number().min(40).max(120).optional(),
+      })
+      .strict()
+      .refine((p) => !p.highlight || p.text.toLowerCase().includes(p.highlight.toLowerCase()), {
+        message: 'phrase.highlight tiene que estar escrito tal cual dentro de phrase.text',
+      }),
+  })
+  .strict();
+
+/**
+ * La cifra final, gigante, sobre la escena anterior (`backdrop: 'previous'`, atenuada) con un círculo que late tres
+ * veces en `ring.pos` (0-1 de la pantalla). El golpe grave suena si el storyboard lleva `audio.sfx`.
+ */
+export const climaxSceneSchema = z
+  .object({
+    ...sceneBaseShape,
+    type: z.literal('atlas-climax'),
+    backdrop: z.enum(['none', 'previous']).optional(),
+    value: z.string().min(1).max(16),
+    at: atSchema,
+    sub: z.string().max(60).optional(),
+    accent: accentSchema.optional(),
+    size: z.number().min(120).max(360).optional(),
+    ring: z
+      .object({
+        pos: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]).optional(),
+        size: z.number().min(40).max(400).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 /**
  * Registro de esquemas de escena. Cada fase añade aquí los suyos.
  * La clave `type` debe coincidir con la del registro de componentes (scenes/index.ts).
@@ -1033,6 +1095,8 @@ export const sceneSchema = z.discriminatedUnion('type', [
   flightCamSceneSchema,
   pfdSceneSchema,
   engravedMapSceneSchema,
+  archivePhotoSceneSchema,
+  climaxSceneSchema,
 ]);
 export type AtlasScene = z.infer<typeof sceneSchema>;
 export type SceneType = AtlasScene['type'];

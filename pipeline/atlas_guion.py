@@ -153,16 +153,65 @@ OPCIÓN DEL CANAL: relieve sombreado bajo los mapas grabados (visual.hillshade).
 """.strip()
 
 
-def option_rules(slug: str) -> str:
-    """Reglas para la IA que dependen de opciones del canal (canales/<canal>.yaml → visual), todas apagadas por defecto."""
+ARCHIVE_PHOTO = """
+OPCIÓN DEL CANAL: fotos de archivo con frase (visual.archive_photos). Fotos disponibles (src → crédito):
+{photos}
+- Cuando el guion habla de lo que enseña una de estas fotos, una escena atlas-archive-photo (4-7 s): "photo" con su
+  "src" y su "credit" TAL CUAL de la lista; "phrase" con una frase LITERAL del guion (≤ 16 palabras), "at" anclado a
+  su comienzo y, si dice una cifra, "highlight" con la cifra escrita igual que en "text". Como mucho una cada ~40 s.
+- Sólo fotos de la lista: nunca inventes una ruta ni un crédito.
+""".strip()
 
+CLIMAX = """
+OPCIÓN DEL CANAL: cifra final (visual.climax).
+- La cifra más fuerte del guion, cuando la voz la dice cerca del final, va en UNA escena atlas-climax (3-5 s):
+  "value" la cifra corta tal como se dice («3,4 M», «1.200 km»), "at" anclado a esas palabras, "sub" 2-5 palabras de
+  qué es, "backdrop": "previous" justo después de un mapa y "ring": {"pos": [x, y]} en el sitio del mapa del que habla
+  (0-1 de la pantalla). Sólo cifras dichas en el guion; si no hay ninguna clara, no la pongas.
+""".strip()
+
+
+def archive_photos(folder: Path, work: Path, clean: str) -> list[dict[str, str]]:
+    """Las fotos de materiales/<vídeo>/fotos/ que tienen crédito en fotos/creditos.yaml ({archivo: crédito}),
+    copiadas a public/atlas-work/<vídeo>/fotos/. Una foto sin crédito no se ofrece: el crédito no se inventa."""
+
+    import yaml
+
+    source = folder / "fotos"
+    try:
+        credits = yaml.safe_load((source / "creditos.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    out = []
+    for photo in sorted(source.iterdir()) if isinstance(credits, dict) else []:
+        credit = " ".join(str(credits.get(photo.name) or "").split())[:80]
+        if photo.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp") or not credit:
+            continue
+        target = work / "fotos" / photo.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(photo, target)
+        out.append({"src": f"atlas-work/{clean}/fotos/{photo.name}", "credit": credit})
+    return out
+
+
+def channel_visual(slug: str) -> dict[str, Any]:
     try:
         from .context import RunContext
 
-        visual = RunContext.create(slug, root=PROJECT_ROOT).section("visual")
+        return dict(RunContext.create(slug, root=PROJECT_ROOT).section("visual") or {})
     except Exception:
-        return ""
+        return {}
+
+
+def option_rules(slug: str, photos: list[dict[str, str]] | None = None) -> str:
+    """Reglas para la IA que dependen de opciones del canal (canales/<canal>.yaml → visual), todas apagadas por defecto."""
+
+    visual = channel_visual(slug)
     rules = [HILLSHADE] if visual.get("hillshade") else []
+    if visual.get("archive_photos") and photos:
+        rules.append(ARCHIVE_PHOTO.format(photos="\n".join(f"  {p['src']} → {p['credit']}" for p in photos)))
+    if visual.get("climax"):
+        rules.append(CLIMAX)
     return "".join(f"\n\n{rule}" for rule in rules)
 
 
@@ -558,7 +607,8 @@ def run(slug: str, *, ask: Callable[[str, str], dict[str, Any]] | None = None, t
     work.mkdir(parents=True, exist_ok=True)
     storyboard_path = PROJECT_ROOT / "storyboards" / f"{clean}.json"
     theme = channel_theme(slug)                      # canales/<canal>.yaml → visual.theme (recortes)
-    rules = option_rules(slug)                       # visual.hillshade, …: apagadas por defecto
+    photos = archive_photos(folder, work, clean) if channel_visual(slug).get("archive_photos") else []
+    rules = option_rules(slug, photos)               # visual.hillshade, archive_photos, climax…: apagadas por defecto
 
     # 1. tiempos de la voz
     voice = next((p for p in folder.iterdir() if p.stem == "voz" and p.suffix.lower() in (".mp3", ".wav", ".m4a")), None)

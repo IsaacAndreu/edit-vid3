@@ -1105,4 +1105,12 @@ Del paquete de mapas que pasó el dueño se pasa a código sólo lo que mejora l
    línea `src + bounds`. Opciones: `visual.hillshade` (la IA del Atlas lo pide; `atlas_guion.option_rules`) y
    `graphics.map_hillshade` (el mapa entre clips; `recortes.hillshade`, en caché por recuadro, si falla sale sin él).
    Se mide en Showcase: out/recortes/hs-180.png (Madrid → Valencia: Pirineos, Cantábrica y Béticas visibles).
+2. **Foto de archivo + frase palabra a palabra** (`atlas-archive-photo`, remotion/atlas/scenes/vox.tsx): foto a
+   pantalla completa que se acerca, frase que entra palabra a palabra y la cifra marcada con el acento.
+   Atlas: `visual.archive_photos` ofrece a la IA sólo las fotos de `fotos/` con crédito en `fotos/creditos.yaml`.
+   Entre clips: `graphics.photo_phrase` añade el tipo «frase» (pipeline/frase_foto.py): frase literal, cifra escrita
+   en ella, foto de Wikipedia de lo que nombra; sin foto no sale. Vistas: out/recortes/vox-120.png, frase-150.png, vox-200.png.
+3. **Cifra final** (`atlas-climax`): número gigante con el golpe del sello sobre la escena anterior atenuada (60 %) y
+   un círculo que late tres veces donde importa. `visual.climax` da la regla a la IA. El golpe grave va con el
+   sonido ligado a eventos (punto 6). Escenas 2 y 3 van en el mismo commit (mismo archivo y registro de escenas).
 

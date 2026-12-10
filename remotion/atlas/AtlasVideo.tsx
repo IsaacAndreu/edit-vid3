@@ -100,7 +100,7 @@ const SceneSlot: FC<{
       ? interpolate(frame, [0, fadeFrames], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
       : 1;
   const backdrop = 'backdrop' in scene && scene.backdrop === 'previous' && index > 0;
-  const dim = scene.type === 'atlas-title-overlay' ? scene.dim ?? 0.35 : 0.2;
+  const dim = scene.type === 'atlas-title-overlay' ? scene.dim ?? 0.35 : scene.type === 'atlas-climax' ? 0.6 : 0.2;
   const dimIn = interpolate(frame, [0, fadeFrames * 2], [0, dim], { extrapolateRight: 'clamp', easing: ease });
   return (
     <SceneContext.Provider
