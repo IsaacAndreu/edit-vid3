@@ -41,7 +41,7 @@ lab:
   queries: ["por qué los aviones no vuelan", "por qué nadie vive en", "frontera más extraña del mundo", "por qué este mapa"]
 
 dubbing:
-  enabled: true
+  enabled: false                   # 10-12: el dueño no dobla (sin créditos de GenAIPro); true para volver
   languages: [en, pt, de, fr, it]
   channels: {en: atlas-en, pt: atlas-pt, de: atlas-de, fr: atlas-fr, it: atlas-it}
   review: false

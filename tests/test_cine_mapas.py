@@ -190,6 +190,8 @@ def test_drawn_films_dub_with_a_native_voice(tmp_path):
     from pipeline import doblaje
 
     root = _root(tmp_path)
+    profile = root / "canales" / "y-si-animado.yaml"          # 10-12: the owner turned dubbing off; on for the test
+    profile.write_text(profile.read_text("utf-8").replace("  enabled: false ", "  enabled: true ", 1), "utf-8")
     (root / "out" / "_voces.json").write_text(json.dumps({"y-si-animado": {"voice_id": "es", "name": "ES"},
                                                           "was-waere-wenn": {"voice_id": "de", "name": "DE"}}), "utf-8")
     cfg = doblaje.settings(RunContext.create("x", root=root, channel="y-si-animado"))
