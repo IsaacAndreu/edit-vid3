@@ -20,10 +20,11 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import cv2
 import numpy as np
+from pydantic import BaseModel, ConfigDict
 
 from .analysis import detectors as det
 from .context import RunContext
@@ -114,6 +115,26 @@ athlete shown as if they were the subject). Then rank. A candidate flagged as sc
 never used, whatever the ranking says.
 Be brief (you are billed per word): "shows" is at most 10 words, "reason" one sentence of at most 20 words.
 """
+
+class VerdictCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    letter: Literal["A", "B", "C", "D", "E"]
+    shows: str
+    screenOrText: bool
+    onTopic: bool
+
+
+class Verdict(BaseModel):
+    """VERDICT_SCHEMA as a Pydantic model: Claude's structured output (claude.ask_json). The 0-1 range of score and
+    confidence is not in the schema (structured outputs refuse ranges): call_judge clamps them."""
+
+    model_config = ConfigDict(extra="forbid")
+    candidates: list[VerdictCandidate]
+    ranking: list[Literal["A", "B", "C", "D", "E"]]
+    score: float
+    reason: str
+    confidence: float
+
 
 VERDICT_SCHEMA = {
     "type": "object",
@@ -581,7 +602,8 @@ def call_judge(ctx: RunContext, shot: Shot, sheet: np.ndarray, letters: str, top
     if taught:
         instructions += ("\n\nThe editor's past corrections on this channel (learn the standard, not the clips):\n" + taught)
     cache_key = hashlib.sha256(
-        json.dumps([model, instructions, prompt, cfg.get("reasoning_effort", "low"), cfg.get("detail", "auto")]).encode()
+        json.dumps([model, instructions, prompt, cfg.get("reasoning_effort", "low"), cfg.get("detail", "auto")]
+                   + claude.cache_tag(cfg)).encode()
         + image_bytes + b"".join(data for _, data in portraits)
     ).hexdigest()[:32]
 
@@ -590,12 +612,12 @@ def call_judge(ctx: RunContext, shot: Shot, sheet: np.ndarray, letters: str, top
             content: list[dict[str, Any]] = [{"type": "text", "text": prompt}, claude.image_block(image_bytes)]
             for name, data in portraits:
                 content += [{"type": "text", "text": f"Reference photo: {name}"}, claude.image_block(data)]
-            effort = str(cfg.get("effort") or cfg.get("reasoning_effort", "low"))
-            effort = effort if effort in ("low", "medium", "high", "xhigh", "max") else "low"   # minimal: OpenAI's only
-            text, _ = claude.ask(ctx, stage=STAGE, system=instructions, content=content, max_tokens=16000,
-                                 schema=VERDICT_SCHEMA,
-                                 cfg={"model": model, "effort": effort, "usd_per_mtok": cfg.get("claude_usd_per_mtok")})
-            verdict = json.loads(text)
+            # thinking off, effort low (judge.claude_thinking / judge.claude_effort), the verdict as Verdict
+            verdict, _ = claude.ask_json(ctx, stage=STAGE, system=instructions, content=content, output=Verdict,
+                                         max_tokens=int(cfg.get("claude_max_tokens", 8000)),
+                                         cfg={"model": model, "claude_thinking": cfg.get("claude_thinking"),
+                                              "claude_effort": cfg.get("claude_effort"),
+                                              "usd_per_mtok": cfg.get("claude_usd_per_mtok")})
             for field in ("score", "confidence"):        # the schema's 0-1 range is not enforced for Claude
                 verdict[field] = min(1.0, max(0.0, float(verdict.get(field) or 0)))
             return verdict

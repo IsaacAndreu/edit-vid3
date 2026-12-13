@@ -47,8 +47,12 @@ planner:
                              # se escriben «## » en los guiones nuevos. true en un canal para volver a tenerlos.
   model: claude-haiku-5-5    # quien planifica los planos (y casi todos los textos: títulos, ideas, gráficos…).
                              # claude-haiku-5-5 (barato), claude-sonnet-5-5 (~20× más caro), deepseek-flash (LLM_API_KEY)
-  effort: none               # Claude: low | medium | high; none = no se manda (Haiku)
+  effort: none               # Claude: low | medium | high; none = no se manda (Haiku). El planner ya no lo usa (13-12):
+                             # va por claude_effort; lo siguen heredando las secciones de texto sin modelo propio
   thinking: false
+  # claude_thinking: false     # planner con Claude (13-12): thinking apagado y esfuerzo bajo por defecto. Comentados
+  # claude_effort: low         # a propósito: escribirlos cambia la clave de caché y se vuelve a pagar lo ya planificado.
+  # claude_max_tokens: 4000    # tope de respuesta (al menos el que pida cada llamada); si se corta, el doble, 2 intentos
   target_shot_seconds: 2.6   # ~23 cortes/min; los límites duros 1,5-4 s están en el esquema
   batch_size: 24             # planos por llamada al LLM
   parallel: 4
@@ -243,6 +247,10 @@ judge:
   # model_literal: gpt-5-mini   # con planner.ideas: un modelo más fuerte solo en las ideas literales (lo que tiene
   #                              que verse tal cual); usd_per_mtok_literal: {input: …, output: …} para el gasto
   # usd_per_mtok_rest: {input: …, output: …}        # los precios de model_rest (para que el gasto de API salga bien)
+  # claude_thinking: false    # juez con Claude (13-12): thinking apagado y esfuerzo bajo por defecto; comentados para
+  # claude_effort: low        # no invalidar la caché del juez (escribirlos = se vuelven a juzgar las hojas ya juzgadas)
+  # claude_max_tokens: 8000   # tope de la respuesta del juez; si se corta, el doble (2 intentos como mucho)
+  # claude_usd_per_mtok: {input: …, output: …}   # solo para cambiar los precios de anthropic.prices en esta sección
   parallel: 8
   source_bonus: {youtube: 0.02}    # prioridad: metraje de terceros antes que fotos
   max_phash_distance: 6            # fragmentos más parecidos que esto cuentan como repetidos
@@ -640,6 +648,17 @@ render:
   loudness: -16                    # LUFS del máster (YouTube)
   true_peak: -1.5
   audio_bitrate: 192k
+
+anthropic:                         # Claude (ANTHROPIC_API_KEY): precios en $/millón de tokens, de la página de precios
+  # de Anthropic. Un modelo claude-… que no esté aquí se apunta a 0 $ y «sin precio» en costs.json: nunca se usa el
+  # precio de otro modelo. cache_write = escribir en la caché de prompts; cache_read = leer de ella. long_context: los
+  # precios cuando el prompt pasa de above_tokens (Haiku 5.5: más de 100 000).
+  prices:
+    claude-haiku-5-5:
+      {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125,
+       long_context: {above_tokens: 100000, input: 0.50, output: 2.50, cache_read: 0.05, cache_write: 0.625}}
+    claude-sonnet-5-5: {input: 2.0, output: 10.0, cache_read: 0.10, cache_write: 2.5}
+    claude-opus-5-5: {input: 4.0, output: 20.0, cache_read: 0.20, cache_write: 5.0}
 
 budget:
   daily_usd: 0                     # límite de gasto de API al día (0 = sin límite; también en el estudio → Ajustes)

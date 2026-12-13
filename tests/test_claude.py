@@ -38,11 +38,22 @@ class FakeClient:
         return FakeStream(self.reply)
 
 
+def config_prices():
+    """anthropic.prices of the real config.yaml: the costs come from there, not from the code."""
+
+    import yaml
+
+    from pipeline.context import PROJECT_ROOT
+
+    return yaml.safe_load((PROJECT_ROOT / "config.yaml").read_text(encoding="utf-8"))["anthropic"]
+
+
 @pytest.fixture
 def ctx(tmp_path, monkeypatch):
     recorded = []
     monkeypatch.setattr(claude, "record_cost", lambda ctx, **kw: recorded.append(kw))
-    return SimpleNamespace(recorded=recorded, env=lambda name, required=True: "x")
+    return SimpleNamespace(recorded=recorded, env=lambda name, required=True: "x",
+                           section=lambda name: config_prices() if name == "anthropic" else {})
 
 
 def test_one_request_streamed_with_fallbacks_and_its_cost(ctx):
@@ -127,13 +138,15 @@ def test_a_section_moved_to_claude_is_charged_at_claudes_prices(monkeypatch, tmp
     from pipeline import llm
 
     seen = []
-    monkeypatch.setattr(claude, "ask", lambda ctx, **kw: (seen.append(kw["cfg"]), ('{"shots": []}', 0.0))[1])
+    monkeypatch.setattr(claude, "ask_json", lambda ctx, **kw: (seen.append(kw["cfg"]), ({"shots": []}, 0.0))[1])
     section = {"model": "claude-sonnet-5-5", "usd_per_mtok": {"input": 0.30, "output": 1.20}}
-    fake_ctx = SimpleNamespace(section=lambda name: section, cache_dir=tmp_path)
+    fake_ctx = SimpleNamespace(section=lambda name: config_prices() if name == "anthropic" else section,
+                               cache_dir=tmp_path)
     llm.complete_json(fake_ctx, stage="planner", system="S", user="U", section="planner", use_cache=False)
     assert seen[0]["usd_per_mtok"] is None and seen[0]["model"] == "claude-sonnet-5-5"
     usage = SimpleNamespace(input_tokens=1_000_000, output_tokens=0)
-    assert claude.cost("claude-sonnet-5-5", usage, seen[0]["usd_per_mtok"]) == 2.0
+    prices = claude.prices_for(fake_ctx, "claude-sonnet-5-5", seen[0]["usd_per_mtok"])
+    assert claude.cost("claude-sonnet-5-5", usage, prices) == 2.0
 
 
 def test_the_judge_asks_claude_with_its_own_schema_and_clamps_the_score(monkeypatch, tmp_path):
@@ -147,10 +160,10 @@ def test_the_judge_asks_claude_with_its_own_schema_and_clamps_the_score(monkeypa
 
     def fake_ask(ctx, **kw):
         asked.append(kw)
-        return json.dumps({"candidates": [{"letter": "A", "shows": "x", "screenOrText": False, "onTopic": True}],
-                           "ranking": ["A"], "score": 1.4, "reason": "r", "confidence": 0.8}), 0.001
+        return {"candidates": [{"letter": "A", "shows": "x", "screenOrText": False, "onTopic": True}],
+                "ranking": ["A"], "score": 1.4, "reason": "r", "confidence": 0.8}, 0.001
 
-    monkeypatch.setattr(claude, "ask", fake_ask)
+    monkeypatch.setattr(claude, "ask_json", fake_ask)
     monkeypatch.setattr(judge, "_lessons", lambda ctx: "")
     section = {"model": "claude-haiku-5-5", "reasoning_effort": "minimal"}
     fake_ctx = SimpleNamespace(section=lambda name: section if name == "judge" else {}, cache_dir=tmp_path,
@@ -159,7 +172,9 @@ def test_the_judge_asks_claude_with_its_own_schema_and_clamps_the_score(monkeypa
     verdict = judge.call_judge(fake_ctx, SimpleNamespace(id="s001", idea=None), np.zeros((90, 160, 3), np.uint8), "AB")
     assert verdict["ranking"] == ["A"] and verdict["score"] == 1.0
     kw = asked[0]
-    assert kw["schema"] is judge.VERDICT_SCHEMA and kw["cfg"]["effort"] == "low"      # «minimal» is OpenAI's only
+    assert kw["output"] is judge.Verdict and kw["max_tokens"] == 8000
+    assert claude.request_options(kw["cfg"]) == {"thinking": {"type": "disabled"}, "output_config": {"effort": "low"}}
+    assert kw["content"][0] == {"type": "text", "text": "brief\nCandidates on the sheet: A, B."}
     assert kw["content"][1]["type"] == "image"
 
 

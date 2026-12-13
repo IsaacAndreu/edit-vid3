@@ -43,7 +43,10 @@ def ctx(monkeypatch):
     recorded = []
     monkeypatch.setattr(claude, "record_cost", lambda ctx, **kw: recorded.append(kw))
     monkeypatch.setattr(claude.time, "sleep", lambda s: None)
-    return SimpleNamespace(recorded=recorded, env=lambda name, required=True: "x")
+    from tests.test_claude import config_prices
+
+    return SimpleNamespace(recorded=recorded, env=lambda name, required=True: "x",   # prices from config.yaml
+                           section=lambda name: config_prices() if name == "anthropic" else {})
 
 
 def test_a_refusal_or_a_cut_reply_is_a_text_failure_the_planner_retries(ctx):

@@ -117,6 +117,10 @@ def complete_json(
     model = str(cfg.get("model") or "deepseek-flash")
     thinking = bool(cfg.get("thinking", False))
     request = {"model": model, "thinking": thinking, "system": system, "user": user, "max_tokens": max_tokens}
+    from .claude import cache_tag
+
+    if cache_tag(cfg):                 # only when set: the answers cached before these options are still found
+        request["claude"] = cache_tag(cfg)
     key = hashlib.sha256(json.dumps(request, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     cache_path = ctx.cache_dir / "llm" / f"{key}.json"
     if use_cache and cache_path.is_file():
@@ -144,7 +148,18 @@ def _ask(ctx: RunContext, cfg: dict[str, Any], model: str, thinking: bool, reque
     from . import budget, claude
 
     budget.before_paid_call(ctx)                 # the video's caps before each paid request (27-11: 6 $ in one stage)
-    if claude.is_claude(model):                  # guion.model / planner.model: claude-… (pipeline/claude.py)
+    if claude.is_claude(model) and section == "planner":
+        # the planner (13-12): thinking off, effort low (planner.claude_thinking / claude_effort), JSON checked here,
+        # 2 attempts at most, twice the room when a reply is cut; its own prices (anthropic.prices in config.yaml)
+        parsed, _ = claude.ask_json(ctx, stage=stage, system=system, content=user,
+                                    max_tokens=max(int(cfg.get("claude_max_tokens", 4000)), int(max_tokens)),
+                                    cfg={**{k: v for k, v in cfg.items() if k != "usd_per_mtok"},
+                                         "usd_per_mtok": cfg.get("claude_usd_per_mtok")})
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(json.dumps({"request": request, "parsed": parsed}, ensure_ascii=False) + "\n",
+                              encoding="utf-8")
+        return parsed
+    if claude.is_claude(model):                  # guion.model / atlas_guion…: claude-… (pipeline/claude.py)
         text, _ = claude.ask(ctx, stage=stage, system=system + "\n\nDevuelve SOLO el objeto JSON, sin nada más.",
                              content=user, max_tokens=max(max_tokens, 16000),
                              # the section's usd_per_mtok are the old provider's (DeepSeek: 7× cheaper): Claude's own
