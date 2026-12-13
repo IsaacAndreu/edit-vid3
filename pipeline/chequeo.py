@@ -50,9 +50,17 @@ def keys(root: Path) -> list[dict[str, str]]:
         needed = keys_needed(load_config(root / "config.yaml"))
     except Exception:
         needed = {"LLM_API_KEY"}
-    required = {"OPENAI_API_KEY": REQUIRED["OPENAI_API_KEY"],
+    from .llm import vision_key
+
+    try:
+        judge_key = vision_key(load_config(root / "config.yaml"))
+    except Exception:
+        judge_key = "OPENAI_API_KEY"
+    required = {judge_key: REQUIRED["OPENAI_API_KEY"],
                 **({"LLM_API_KEY": REQUIRED["LLM_API_KEY"]} if "LLM_API_KEY" in needed else {}),
-                **({"ANTHROPIC_API_KEY": "Claude: planificador, gráficos y textos"} if "ANTHROPIC_API_KEY" in needed else {})}
+                **({"ANTHROPIC_API_KEY": "Claude: planificador, gráficos y textos"
+                    + (" y el juez de los clips (visión)" if judge_key == "ANTHROPIC_API_KEY" else "")}
+                   if "ANTHROPIC_API_KEY" in needed else {})}
     for name, use in required.items():
         rows.append(_row(OK if ctx.env(name, required=False) else FAIL, "claves", f"{name} ({use})"
                          + ("" if ctx.env(name, required=False) else ": falta en .env")))
@@ -64,6 +72,15 @@ def keys(root: Path) -> list[dict[str, str]]:
     rows.append(_row(WARN if missing else OK, "claves", "sin " + ", ".join(missing) if missing else "todas las opcionales están"))
     if ctx.env("TELEGRAM_BOT_TOKEN", required=False) and not ctx.env("TELEGRAM_CHAT_ID", required=False):
         rows.append(_row(WARN, "claves", "TELEGRAM_BOT_TOKEN sin TELEGRAM_CHAT_ID: el bot no sabe a quién avisar"))
+    if (root / "config.local.yaml").is_file():            # 13-12: a judge on gpt-6-luna nobody saw
+        from .context import local_model_overrides
+
+        try:
+            changed = local_model_overrides(load_config(root / "config.yaml"), load_config(root / "config.local.yaml"))
+        except Exception:
+            changed = []
+        for line in changed:
+            rows.append(_row(WARN, "modelos", f"config.local.yaml cambia {line}"))
     return rows
 
 

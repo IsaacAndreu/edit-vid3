@@ -39,6 +39,36 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     return copy.deepcopy(data)
 
 
+_WARNED: set[str] = set()
+
+
+def local_model_overrides(base: dict[str, Any], local: dict[str, Any]) -> list[str]:
+    """«judge.model = gpt-6-luna (config.yaml: claude-haiku-5-5)» for every *model* key config.local.yaml changes.
+    13-12-2026: the server's config.local.yaml kept the judge on gpt-6-luna (and model_literal on the retired
+    gpt-5-mini) while config.yaml had moved to claude-haiku-5-5, and nothing said so."""
+
+    out = []
+    for section, values in (local or {}).items():
+        if not isinstance(values, dict):
+            continue
+        repo = base.get(section) if isinstance(base.get(section), dict) else {}
+        for key, value in values.items():
+            if "model" in str(key) and isinstance(value, (str, int, float)) and str(value) != str(repo.get(key, "")):
+                was = repo.get(key)
+                out.append(f"{section}.{key} = {value} (config.yaml: {was if was is not None else 'sin fijar'})")
+    return out
+
+
+def warn_local_models(base: dict[str, Any], local: dict[str, Any], log: Any = print) -> list[str]:
+    """Each override said once per process (a context is made many times per video)."""
+
+    fresh = [line for line in local_model_overrides(base, local) if line not in _WARNED]
+    for line in fresh:
+        _WARNED.add(line)
+        log(f"Aviso: config.local.yaml cambia el modelo: {line}")
+    return fresh
+
+
 def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     merged = dict(base)
     for key, value in override.items():
@@ -181,7 +211,9 @@ class RunContext:
         base = load_config(root / "config.yaml")
         local = root / "config.local.yaml"          # this machine only (a VPS: cookies, PO Token…), never in git
         if local.is_file():
-            base = deep_merge(base, load_config(local))
+            mine = load_config(local)
+            warn_local_models(base, mine)
+            base = deep_merge(base, mine)
         ctx = cls(slug=slug, root=root, config=base)
         # Per-video overrides: materiales/<slug>/config.yaml (e.g. timeline: {moments: 0}).
         path = ctx.materials_dir / "config.yaml"

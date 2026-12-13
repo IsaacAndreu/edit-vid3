@@ -390,7 +390,8 @@ class FakeOpenAI:
 
 
 class FakeAnthropic:
-    """The Claude route of the judge (config.yaml's judge.model is Claude since 13-12): same verdicts as FakeOpenAI."""
+    """The Claude route of everything that looks at frames (config.yaml's judge.model is Claude since 13-12): the
+    judge, the revisor, the QA review, the cold open's check and the scene index, with FakeOpenAI's same answers."""
 
     world: "World"
 
@@ -411,6 +412,17 @@ class FakeAnthropic:
         elif "shots" in (schema or {}).get("properties", {}):        # the revisor follows the judge's model
             answer = {"shots": []}
             world.brain._count("vision:review")
+        elif "problems" in (schema or {}).get("properties", {}):     # the QA review (pipeline/revision.py)
+            answer = {"problems": []}
+            world.brain._count("vision:review")
+        elif "competition" in (schema or {}).get("properties", {}):  # the cold open's check
+            answer = {"competition": world.s.competition, "why": "live floor final" if world.s.competition else "an interview"}
+            world.brain._count("vision:moment_check")
+        elif "scenes" in (schema or {}).get("properties", {}):       # the material's scene index (pipeline/indice.py)
+            count = int(re.search(r"(\d+) scenes", prompt).group(1))
+            answer = {"scenes": [{"n": n + 1, "en": "Carlos Yulo floor routine in the Manila gym",
+                                  "es": "suelo, gimnasio, Manila"} for n in range(count)]}
+            world.brain._count("vision:scene_log")
         else:
             world.brain.unknown.append("claude:" + prompt[:60])
             answer = {}
@@ -422,8 +434,9 @@ class FakeAnthropic:
     def _parse(self, *, output_format: Any, messages: list[dict[str, Any]], **kwargs: Any) -> Any:
         return self._answer(messages, output_format)
 
-    def _create(self, *, messages: list[dict[str, Any]], **kwargs: Any) -> Any:
-        return self._answer(messages)
+    def _create(self, *, messages: list[dict[str, Any]], output_config: dict[str, Any] | None = None,
+                **kwargs: Any) -> Any:
+        return self._answer(messages, schema=((output_config or {}).get("format") or {}).get("schema"))
 
     @contextmanager
     def _stream(self, *, messages: list[dict[str, Any]], output_config: dict[str, Any] | None = None,

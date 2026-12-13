@@ -563,7 +563,7 @@ def call_judge(ctx: RunContext, shot: Shot, sheet: np.ndarray, letters: str, top
                hook: bool = False, subject: str = "", sources: str = "", around: str = "",
                portraits: list[tuple[str, bytes]] | None = None) -> dict[str, Any]:
     cfg = ctx.section("judge")
-    model = str(cfg.get("model", "gpt-5-mini"))
+    model = str(cfg.get("model", "claude-haiku-5-5"))
     if not hook and cfg.get("model_rest"):   # judge.model_rest: a cheaper model outside the hook (the hook keeps `model`)
         model = str(cfg["model_rest"])
     if hook and cfg.get("model_hook"):       # judge.model_hook: a stronger model for the first seconds only
@@ -645,7 +645,7 @@ def call_judge(ctx: RunContext, shot: Shot, sheet: np.ndarray, letters: str, top
             text={"format": {"type": "json_schema", "name": "shot_verdict", "strict": True, "schema": VERDICT_SCHEMA}},
         )
         prices = ((cfg.get("usd_per_mtok_literal") if cfg.get("model_literal") and model == str(cfg["model_literal"]) else None)
-                  or (cfg.get("usd_per_mtok_rest") if model != str(cfg.get("model", "gpt-5-mini")) else None)
+                  or (cfg.get("usd_per_mtok_rest") if model != str(cfg.get("model", "claude-haiku-5-5")) else None)
                   or cfg.get("usd_per_mtok", {}))
         usage = response.usage
         cached = int(getattr(getattr(usage, "input_tokens_details", None), "cached_tokens", 0) or 0)
@@ -1135,7 +1135,7 @@ def _verdict(info: dict[str, Any] | None, chosen: Option | None, cfg: dict[str, 
         score=float(info.get("score", 0)),
         reason=str(info.get("reason", ""))[:500],
         confidence=float(info.get("confidence", 0)),
-        model=str(cfg.get("model", "gpt-5-mini")),
+        model=str(cfg.get("model", "claude-haiku-5-5")),
         round=int(info.get("round", 1)),
     )
 
