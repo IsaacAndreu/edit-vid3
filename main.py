@@ -506,8 +506,11 @@ def queue_reasons(root: Path = PROJECT_ROOT) -> list[str]:
         elif d.name not in order:
             why = "no entra (otro vídeo con el mismo nombre)"
         elif reintentos.held(watch_cfg, info, _materials_signature(root, d.name)):
-            again = datetime.fromtimestamp(reintentos.retry_at(watch_cfg, info))
-            why = f"falló ({info.get('status', 'error')}): se reintenta a las {again:%H:%M} o con «Reintentar»"
+            if info.get("final"):
+                why = f"falló ({info.get('status', 'error')}): no se reintenta solo; cambia la config y «Reintentar»"
+            else:
+                again = datetime.fromtimestamp(reintentos.retry_at(watch_cfg, info))
+                why = f"falló ({info.get('status', 'error')}): se reintenta a las {again:%H:%M} o con «Reintentar»"
         elif running(_json(root / "work" / d.name / "current.json")):
             why = "HACIÉNDOSE AHORA"
         elif d.name in tried:
@@ -607,6 +610,7 @@ QUOTA_WAIT = ".espera-cuota"           # in a video's folder: epoch of the API q
 
 QUOTA_EXIT = 75                        # `--slug` exit code (EX_TEMPFAIL): the video waits for the API quota
 YOUTUBE_EXIT = 76                      # `--slug` exit code: made without YouTube it fell short, it waits for YouTube
+RETIRED_EXIT = 79                      # `--slug` exit code: the configured AI model is retired (never retried alone)
 CREDIT_EXIT = 77                       # `--slug` exit code: an API out of balance or a dead key (out_of_credit)
 BUDGET_EXIT = 78                       # `--slug` exit code: the spend cap reached (budget.BudgetReached)
 WAITING = ("espera cuota", "en espera", "espera YouTube", "interrumpido")   # statuses of the queue that are not failures
@@ -638,6 +642,10 @@ def exit_status(root: Path, slug: str, code: int, tail: list[str], cut: str | No
         return "espera YouTube"
     if code in (CREDIT_EXIT, BUDGET_EXIT):
         return "en espera"
+    if code == RETIRED_EXIT:
+        from pipeline.reintentos import RETIRED
+
+        return RETIRED
     if cut:                                   # the guardian cut it (hung or silent)
         return "ERROR"
     if was_stopped(tail):
@@ -1301,6 +1309,7 @@ def run_queue(*, force: set[str], until: str | None, review: bool, limit: int = 
                 raise
             except BaseException as error:  # SystemExit too: one bad video must not end the queue
                 from pipeline.budget import ApiSearchesShort, BudgetReached
+                from pipeline.budget import ModelRetired as ModelRetiredError
                 from pipeline.sin_youtube import WaitingForYouTube
 
                 if isinstance(error, WaitingForYouTube):      # short without YouTube: it waits, the rest go on
@@ -1314,6 +1323,17 @@ def run_queue(*, force: set[str], until: str | None, review: bool, limit: int = 
                     print(f"⏸ {slug}: {error}")
                     notify(root, f"⏸ {slug}: {error}")
                     _write_report(root, results)
+                    continue
+                from pipeline.budget import retired_text
+                from pipeline.reintentos import RETIRED
+
+                if isinstance(error, ModelRetiredError) or retired_text(error):   # never retried by itself
+                    results.append((slug, RETIRED, time.monotonic() - started, _describe(error)))
+                    print(f"✗ {slug}: {_describe(error)}")
+                    notify(root, f"❌ {slug}: {_describe(error)}")
+                    _write_report(root, results)
+                    if on_result is not None:
+                        on_result(slug, RETIRED)
                     continue
                 if (dry := out_of_credit(error)):               # an API with no balance: every video would fail
                     results.append((slug, "en espera", time.monotonic() - started, dry))
@@ -1521,6 +1541,8 @@ def run_parallel(slugs: list[str], workers: int, *, force: set[str], until: str 
         status = exit_status(root, slug, code, list(tail), cut, started_at)   # a restart: back at once, not in 6 h
         if cut:
             notify(root, f"✂ {slug}: {cut}. Se reintenta solo.")
+        if code == RETIRED_EXIT:
+            notify(root, f"❌ {slug}: {detail}")
         if on_result is not None:
             try:
                 on_result(slug, status)      # out/_vigilar.json now, not at the end of the round
@@ -2232,6 +2254,11 @@ def main() -> None:
     except QABlocked as error:
         raise SystemExit(f"Render bloqueado por la QA: {error}. Revisa out/{args.slug}/qa/report.md") from error
     except Exception as error:
+        from pipeline.budget import retired_text
+
+        if retired_text(error):                 # a retired model: fails now and is not retried as a passing failure
+            print(f"✗ {_describe(error)}")
+            wait_exit(RETIRED_EXIT)
         dry = out_of_credit(error)
         if dry:
             print(f"⏸ {dry}")                   # no balance or a dead key: the parallel queue stops starting videos

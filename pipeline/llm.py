@@ -127,6 +127,22 @@ def complete_json(
 
     from . import budget, claude
 
+    try:
+        return _ask(ctx, cfg, model, thinking, request, cache_path, stage=stage, system=system, user=user,
+                    section=section, max_tokens=max_tokens)
+    except budget.ModelRetired:
+        raise
+    except Exception as error:
+        gone = budget.retired_text(error)
+        if gone:                             # a retired model is not asked again: the config has to change
+            raise budget.ModelRetired(budget.retired_message(gone, f"{section}.model")) from error
+        raise
+
+
+def _ask(ctx: RunContext, cfg: dict[str, Any], model: str, thinking: bool, request: dict[str, Any], cache_path: Any,
+         *, stage: str, system: str, user: str, section: str, max_tokens: int) -> dict[str, Any]:
+    from . import budget, claude
+
     budget.before_paid_call(ctx)                 # the video's caps before each paid request (27-11: 6 $ in one stage)
     if claude.is_claude(model):                  # guion.model / planner.model: claude-… (pipeline/claude.py)
         text, _ = claude.ask(ctx, stage=stage, system=system + "\n\nDevuelve SOLO el objeto JSON, sin nada más.",

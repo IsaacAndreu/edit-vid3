@@ -878,6 +878,7 @@ def run(ctx: RunContext) -> None:
         verdicts[shot.id] = ({**verdict, "round": round_number + 1}, seen, accepted)
 
     errors: list[str] = []
+    retired: list[str] = []                  # the judge's model no longer exists (gpt-5-mini, 11-12-2026)
     failed_shots: set[str] = set()
     over_budget: Exception | None = None
 
@@ -893,6 +894,10 @@ def run(ctx: RunContext) -> None:
                     if isinstance(error, (BudgetReached, VideoOverBudget)):
                         over_budget = over_budget or error   # a cap is the run's problem, never one shot's
                         continue
+                    from .budget import retired_text
+
+                    if not retired and (model := retired_text(error)):   # read whole: the 160 chars below cut it
+                        retired.append(model)
                     errors.append(f"{shot.id}: {str(error)[:160]}")
                     failed_shots.add(shot.id)
 
@@ -926,6 +931,10 @@ def run(ctx: RunContext) -> None:
 
     if any(dead_key(e) for e in errors):     # no key: the judge did nothing; the stage fails, the queue waits for a key
         raise RuntimeError(next(e for e in errors if dead_key(e)))
+    if retired:                              # 13-12: every shot fell back to CLIP's order in silence, without a judge
+        from .budget import ModelRetired, retired_message
+
+        raise ModelRetired(retired_message(retired[0], "judge.model (o model_rest / model_hook / model_literal)"))
 
     # 2. Assign in shot order, never repeating a fragment.
     max_hamming = int(cfg.get("max_phash_distance", 6))
@@ -1050,15 +1059,15 @@ def _judge_with_retry(call: Any, cfg: dict[str, Any]) -> dict[str, Any]:
     """One more try after a pause (judge.error_retries, 1): a passing API error used to send the shot straight to
     CLIP's order in silence. A dead key is not retried."""
 
-    from .budget import dead_key
+    from .budget import dead_key, retired_text
 
     tries = int(cfg.get("error_retries", 1)) + 1
     for attempt in range(tries):
         try:
             return call()
         except Exception as error:
-            if attempt + 1 >= tries or dead_key(str(error)):
-                raise
+            if attempt + 1 >= tries or dead_key(str(error)) or retired_text(error):
+                raise                        # a dead key or a retired model fails the same way every time
             time.sleep(float(cfg.get("error_pause_seconds", 5)) * (attempt + 1))
     raise AssertionError("inalcanzable")
 

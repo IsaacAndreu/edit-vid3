@@ -55,13 +55,15 @@ def _clock(seconds: float) -> str:
     return f"{seconds / 3600:.0f} h" if seconds >= 5400 else f"{max(1, round(seconds / 60)):.0f} min"
 
 
-def next_try(ctx: RunContext, signature: Any, now: float) -> tuple[str, dict[str, Any]]:
+def next_try(ctx: RunContext, signature: Any, now: float, retired: bool = False) -> tuple[str, dict[str, Any]]:
     from . import reintentos
 
     beat = ctx.root / "out" / "_vigilar.latido"
     state = _read(ctx.root / "out" / "_vigilar.json")
     old = state.get(ctx.slug) if isinstance(state, dict) and isinstance(state.get(ctx.slug), dict) else None
-    new = reintentos.record(old, signature, "ERROR", "", now)
+    new = reintentos.record(old, signature, reintentos.RETIRED if retired else "ERROR", "", now)
+    if retired:
+        return "No se reintenta solo: el modelo está retirado. Cambia el modelo y pulsa «Reintentar».", new
     if not (beat.is_file() and now - beat.stat().st_mtime < 15 * 60) or (ctx.root / "out" / "_pausa").is_file():
         return "No se reintenta solo (el vigilante no está en marcha): «Reintentar» en el estudio.", new
     watch = ctx.section("watch")
@@ -74,7 +76,9 @@ def text(ctx: RunContext, error: BaseException, *, started: float | None, signat
          now: float | None = None) -> str:
     now = time.time() if now is None else now
     message = str(error).strip() or type(error).__name__
-    when, new = next_try(ctx, signature, now)
+    from .budget import retired_text
+
+    when, new = next_try(ctx, signature, now, retired=bool(retired_text(error)))
     attempt = f"intento {new['tries']}" + (f" ({new['dayFails']} hoy)" if int(new["dayFails"]) != int(new["tries"]) else "")
     facts = [attempt]
     if started is not None:

@@ -82,7 +82,7 @@ def test_drafts_and_revisor_switch_by_their_model(monkeypatch, tmp_path):
     from pipeline import llm, organizar, revisor
 
     assert 'section = "guion" if ctx.section("guion").get("model") else "planner"' in inspect.getsource(organizar)
-    assert "claude.is_claude(model)" in inspect.getsource(llm.complete_json)
+    assert "claude.is_claude(model)" in inspect.getsource(llm)          # complete_json → _ask
     assert "claude.is_claude(model)" in inspect.getsource(revisor.ask)
 
     asked = []

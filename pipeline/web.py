@@ -295,7 +295,7 @@ def video_summary(root: Path, folder: Path, watch_state: dict[str, Any]) -> dict
             from . import reintentos
 
             retry_at = reintentos.retry_at(_watch_cfg(root), failed)
-            if retry_at <= time.time():
+            if retry_at <= time.time() or failed.get("final"):   # a retired model: not retried by itself
                 retry_at = None
     voice = None                               # GenAIPro in the background (tts.prepare_all)
     if not (folder / "voz.mp3").is_file() and (folder / "guion.txt").is_file():
