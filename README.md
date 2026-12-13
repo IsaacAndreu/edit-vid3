@@ -63,7 +63,7 @@ logged to `work/<slug>/costs.json`.
 | 2 | `planner` → `shots.json` + `shots.md` (DP cutter 1.5-4 s + DeepSeek labelling, pydantic-validated, no invented figures — digits or words; story thread: subject + events, every shot searches for its event; protagonist first; hook shows the protagonist's peak; name/score labels) | done |
 | 3 | `sourcing` → `candidates/<shot>.json` (YouTube via yt-dlp — metadata + storyboard thumbnails only — plus Wikimedia Commons, Openverse, Pixabay; global cache) | done (YouTube from a datacenter needs cookies) |
 | 4 | `analysis` → `scores/<shot>.json` (CLIP on thumbnails, then 360p windows around the best moments: scenes, OCR, faces, sharpness, motion, entity mentions; spans up to the channel's cap, `content.max_third_party_seconds`) | done |
-| 5 | `judge` → `selection.json` (priority YouTube → stills; no repeated fragments by timestamps/pHash; `gpt-5-mini` vision judge on every shot (`judge.all`) with the topic, subject, event and source titles; flags screens/off-topic per candidate; 2 rounds max, else fallback) | done |
+| 5 | `judge` → `selection.json` (priority YouTube → stills; no repeated fragments by timestamps/pHash; `claude-haiku-5-5` vision judge (was `gpt-5-mini`, retired 11-12-2026) on every shot (`judge.all`) with the topic, subject, event and source titles; flags screens/off-topic per candidate; 2 rounds max, else fallback) | done |
 | 6 | `ingest` → `media/` (HD span only, frame-accurate, 30 fps, no audio, LUT; widescreen cover-cropped to 1920x1080, 4:3/vertical kept uncropped for cards) | done |
 | 7 | `fallback` → `fallback.json` + `media_fallback/` (also replaces downloaded look-alikes; next vetted option → other fragments of the protagonist → Pexels by CLIP → GPT Image) | done |
 | 7b | `people` → `people.json` + `people/` (protagonist and named people cut out with rembg from a photo — or a frame of their own videos — for a presentation card; kept in the athlete library) | done |
@@ -81,6 +81,18 @@ logged to `work/<slug>/costs.json`.
 Athlete library: `cache/library/<person>/` keeps the vetted videos/photos and the cutout of each
 protagonist; later videos about the same person get those sources as extra candidates (other
 moments — `cache/used_fragments.json` stops any fragment from appearing in two videos).
+
+AI models: the vision judge (`judge.model`) and the planner (`planner.model`) run on `claude-haiku-5-5`
+(`ANTHROPIC_API_KEY`); a `gpt-…` model still goes to OpenAI. Claude calls go with thinking off and effort low
+(`claude_thinking`, `claude_effort` per section — left commented in `config.yaml` because writing them changes the
+cache keys), `claude_max_tokens` (8000 judge, 4000 planner; doubled once when a reply is cut, two requests at most),
+a 600 s timeout and one SDK retry. Their spend goes to `costs.json` at Claude's own prices from `anthropic.prices`; a
+model with no price there is written down at 0 $ as «sin precio». A retired model (`model_not_found`) is never
+retried: the video fails at once as «modelo retirado» and the notice says which key to change. Before switching a
+model, compare it on finished videos (nothing is asked without `--si`; the videos and caches are not touched):
+`python -m pipeline.comparar_modelos <modelo> <vídeo>… [--hojas 40] [--planner 10] [--si]` → `out/_comparar/<modelo>/`
+(`informe.md`: agreement and cost per sheet, frame and request; `desacuerdos.html`: mark who is right).
+Machine-only settings: `config.local.yaml` (see `config.local.yaml.example`), merged over `config.yaml`.
 
 Per-video options: `materiales/<slug>/config.yaml` is merged over `config.yaml` for that video only
 (e.g. `timeline: {cold_open_seconds: 10}`).

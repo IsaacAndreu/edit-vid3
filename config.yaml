@@ -222,7 +222,11 @@ judge:
   continue_action: true            # un momento fuerte del vídeo maestro sigue en el plano siguiente (≤ 5 s en total, un solo fragmento)
   continue_motion: 0.3             # movimiento mínimo (0-1) para contar como momento fuerte (o la acción oída en la fuente)
   provider: openai                 # modelo CON visión; nunca deepseek-chat/flash (no ven imágenes)
-  model: gpt-5-mini
+  # 13-12-2026: gpt-5-mini → claude-haiku-5-5. OpenAI retiró gpt-5-mini el 11-12-2026 (cada llamada: 404
+  # model_not_found). En AmazonMark Haiku costó ~5,7 veces menos por fotograma (0,00014 $ frente a 0,00079 $) y en la
+  # revisión a mano de los desacuerdos acertó en la mayoría. Compararlo aquí con los vídeos hechos:
+  # python -m pipeline.comparar_modelos claude-haiku-5-5 <vídeo>… (sin --si solo estima el gasto)
+  model: claude-haiku-5-5
   reasoning_effort: low
   detail: auto                     # resolución con la que el modelo ve la hoja de contactos
   margin: 0.02                     # duda si la 1.ª y la 2.ª opción están más cerca que esto…
@@ -254,7 +258,7 @@ judge:
   parallel: 8
   source_bonus: {youtube: 0.02}    # prioridad: metraje de terceros antes que fotos
   max_phash_distance: 6            # fragmentos más parecidos que esto cuentan como repetidos
-  # https://developers.openai.com/api/docs/pricing
+  # https://developers.openai.com/api/docs/pricing — solo para modelos gpt-… (los claude-… van a anthropic.prices)
   usd_per_mtok: {input: 0.25, output: 2.0}
 
 ingest:

@@ -1130,3 +1130,26 @@ Del paquete de mapas que pasó el dueño se pasa a código sólo lo que mejora l
    el límite de pantalla quieta que se le devuelve baja de 12 a 8 s. El ritmo se mide siempre en el log del
    borrador (`atlas_guion.pacing`: mediana entre cambios, % en 2,5-5,5 s y el tramo más largo).
 
+
+## 13-12 · gpt-5-mini retirado: el juez y el planner con Claude Haiku
+
+OpenAI retiró `gpt-5-mini` el 11-12-2026: cada llamada da 404 `model_not_found`.
+
+| Punto | Estado | Prueba |
+|---|---|---|
+| Un modelo retirado no se reintenta | hecho. Ni el juez ni la cola lo repiten. El vídeo queda «modelo retirado» y el aviso dice qué clave cambiar. Antes, el juez mandaba cada plano al orden de CLIP en silencio | `tests/test_modelo_retirado.py` |
+| Ruta de Claude del juez y el planner | hecho. Usa `claude.ask_json`: `beta.messages.parse` con el modelo Pydantic (`judge.Verdict`); si el esquema no se acepta, JSON en texto validado aquí. Thinking apagado, esfuerzo bajo, 8000/4000 tokens (el doble si se corta), 2 intentos, timeout 600 s y `max_retries=1`. Opciones `claude_thinking` y `claude_effort`, comentadas para no cambiar claves de caché | `tests/test_claude_vision.py` |
+| Precios de Claude | hecho. Salen de `config.yaml` → `anthropic.prices`, con el tramo de más de 100 000 tokens de Haiku. Sin precio: 0 $ y «sin precio» | `tests/test_claude_vision.py` |
+| `judge.model: claude-haiku-5-5` | hecho. El planner ya lo usaba desde el 27-11; ahora va con thinking apagado y esfuerzo bajo | — |
+| Comparación con vídeos hechos | `python -m pipeline.comparar_modelos claude-haiku-5-5 <vídeo>… [--si]` → `out/_comparar/<modelo>/`. **No se ha ejecutado**: la lanza el usuario | `tests/test_comparar_modelos.py` |
+
+**Cómo medirlo**:
+- `comparar_modelos` da la coincidencia y el coste por hoja, por fotograma y por petición, y `desacuerdos.html` para marcar quién acierta;
+- en el servidor, `costs.json` de los vídeos nuevos (etapa `judge`, operación `claude-haiku-5-5`).
+
+**Siguen con gpt-5-mini y fallarán si se usan**:
+- `indice.py` (apagado por defecto; fuerza gpt-5-mini cuando el juez es Claude);
+- `coldopen.py` (sección `coldopen.model`);
+- `qa.review_model` en `revision.py`.
+
+El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del guion y el del director no se tocan.
