@@ -389,6 +389,50 @@ class FakeOpenAI:
         return _Obj(**self.world.voice_transcript())
 
 
+class FakeAnthropic:
+    """The Claude route of the judge (config.yaml's judge.model is Claude since 13-12): same verdicts as FakeOpenAI."""
+
+    world: "World"
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.world = FakeAnthropic.world
+        messages = types.SimpleNamespace(parse=self._parse, create=self._create, stream=self._stream)
+        self.beta = types.SimpleNamespace(messages=messages)
+
+    def _answer(self, messages: list[dict[str, Any]], output: Any = None, schema: dict[str, Any] | None = None) -> Any:
+        content = messages[0]["content"]
+        texts = [content] if isinstance(content, str) else [b["text"] for b in content if b.get("type") == "text"]
+        prompt = "\n".join(texts)
+        world = self.world
+        found = re.search(r"Candidates on the sheet: ([A-Z, ]+)\.", prompt)
+        if found:
+            answer = verdict_for(world.s, prompt, found.group(1).replace(" ", "").replace(",", ""))
+            world.brain._count("vision:shot_verdict")
+        elif "shots" in (schema or {}).get("properties", {}):        # the revisor follows the judge's model
+            answer = {"shots": []}
+            world.brain._count("vision:review")
+        else:
+            world.brain.unknown.append("claude:" + prompt[:60])
+            answer = {}
+        usage = _Obj(input_tokens=2000, output_tokens=300, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+        parsed = output.model_validate(answer) if output is not None and answer else None
+        return _Obj(model="claude-haiku-5-5", usage=usage, stop_reason="end_turn", parsed_output=parsed,
+                    content=[_Obj(type="text", text=json.dumps(answer))])
+
+    def _parse(self, *, output_format: Any, messages: list[dict[str, Any]], **kwargs: Any) -> Any:
+        return self._answer(messages, output_format)
+
+    def _create(self, *, messages: list[dict[str, Any]], **kwargs: Any) -> Any:
+        return self._answer(messages)
+
+    @contextmanager
+    def _stream(self, *, messages: list[dict[str, Any]], output_config: dict[str, Any] | None = None,
+                **kwargs: Any) -> Iterator[Any]:
+        schema = ((output_config or {}).get("format") or {}).get("schema")
+        reply = self._answer(messages, schema=schema)
+        yield types.SimpleNamespace(get_final_message=lambda: reply)
+
+
 # --- HTTP: every host this pipeline talks to ------------------------------------------------------------------------
 
 
@@ -888,6 +932,7 @@ def _fake_modules(modules: dict[str, Any]) -> Iterator[None]:
 
 
 def outside_world(world: World, monkeypatch: pytest.MonkeyPatch) -> ExitStack:
+    import anthropic
     import openai
 
     from pipeline import llm, render
@@ -904,6 +949,7 @@ def outside_world(world: World, monkeypatch: pytest.MonkeyPatch) -> ExitStack:
     monkeypatch.delenv(sin_youtube.ENV, raising=False)
     monkeypatch.setenv("LLM_API_KEY", "test-llm")
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic")
     if world.s.pexels:
         monkeypatch.setenv("PEXELS_API_KEY", "test-pexels")
     if world.s.serper:
@@ -912,6 +958,7 @@ def outside_world(world: World, monkeypatch: pytest.MonkeyPatch) -> ExitStack:
         monkeypatch.setenv("YOUTUBE_API_KEY", "test-youtube-api")
 
     FakeOpenAI.world = world
+    FakeAnthropic.world = world
     FakeOCR.caption = "C. YULO PHI" if world.s.captions else ""
     stack = ExitStack()
 
@@ -944,6 +991,7 @@ def outside_world(world: World, monkeypatch: pytest.MonkeyPatch) -> ExitStack:
     remotion, stills = fake_remotion(world)
     patches = [
         patch.object(openai, "OpenAI", FakeOpenAI), patch.object(llm, "OpenAI", FakeOpenAI),
+        patch.object(anthropic, "Anthropic", FakeAnthropic),
         patch.object(requests.sessions.Session, "request", request),
         patch.object(socket.socket, "connect", guarded_connect),
         patch.object(common.Pacer, "wait", lambda self: None),

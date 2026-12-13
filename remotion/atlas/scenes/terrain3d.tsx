@@ -285,6 +285,19 @@ export const Terrain3dScene: FC = () => {
   const sideColor = name === 'night' ? '#5B6F7D' : '#D6C7A6';
   const lineColor = name === 'night' ? '#1A2632' : tokens.ink;
   const bg = tokens.bg;
+  const shift = (() => {
+    if (!scene.tiltShift) return null;
+    const amount = Math.min(1, Math.max(0, (75 - cam.tilt) / 30));       // 75° o más: nada; 45° o menos: entero
+    const blur = (scene.tiltShift.blur ?? 9) * amount;
+    if (blur < 0.3) return null;
+    const half = ((scene.tiltShift.band ?? 0.3) * 100) / 2;
+    const mid = (scene.tiltShift.center ?? 0.55) * 100;
+    const a = Math.max(0, mid - half);
+    const b = Math.min(100, mid + half);
+    // desenfoque entero en la mitad exterior de cada lado y rampa hasta la franja nítida
+    const mask = `linear-gradient(to bottom, black 0%, black ${(a * 0.5).toFixed(1)}%, transparent ${a.toFixed(1)}%, transparent ${b.toFixed(1)}%, black ${(b + (100 - b) * 0.5).toFixed(1)}%, black 100%)`;
+    return { blur, mask };
+  })();
 
   return (
     <AbsoluteFill>
@@ -302,6 +315,19 @@ export const Terrain3dScene: FC = () => {
           ))}
         </group>
       </ThreeCanvas>
+      {shift ? (
+        // efecto maqueta: el bloque se desenfoca arriba y abajo y queda nítida la franja del centro; las etiquetas
+        // (el svg de abajo) siguen nítidas. Sólo con la cámara inclinada: en cenital se apaga.
+        <AbsoluteFill
+          style={{
+            backdropFilter: `blur(${shift.blur.toFixed(2)}px)`,
+            WebkitBackdropFilter: `blur(${shift.blur.toFixed(2)}px)`,
+            maskImage: shift.mask,
+            WebkitMaskImage: shift.mask,
+            pointerEvents: 'none',
+          }}
+        />
+      ) : null}
       <svg width={W} height={H} style={{ position: 'absolute', inset: 0 }}>
         {scene.cruise
           ? (() => {

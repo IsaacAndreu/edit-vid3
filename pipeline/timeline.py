@@ -814,6 +814,12 @@ def with_graphics(ctx: RunContext, words: WordsFile, shots: list[TimelineShot], 
                 graphic[side]["media"] = graphics.portrait(ctx, name, people)
                 if not graphic[side]["media"]:   # a brand or a product: its logo (the brand of «Xiaomi 14» is Xiaomi)
                     graphic[side]["logo"] = logo(ctx, name) or (logo(ctx, name.split()[0]) if " " in name else None)
+        if graphic["type"] == "frase":                  # graphics.photo_phrase: la foto de archivo con la frase
+            from . import frase_foto
+
+            graphic = frase_foto.make(ctx, graphic, (b - a) / fps)
+            if not graphic:
+                continue                                   # sin foto no hay gráfico
         from . import recortes
 
         if graphic["type"] in recortes.PAPER_KINDS:     # graphics.style: recortes → recortes de periódico y pegatinas

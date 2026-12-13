@@ -20,10 +20,11 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import cv2
 import numpy as np
+from pydantic import BaseModel, ConfigDict
 
 from .analysis import detectors as det
 from .context import RunContext
@@ -114,6 +115,26 @@ athlete shown as if they were the subject). Then rank. A candidate flagged as sc
 never used, whatever the ranking says.
 Be brief (you are billed per word): "shows" is at most 10 words, "reason" one sentence of at most 20 words.
 """
+
+class VerdictCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    letter: Literal["A", "B", "C", "D", "E"]
+    shows: str
+    screenOrText: bool
+    onTopic: bool
+
+
+class Verdict(BaseModel):
+    """VERDICT_SCHEMA as a Pydantic model: Claude's structured output (claude.ask_json). The 0-1 range of score and
+    confidence is not in the schema (structured outputs refuse ranges): call_judge clamps them."""
+
+    model_config = ConfigDict(extra="forbid")
+    candidates: list[VerdictCandidate]
+    ranking: list[Literal["A", "B", "C", "D", "E"]]
+    score: float
+    reason: str
+    confidence: float
+
 
 VERDICT_SCHEMA = {
     "type": "object",
@@ -581,7 +602,8 @@ def call_judge(ctx: RunContext, shot: Shot, sheet: np.ndarray, letters: str, top
     if taught:
         instructions += ("\n\nThe editor's past corrections on this channel (learn the standard, not the clips):\n" + taught)
     cache_key = hashlib.sha256(
-        json.dumps([model, instructions, prompt, cfg.get("reasoning_effort", "low"), cfg.get("detail", "auto")]).encode()
+        json.dumps([model, instructions, prompt, cfg.get("reasoning_effort", "low"), cfg.get("detail", "auto")]
+                   + claude.cache_tag(cfg)).encode()
         + image_bytes + b"".join(data for _, data in portraits)
     ).hexdigest()[:32]
 
@@ -590,12 +612,12 @@ def call_judge(ctx: RunContext, shot: Shot, sheet: np.ndarray, letters: str, top
             content: list[dict[str, Any]] = [{"type": "text", "text": prompt}, claude.image_block(image_bytes)]
             for name, data in portraits:
                 content += [{"type": "text", "text": f"Reference photo: {name}"}, claude.image_block(data)]
-            effort = str(cfg.get("effort") or cfg.get("reasoning_effort", "low"))
-            effort = effort if effort in ("low", "medium", "high", "xhigh", "max") else "low"   # minimal: OpenAI's only
-            text, _ = claude.ask(ctx, stage=STAGE, system=instructions, content=content, max_tokens=16000,
-                                 schema=VERDICT_SCHEMA,
-                                 cfg={"model": model, "effort": effort, "usd_per_mtok": cfg.get("claude_usd_per_mtok")})
-            verdict = json.loads(text)
+            # thinking off, effort low (judge.claude_thinking / judge.claude_effort), the verdict as Verdict
+            verdict, _ = claude.ask_json(ctx, stage=STAGE, system=instructions, content=content, output=Verdict,
+                                         max_tokens=int(cfg.get("claude_max_tokens", 8000)),
+                                         cfg={"model": model, "claude_thinking": cfg.get("claude_thinking"),
+                                              "claude_effort": cfg.get("claude_effort"),
+                                              "usd_per_mtok": cfg.get("claude_usd_per_mtok")})
             for field in ("score", "confidence"):        # the schema's 0-1 range is not enforced for Claude
                 verdict[field] = min(1.0, max(0.0, float(verdict.get(field) or 0)))
             return verdict
@@ -878,6 +900,7 @@ def run(ctx: RunContext) -> None:
         verdicts[shot.id] = ({**verdict, "round": round_number + 1}, seen, accepted)
 
     errors: list[str] = []
+    retired: list[str] = []                  # the judge's model no longer exists (gpt-5-mini, 11-12-2026)
     failed_shots: set[str] = set()
     over_budget: Exception | None = None
 
@@ -893,6 +916,10 @@ def run(ctx: RunContext) -> None:
                     if isinstance(error, (BudgetReached, VideoOverBudget)):
                         over_budget = over_budget or error   # a cap is the run's problem, never one shot's
                         continue
+                    from .budget import retired_text
+
+                    if not retired and (model := retired_text(error)):   # read whole: the 160 chars below cut it
+                        retired.append(model)
                     errors.append(f"{shot.id}: {str(error)[:160]}")
                     failed_shots.add(shot.id)
 
@@ -926,6 +953,10 @@ def run(ctx: RunContext) -> None:
 
     if any(dead_key(e) for e in errors):     # no key: the judge did nothing; the stage fails, the queue waits for a key
         raise RuntimeError(next(e for e in errors if dead_key(e)))
+    if retired:                              # 13-12: every shot fell back to CLIP's order in silence, without a judge
+        from .budget import ModelRetired, retired_message
+
+        raise ModelRetired(retired_message(retired[0], "judge.model (o model_rest / model_hook / model_literal)"))
 
     # 2. Assign in shot order, never repeating a fragment.
     max_hamming = int(cfg.get("max_phash_distance", 6))
@@ -1050,15 +1081,15 @@ def _judge_with_retry(call: Any, cfg: dict[str, Any]) -> dict[str, Any]:
     """One more try after a pause (judge.error_retries, 1): a passing API error used to send the shot straight to
     CLIP's order in silence. A dead key is not retried."""
 
-    from .budget import dead_key
+    from .budget import dead_key, retired_text
 
     tries = int(cfg.get("error_retries", 1)) + 1
     for attempt in range(tries):
         try:
             return call()
         except Exception as error:
-            if attempt + 1 >= tries or dead_key(str(error)):
-                raise
+            if attempt + 1 >= tries or dead_key(str(error)) or retired_text(error):
+                raise                        # a dead key or a retired model fails the same way every time
             time.sleep(float(cfg.get("error_pause_seconds", 5)) * (attempt + 1))
     raise AssertionError("inalcanzable")
 

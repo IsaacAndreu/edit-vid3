@@ -34,7 +34,8 @@ Copia `.env.example` a `.env` y rellena las mismas claves que tienes en la nube:
 LLM_PROVIDER=...        # planner (DeepSeek)
 LLM_MODEL=...
 LLM_API_KEY=...
-OPENAI_API_KEY=...      # juez de visión (gpt-5-mini)
+ANTHROPIC_API_KEY=...   # juez de visión y planner (claude-haiku-5-5), guion (Claude)
+OPENAI_API_KEY=...      # imágenes generadas, Whisper y lo que siga en modelos gpt-…
 PEXELS_API_KEY=...      # último recurso de metraje
 SERPER_API_KEY=...      # opcional: fotos de Google Imágenes. Sin ella usa DuckDuckGo (gratis, funciona desde casa)
 ```

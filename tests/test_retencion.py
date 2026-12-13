@@ -74,6 +74,8 @@ def _sim_root(tmp_path):
     root = Path(__file__).resolve().parent.parent
     shutil.copy(root / "config.yaml", tmp_path / "config.yaml")
     shutil.copytree(root / "canales", tmp_path / "canales")
+    profile = tmp_path / "canales" / "el-porque-simulado.yaml"     # 10-12: the owner turned dubbing off; on for the test
+    profile.write_text(profile.read_text("utf-8").replace("  enabled: false ", "  enabled: true ", 1), "utf-8")
     (tmp_path / "out").mkdir()
     (tmp_path / "out" / "_voces.json").write_text(json.dumps({
         "el-porque-simulado": {"voice_id": "es-voice", "name": "Narrador ES"},

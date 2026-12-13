@@ -47,8 +47,12 @@ planner:
                              # se escriben «## » en los guiones nuevos. true en un canal para volver a tenerlos.
   model: claude-haiku-5-5    # quien planifica los planos (y casi todos los textos: títulos, ideas, gráficos…).
                              # claude-haiku-5-5 (barato), claude-sonnet-5-5 (~20× más caro), deepseek-flash (LLM_API_KEY)
-  effort: none               # Claude: low | medium | high; none = no se manda (Haiku)
+  effort: none               # Claude: low | medium | high; none = no se manda (Haiku). El planner ya no lo usa (13-12):
+                             # va por claude_effort; lo siguen heredando las secciones de texto sin modelo propio
   thinking: false
+  # claude_thinking: false     # planner con Claude (13-12): thinking apagado y esfuerzo bajo por defecto. Comentados
+  # claude_effort: low         # a propósito: escribirlos cambia la clave de caché y se vuelve a pagar lo ya planificado.
+  # claude_max_tokens: 4000    # tope de respuesta (al menos el que pida cada llamada); si se corta, el doble, 2 intentos
   target_shot_seconds: 2.6   # ~23 cortes/min; los límites duros 1,5-4 s están en el esquema
   batch_size: 24             # planos por llamada al LLM
   parallel: 4
@@ -218,7 +222,11 @@ judge:
   continue_action: true            # un momento fuerte del vídeo maestro sigue en el plano siguiente (≤ 5 s en total, un solo fragmento)
   continue_motion: 0.3             # movimiento mínimo (0-1) para contar como momento fuerte (o la acción oída en la fuente)
   provider: openai                 # modelo CON visión; nunca deepseek-chat/flash (no ven imágenes)
-  model: gpt-5-mini
+  # 13-12-2026: gpt-5-mini → claude-haiku-5-5. OpenAI retiró gpt-5-mini el 11-12-2026 (cada llamada: 404
+  # model_not_found). En AmazonMark Haiku costó ~5,7 veces menos por fotograma (0,00014 $ frente a 0,00079 $) y en la
+  # revisión a mano de los desacuerdos acertó en la mayoría. Compararlo aquí con los vídeos hechos:
+  # python -m pipeline.comparar_modelos claude-haiku-5-5 <vídeo>… (sin --si solo estima el gasto)
+  model: claude-haiku-5-5
   reasoning_effort: low
   detail: auto                     # resolución con la que el modelo ve la hoja de contactos
   margin: 0.02                     # duda si la 1.ª y la 2.ª opción están más cerca que esto…
@@ -243,10 +251,14 @@ judge:
   # model_literal: gpt-5-mini   # con planner.ideas: un modelo más fuerte solo en las ideas literales (lo que tiene
   #                              que verse tal cual); usd_per_mtok_literal: {input: …, output: …} para el gasto
   # usd_per_mtok_rest: {input: …, output: …}        # los precios de model_rest (para que el gasto de API salga bien)
+  # claude_thinking: false    # juez con Claude (13-12): thinking apagado y esfuerzo bajo por defecto; comentados para
+  # claude_effort: low        # no invalidar la caché del juez (escribirlos = se vuelven a juzgar las hojas ya juzgadas)
+  # claude_max_tokens: 8000   # tope de la respuesta del juez; si se corta, el doble (2 intentos como mucho)
+  # claude_usd_per_mtok: {input: …, output: …}   # solo para cambiar los precios de anthropic.prices en esta sección
   parallel: 8
   source_bonus: {youtube: 0.02}    # prioridad: metraje de terceros antes que fotos
   max_phash_distance: 6            # fragmentos más parecidos que esto cuentan como repetidos
-  # https://developers.openai.com/api/docs/pricing
+  # https://developers.openai.com/api/docs/pricing — solo para modelos gpt-… (los claude-… van a anthropic.prices)
   usd_per_mtok: {input: 0.25, output: 2.0}
 
 ingest:
@@ -410,6 +422,14 @@ graphics:                          # gráficos animados elegidos del guion (mapa
   #                               apareció el cuerpo) salen como mapa grabado: país en mostaza, puntos con cinta, ruta
   #                               discontinua, tarjeta «FIG. NN» con el titular y la fecha dicha en letras recortadas.
   #                               Apagado por defecto (cambia lo que sale en pantalla); el mapa «pins» no cambia.
+  # map_hillshade: true            # con map_style/style recortes: relieve sombreado (Terrarium, nuestras teselas de
+  #                               elevación) bajo la tierra del mapa grabado; se genera una vez por recuadro en
+  #                               public/atlas-data/hillshade/clip-*.png (~2-4 MB de descarga, ~20 s). Apagado por
+  #                               defecto; si falla, el mapa sale igual sin él. Se mide en Showcase (out/recortes/hs-180.png).
+  # photo_phrase: true             # el grafista puede elegir «frase»: una frase literal del guion que se escribe palabra
+  #                               a palabra sobre la foto de archivo de lo que nombra (Wikipedia, con su crédito) y la
+  #                               cifra dicha resaltada. Sin foto no sale. Apagado por defecto (cambia lo que sale en
+  #                               pantalla y pide una foto a Wikipedia por gráfico). Se mide en Showcase (frase-150.png).
   # style: recortes                # el tema entero entre clips: los mapas como arriba y además la noticia, la prensa y
   #                               el artículo como recortes de periódico (con la foto de la persona en una pegatina),
   #                               y dos gráficos propios: «hora» (reloj con la hora dicha) y «documento» (testamento,
@@ -606,6 +626,20 @@ qa:
 # pipeline/simulacion.py) y la simulación corre sola mientras ese mundo sigue en pantalla.
 # visual: {depth: true} = fotos con profundidad (2.5D): en las fotos con movimiento parallax se recorta el sujeto (rembg)
 # y avanza por delante de la foto, con el hueco rellenado detrás (pipeline/depth.py). Apagado por defecto.
+# visual: {engine: storyboard, hillshade: true} = el Atlas escrito por la IA pide el relieve sombreado de los mapas
+# grabados con montañas (data «hillshade», scene.hillshade; docs/atlas-authoring.md). Apagado por defecto.
+# visual: {archive_photos: true} = el Atlas ofrece a la IA las fotos de materiales/<vídeo>/fotos/ que tengan crédito en
+# fotos/creditos.yaml ({archivo: crédito}) para la escena atlas-archive-photo (foto + frase palabra a palabra).
+# visual: {climax: true} = la cifra más fuerte del final en grande sobre el mapa (atlas-climax). Ambas apagadas.
+# visual: {tilt_shift: true} = efecto maqueta en los bloques 3D inclinados (atlas-terrain-3d tiltShift). Apagado.
+# visual: {true_size: true} = al comparar tamaños, la IA pone una región junto a la otra a su misma latitud y con su
+# tamaño real (atlas-engraved-map regions[].beside). Apagado.
+# visual: {sfx: true} (o un volumen 0-1) = sonido ligado a los eventos del Atlas: tic cuando aparece un punto o una
+# cinta, papel en cada corte con fundido y golpe grave en la cifra final (sonidos de pipeline/sfx_synth.py, sin
+# descargas). Apagado. Se mide con silencedetect sobre el audio (out/recortes/sonidos-eventos.mp3).
+# visual: {pacing: true} = ritmo para la IA del Atlas: algo nuevo cada 2,5-5,5 s y nunca más de 8 s con la misma
+# imagen (se le devuelve el storyboard si se queda quieto más de 8 s, en vez de 12). Apagado. Se mide en el log
+# («Ritmo: un cambio cada X s (mediana), Y % entre 2,5 y 5,5 s, el tramo más largo Z s»).
 render:
   # Híbrido: los planos que son solo vídeo + crédito se montan con ffmpeg (rápido); el resto
   # (paneles, cifras, capítulos, fotos con Ken Burns) lo dibuja Remotion en una sola pasada.
@@ -618,6 +652,17 @@ render:
   loudness: -16                    # LUFS del máster (YouTube)
   true_peak: -1.5
   audio_bitrate: 192k
+
+anthropic:                         # Claude (ANTHROPIC_API_KEY): precios en $/millón de tokens, de la página de precios
+  # de Anthropic. Un modelo claude-… que no esté aquí se apunta a 0 $ y «sin precio» en costs.json: nunca se usa el
+  # precio de otro modelo. cache_write = escribir en la caché de prompts; cache_read = leer de ella. long_context: los
+  # precios cuando el prompt pasa de above_tokens (Haiku 5.5: más de 100 000).
+  prices:
+    claude-haiku-5-5:
+      {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125,
+       long_context: {above_tokens: 100000, input: 0.50, output: 2.50, cache_read: 0.05, cache_write: 0.625}}
+    claude-sonnet-5-5: {input: 2.0, output: 10.0, cache_read: 0.10, cache_write: 2.5}
+    claude-opus-5-5: {input: 4.0, output: 20.0, cache_read: 0.20, cache_write: 5.0}
 
 budget:
   daily_usd: 0                     # límite de gasto de API al día (0 = sin límite; también en el estudio → Ajustes)

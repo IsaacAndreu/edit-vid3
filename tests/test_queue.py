@@ -426,3 +426,20 @@ def test_after_a_restart_with_new_code_the_failed_videos_go_back_to_the_queue(tm
     old = {"v3": {"sig": "s", "at": 1, "status": "ERROR"}}  # a failure written before the code was recorded: kept
     state_path.write_text(json.dumps(old))
     assert main.forget_failures_of_older_code(state_path, "bbbb222") == [] and json.loads(state_path.read_text()) == old
+
+
+def test_the_voice_without_credits_makes_the_queue_wait_instead_of_failing_every_video():
+    """10-12: the voice ran out of credits and each video was marked as failed (6 h waits, the breaker's pause)."""
+    import main
+    from pipeline.tts import TTSError
+
+    for text in ("AI84 402: Insufficient credits", "GenAIPro 400: {'detail': 'Not enough credits'}",
+                 "GenAIPro: la tarea t-1 falló (insufficient balance)", "AI84 403: forbidden (hace falta una cuenta de pago en AI84)",
+                 "ai84 429: quota exceeded"):
+        message = main.out_of_credit(TTSError(text))
+        assert message and "(la voz)" in message and "30 min" in message, text
+    assert "ai84.pro" in main.out_of_credit(TTSError("AI84 402: x"))
+    # other voice failures stay failures of the video
+    for text in ("AI84 500: internal error", "GenAIPro no responde (ReadTimeout)", "El guion está vacío",
+                 "AI84: el trabajo j-2 no terminó en 30 min"):
+        assert main.out_of_credit(TTSError(text)) is None, text

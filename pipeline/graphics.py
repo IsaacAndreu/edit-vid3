@@ -32,7 +32,7 @@ TYPES = ("map", "satellite", "compare", "chart", "timeline", "specs", "rank", "k
          "strobe", "replay", "standings", "podium", "race", "card", "plazo", "cambio", "scale", "receipt", "tier", "iceberg", "cita",
          "calendar",
          "search", "marker", "lens", "scroll", "news", "poster", "board", "post", "wanted", "phone", "gps",
-         "ficha", "prueba", "afirmacion", "lista", "hora", "documento")
+         "ficha", "prueba", "afirmacion", "lista", "hora", "documento", "frase")
 # The video-game graphics (the wanted stars, the in-game phone, the minimap marker): only for a channel about a video
 # game (pipeline/canal_juego.py) or one that lists them in graphics.types / its format's «tipos».
 GAME = ("wanted", "phone", "gps")
@@ -722,6 +722,10 @@ def clean(kind: str, data: dict[str, Any], text: str, ctx: RunContext, countries
         from .recortes import piece
 
         return piece(kind, data, text)
+    if kind == "frase":                                    # sólo con graphics.photo_phrase (pipeline/frase_foto.py)
+        from .frase_foto import clean as phrase_clean
+
+        return phrase_clean(data, text)
     if kind in ARGUMENT:
         return argument_graphic(kind, data, text)
     if kind == "kinetic":
@@ -1182,10 +1186,15 @@ def plan(ctx: RunContext, sents: list[dict[str, Any]], duration: float, weak: se
     from .recortes import PIECES, PIECES_HINT, pieces_active
 
     pieces = pieces_active(ctx)                     # graphics.style: recortes → el reloj y el documento
+    from . import frase_foto
+
+    phrase = frase_foto.active(ctx)                 # graphics.photo_phrase → la foto de archivo con la frase
     allowed = [t for t in dict.fromkeys([*cfg.get("types", TYPES), *own, *(extra or []), *(GAME if game else ()),
-                                         *(ARGUMENT if argument else ()), *(PIECES if pieces else ())])
+                                         *(ARGUMENT if argument else ()), *(PIECES if pieces else ()),
+                                         *(frase_foto.KINDS if phrase else ())])
                if t in TYPES and not (ranked and t == "rank") and (t not in GAME or game or t in listed)
-               and (t not in ARGUMENT or argument or t in listed) and (t not in PIECES or pieces)]
+               and (t not in ARGUMENT or argument or t in listed) and (t not in PIECES or pieces)
+               and (t not in frase_foto.KINDS or phrase)]
     weak, strong = weak or set(), (strong or set()) - (weak or set())
     if weak:   # one more graphic per 3 weak sentences, within the channel's maximum
         count = min(int(cfg.get("max", 8)), count + len(weak) // 3)
@@ -1199,6 +1208,7 @@ def plan(ctx: RunContext, sents: list[dict[str, Any]], duration: float, weak: se
                                  + (f"\n{str(ctx.format['graficos']).strip()}" if ctx.format.get("graficos") else "")
                                  + (f"\n{cfg['hint']}" if cfg.get("hint") else "")
                                  + (f"\n{PIECES_HINT}" if pieces else "")
+                                 + (f"\n{frase_foto.HINT}" if phrase else "")
                                  + "\n" + CANDIDATES_HINT.format(ask=ask, count=count)
                                  + (f"\n{WEAK_HINT}" if weak else "")
                                  + (f"\n{STRONG_HINT}" if strong else "")).get("graphics", [])

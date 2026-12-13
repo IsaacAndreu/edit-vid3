@@ -44,7 +44,10 @@ def test_the_real_sdk_takes_our_request_and_reads_the_stream(monkeypatch):
                                  http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
     recorded = []
     monkeypatch.setattr(claude, "record_cost", lambda ctx, **kw: recorded.append(kw))
-    ctx = SimpleNamespace(env=lambda name, required=True: "x")
+    from tests.test_claude import config_prices
+
+    ctx = SimpleNamespace(env=lambda name, required=True: "x",        # prices: config.yaml → anthropic.prices
+                          section=lambda name: config_prices() if name == "anthropic" else {})
     text, usd = claude.ask(ctx, stage="planner", system="reglas", content="frases",
                            cfg={"model": "claude-haiku-5-5", "effort": "none"}, schema={"type": "object"},
                            client=client)

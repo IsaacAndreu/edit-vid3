@@ -8,6 +8,7 @@ its blind spots. The key is ANTHROPIC_API_KEY (.env); its spending goes to the s
 from __future__ import annotations
 
 import base64
+import json
 import re
 import time
 from types import SimpleNamespace
@@ -18,10 +19,7 @@ from .costs import record_cost
 from .llm import LLMError, _within
 
 DEFAULT_MODEL = "claude-opus-5-5"
-# $/million tokens of the models we name; `usd_per_mtok` in the section overrides them
-PRICES = {"claude-opus-5-5": {"input": 4.0, "output": 20.0, "input_cache_hit": 0.2},
-          "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "input_cache_hit": 0.1},
-          "claude-haiku-5-5": {"input": 0.1, "output": 0.5, "input_cache_hit": 0.01}}
+# prices: config.yaml → anthropic.prices.<model> (prices_for); a section's claude_usd_per_mtok overrides them
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -46,16 +44,48 @@ def is_claude(model: str | None) -> bool:
     return str(model or "").startswith("claude-")
 
 
-def cost(model: str, usage: Any, prices: dict[str, Any] | None = None) -> float:
-    """Dollars of one reply, from its usage (cache reads at their own price, cache writes at 1.25× input)."""
+# ---- prices: from config.yaml (anthropic.prices), never made up ------------------------------------------------------
 
-    p = {**PRICES.get(model, PRICES[DEFAULT_MODEL]), **(prices or {})}
+LONG_CONTEXT_TOKENS = 100_000
+
+
+def prices_for(ctx: Any, model: str, override: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """$/million tokens of `model` from config.yaml (anthropic.prices.<model>), with the section's own
+    `claude_usd_per_mtok` on top. None when the config has no price for it: the call is written down at 0 $ as
+    «sin precio», never at another model's price."""
+
+    table: Any = {}
+    try:
+        table = (ctx.section("anthropic") or {}).get("prices") or {}
+    except Exception:                    # a light context (tests, tools) without sections
+        table = {}
+    found = table.get(model) if isinstance(table, dict) else None
+    found = dict(found) if isinstance(found, dict) else {}
+    if isinstance(override, dict) and override:
+        found.update(override)
+    if "input_cache_hit" in found and "cache_read" not in found:      # the older key of claude_usd_per_mtok
+        found["cache_read"] = found["input_cache_hit"]
+    return found if "input" in found and "output" in found else None
+
+
+def cost(model: str, usage: Any, prices: dict[str, Any] | None = None) -> float:
+    """Dollars of one reply from its usage and `prices` (prices_for): fresh input, cache writes, cache reads and
+    output each at their price; past `long_context.above_tokens` (100 000) of prompt, the long-context prices.
+    0 without prices (the caller marks it «sin precio»)."""
+
+    if not prices:
+        return 0.0
     read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
     written = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
     fresh = int(getattr(usage, "input_tokens", 0) or 0)
     out = int(getattr(usage, "output_tokens", 0) or 0)
-    return (fresh * float(p["input"]) + written * float(p["input"]) * 1.25
-            + read * float(p.get("input_cache_hit", float(p["input"]) / 10)) + out * float(p["output"])) / 1e6
+    p = dict(prices)
+    long = p.get("long_context")
+    if isinstance(long, dict) and fresh + read + written > int(long.get("above_tokens", LONG_CONTEXT_TOKENS)):
+        p.update({k: v for k, v in long.items() if k != "above_tokens"})
+    price_in = float(p["input"])
+    return (fresh * price_in + written * float(p.get("cache_write", price_in * 1.25))
+            + read * float(p.get("cache_read", price_in / 10)) + out * float(p["output"])) / 1e6
 
 
 UNSUPPORTED = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength",
@@ -73,9 +103,31 @@ def plain_schema(schema: Any) -> Any:
     return schema
 
 
-def image_block(jpeg: bytes) -> dict[str, Any]:
-    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                        "data": base64.standard_b64encode(jpeg).decode()}}
+def image_block(data: bytes) -> dict[str, Any]:
+    """An image for Claude, in base64: PNG when the bytes are a PNG, JPEG otherwise (the sheets and portraits)."""
+
+    media = "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+    return {"type": "image", "source": {"type": "base64", "media_type": media,
+                                        "data": base64.standard_b64encode(data).decode()}}
+
+
+def charge(ctx: Any, stage: str, model: str, usage: Any, override: dict[str, Any] | None = None,
+           extra: dict[str, Any] | None = None) -> float:
+    """Write one reply's spending to costs.json at Claude's own prices (never OpenAI's or DeepSeek's). A model with
+    no price in config.yaml (anthropic.prices) goes down at 0 $ marked «sin precio»: no made-up figure."""
+
+    prices = prices_for(ctx, model, override)
+    usd = cost(model, usage, prices)
+    details = {"inputTokens": int(getattr(usage, "input_tokens", 0) or 0),
+               "cachedTokens": int(getattr(usage, "cache_read_input_tokens", 0) or 0),
+               "cacheWriteTokens": int(getattr(usage, "cache_creation_input_tokens", 0) or 0),
+               "outputTokens": int(getattr(usage, "output_tokens", 0) or 0), **(extra or {})}
+    if prices is None:
+        details["sinPrecio"] = True
+        print(f"   Claude: {model} no tiene precio en config.yaml (anthropic.prices): su gasto se apunta a 0 $")
+    record_cost(ctx, stage=stage, provider="anthropic", operation=model if prices else f"{model} (sin precio)",
+                usd=usd, details=details)
+    return usd
 
 
 def _charge_cut(ctx: RunContext, stage: str, model: str, stream: Any, cfg: dict[str, Any]) -> None:
@@ -93,7 +145,8 @@ def _charge_cut(ctx: RunContext, stage: str, model: str, stream: Any, cfg: dict[
         estimate = SimpleNamespace(input_tokens=int(getattr(usage, "input_tokens", 0) or 0), output_tokens=out,
                                    cache_read_input_tokens=int(getattr(usage, "cache_read_input_tokens", 0) or 0),
                                    cache_creation_input_tokens=int(getattr(usage, "cache_creation_input_tokens", 0) or 0))
-        usd = cost(str(getattr(snapshot, "model", model) or model), estimate, cfg.get("usd_per_mtok"))
+        served = str(getattr(snapshot, "model", model) or model)
+        usd = cost(served, estimate, prices_for(ctx, served, cfg.get("usd_per_mtok")))
         record_cost(ctx, stage=stage, provider="anthropic", operation=f"{model} (cortada)", usd=usd,
                     details={"inputTokens": estimate.input_tokens, "outputTokens": out, "estimated": True})
     except Exception as error:                           # the note of what was spent never hides the real failure
@@ -153,11 +206,7 @@ def ask(ctx: RunContext, *, stage: str, system: str, content: str | list[dict[st
             wait = float(cfg.get("network_wait_seconds", 10)) * (attempt + 1)
             print(f"   Claude: conexión cortada ({type(error).__name__}); otra vez en {wait:.0f} s")
             time.sleep(wait)
-    usd = cost(str(getattr(reply, "model", model) or model), reply.usage, cfg.get("usd_per_mtok"))
-    record_cost(ctx, stage=stage, provider="anthropic", operation=model, usd=usd,
-                details={"inputTokens": getattr(reply.usage, "input_tokens", 0),
-                         "cachedTokens": getattr(reply.usage, "cache_read_input_tokens", 0),
-                         "outputTokens": getattr(reply.usage, "output_tokens", 0)})
+    usd = charge(ctx, stage, str(getattr(reply, "model", model) or model), reply.usage, cfg.get("usd_per_mtok"))
     if reply.stop_reason == "refusal":
         raise ClaudeError(f"{model} no quiso responder ({getattr(reply.stop_details, 'category', None) or 'sin motivo'})")
     if reply.stop_reason == "max_tokens":
@@ -166,3 +215,102 @@ def ask(ctx: RunContext, *, stage: str, system: str, content: str | list[dict[st
     if not text:
         raise ClaudeError(f"{model} respondió sin texto")
     return text, usd
+
+
+def _on(value: Any) -> bool:
+    return str(value).strip().lower() in ("1", "true", "yes", "si", "sí", "on")
+
+
+def request_options(cfg: dict[str, Any]) -> dict[str, Any]:
+    """thinking and effort of the vision and planner calls: thinking off and effort low unless the section says
+    otherwise (claude_thinking, claude_effort). Haiku 5.5 takes thinking off only at effort high or below."""
+
+    thinking = {"type": "adaptive"} if _on(cfg.get("claude_thinking", False)) else {"type": "disabled"}
+    effort = str(cfg.get("claude_effort") or "low").strip().lower()
+    return {"thinking": thinking, "output_config": {"effort": effort}}
+
+
+def cache_tag(cfg: dict[str, Any]) -> list[Any]:
+    """What of claude_thinking / claude_effort goes into a cache key: only what the config sets, so the answers
+    cached before these options existed are still found (and not paid again)."""
+
+    return [[k, cfg[k]] for k in ("claude_thinking", "claude_effort") if cfg.get(k) is not None]
+
+
+def _schema_refused(error: BaseException) -> bool:
+    text = f"{type(error).__name__}: {error}".lower()
+    return type(error).__name__ == "BadRequestError" and any(w in text for w in ("schema", "output_format", "format"))
+
+
+ATTEMPTS = 2
+
+
+def ask_json(ctx: Any, *, stage: str, system: str, content: str | list[dict[str, Any]], cfg: dict[str, Any],
+             output: Any = None, max_tokens: int = 8000, client: Any = None) -> tuple[dict[str, Any], float]:
+    """One JSON answer from Claude for the judge (vision) and the planner: (the parsed object, its dollars).
+
+    `content`: the same text and images, in the same order, as the OpenAI request (each text right before its
+    image). `output`: a Pydantic model → `beta.messages.parse` with it as `output_format`; if the API refuses the
+    schema, the JSON is asked as text and validated here. Without `output`, JSON as text. Thinking off and effort
+    low (request_options). A reply cut at max_tokens is asked again with twice the room. At most ATTEMPTS (2)
+    requests; the client: 600 s timeout and one retry of its own for network errors."""
+
+    from pydantic import ValidationError
+
+    from .budget import before_paid_call
+    from .llm import parse_json_reply
+
+    model = str(cfg.get("model") or DEFAULT_MODEL)
+    before_paid_call(ctx)
+    if client is None:
+        import anthropic
+
+        client = anthropic.Anthropic(api_key=ctx.env("ANTHROPIC_API_KEY"), timeout=600.0, max_retries=1)
+    options = request_options(cfg)
+    structured = output is not None
+    tokens = int(max_tokens)
+    spent = 0.0
+    problem = "sin respuesta"
+    for _ in range(ATTEMPTS):
+        rules = system
+        if output is not None and not structured:          # the schema refused: asked in words, checked here
+            rules += ("\n\nDevuelve SOLO un objeto JSON que cumpla este esquema JSON, sin nada más:\n"
+                      + json.dumps(output.model_json_schema(), ensure_ascii=False))
+        elif output is None:
+            rules += "\n\nDevuelve SOLO el objeto JSON, sin nada más."
+        request = dict(model=model, max_tokens=tokens, messages=[{"role": "user", "content": content}],
+                       system=[{"type": "text", "text": rules, "cache_control": {"type": "ephemeral"}}], **options)
+        try:
+            reply = (client.beta.messages.parse(output_format=output, **request) if structured
+                     else client.beta.messages.create(**request))
+        except ValidationError as error:                   # parse() checks the reply against the model
+            problem = f"JSON que no cumple el esquema: {str(error)[:200]}"
+            continue
+        except Exception as error:
+            if structured and _schema_refused(error):
+                structured, problem = False, f"esquema no aceptado ({str(error)[:200]})"
+                continue
+            raise
+        spent += charge(ctx, stage, str(getattr(reply, "model", model) or model), reply.usage, cfg.get("usd_per_mtok"))
+        if reply.stop_reason == "refusal":
+            raise ClaudeError(f"{model} no quiso responder ({getattr(reply.stop_details, 'category', None) or 'sin motivo'})")
+        if reply.stop_reason == "max_tokens":
+            problem = f"respuesta cortada (max_tokens={tokens})"
+            tokens *= 2
+            continue
+        parsed = getattr(reply, "parsed_output", None) if structured else None
+        if parsed is not None:
+            return parsed.model_dump(), spent
+        text = "".join(getattr(b, "text", "") for b in reply.content if getattr(b, "type", "") == "text").strip()
+        try:
+            data = parse_json_reply(text)
+            if output is not None:
+                data = output.model_validate(data).model_dump()
+        except (ValueError, ValidationError) as error:      # json.JSONDecodeError is a ValueError
+            problem = f"JSON inválido: {str(error)[:200]}"
+            continue
+        if not isinstance(data, dict):
+            problem = "JSON que no es un objeto"
+            continue
+        return data, spent
+    raise ClaudeError(f"{model}: sin JSON válido en {ATTEMPTS} intentos ({problem})")

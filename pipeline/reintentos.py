@@ -12,6 +12,7 @@ import time
 from datetime import date
 from typing import Any
 
+RETIRED = "modelo retirado"       # main.run_queue: the model is gone; only a change of config or «Reintentar» helps
 DAY_CAP = 5                      # watch.max_failures_per_day: past this a video waits for tomorrow (or «Reintentar»)
 
 
@@ -24,6 +25,8 @@ def day_cap(watch: dict[str, Any]) -> int:
 
 
 def wait_seconds(watch: dict[str, Any], info: dict[str, Any]) -> float:
+    if info.get("final"):                # a retired model: no time makes it work again
+        return 365 * 86400.0
     tries = int(info.get("tries") or 1)
     if tries <= int(watch.get("retry_now", 2)):
         return float(watch.get("retry_minutes", 1)) * 60
@@ -50,8 +53,11 @@ def record(old: dict[str, Any] | None, signature: str, status: str, code: str, n
     now = time.time() if now is None else now
     old = old or {}
     today = _today(now)
-    return {"sig": signature, "at": now, "status": status, "code": code, "tries": failed_again(old, signature),
-            "day": today, "dayFails": int(old.get("dayFails") or 0) + 1 if old.get("day") == today else 1}
+    entry = {"sig": signature, "at": now, "status": status, "code": code, "tries": failed_again(old, signature),
+             "day": today, "dayFails": int(old.get("dayFails") or 0) + 1 if old.get("day") == today else 1}
+    if status == RETIRED:                # 13-12: not a passing failure; held until the code/materials change or «Reintentar»
+        entry["final"] = True
+    return entry
 
 
 def retry_at(watch: dict[str, Any], info: dict[str, Any]) -> float:

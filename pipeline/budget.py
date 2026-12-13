@@ -57,6 +57,45 @@ def dead_key(text: str) -> bool:
     return any(marker in text for marker in DEAD_KEY_MARKERS)
 
 
+# 11-12-2026: OpenAI retired gpt-5-mini; every call answers 404 «… has been deprecated … model_not_found»
+RETIRED_MARKERS = ("model_not_found", "has been deprecated", "does not exist or you do not have access")
+
+
+class ModelRetired(RuntimeError):
+    """The configured model no longer exists for the API: asking again never helps; the config has to change."""
+
+
+def retired_model(text: str) -> str | None:
+    """The model a «retired / not found» API error names («?» when it names none), or None for any other error."""
+
+    anthropic_404 = "not_found_error" in text and "model" in text      # Anthropic: «not_found_error … model: x»
+    if not anthropic_404 and not any(marker in text for marker in RETIRED_MARKERS):
+        return None
+    import re
+
+    named = re.search(r"model[:\s`'\"]+([A-Za-z0-9][\w.\-/]*)", text)
+    return named.group(1) if named else "?"
+
+
+def retired_text(error: BaseException) -> str | None:
+    """`retired_model` over the error and the errors it came from (an LLMError raised from the API's own error)."""
+
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        found = retired_model(f"{type(error).__name__}: {error}")
+        if found:
+            return found
+        error = error.__cause__ or error.__context__
+    return None
+
+
+def retired_message(model: str, key: str) -> str:
+    return (f"El modelo {model} está retirado (la API responde model_not_found): no se reintenta. Cambia {key} en "
+            f"config.yaml (o en config.local.yaml / canales/<canal>.yaml si lo fija ahí), p. ej. a claude-haiku-5-5, "
+            f"y pulsa «Reintentar».")
+
+
 _OWNERS: dict[tuple, tuple[float, dict[str, str]]] = {}
 _OWNERS_LOCK = threading.Lock()
 OWNERS_SECONDS = 30

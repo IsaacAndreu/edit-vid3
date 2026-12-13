@@ -1,0 +1,24 @@
+# config.local.yaml: lo que es solo de esta máquina (cópialo a config.local.yaml; no va a git). Se mezcla encima de
+# config.yaml, así que lo que pongas aquí TAPA lo del repositorio: no fijes modelos aquí salvo que lo quieras así.
+#
+# Modelos de IA (13-12-2026: gpt-5-mini está retirado; el juez y el planner van con claude-haiku-5-5).
+# Si este archivo fija judge.model o planner.model a otro modelo, el cambio del repositorio no se aplica aquí.
+#
+# judge:
+#   model: claude-haiku-5-5        # juez de visión: un claude-… usa ANTHROPIC_API_KEY; un gpt-… usa OPENAI_API_KEY
+#   claude_thinking: false         # thinking apagado (por defecto). Escribirlo cambia la clave de caché del juez:
+#   claude_effort: low             #   las hojas ya juzgadas se vuelven a pagar. low | medium | high
+#   claude_max_tokens: 8000        # tope de la respuesta; si se corta, el doble (2 intentos como mucho)
+#   claude_usd_per_mtok: {input: 0.10, output: 0.50}   # solo para cambiar el precio de anthropic.prices aquí
+#
+# planner:
+#   model: claude-haiku-5-5
+#   claude_thinking: false         # igual que en el juez; cambia la clave de caché de cache/llm/
+#   claude_effort: low
+#   claude_max_tokens: 4000        # al menos lo que pida cada llamada
+#
+# anthropic:
+#   prices:                        # $/millón de tokens; un modelo claude-… sin precio se apunta a 0 $ «sin precio»
+#     claude-haiku-5-5: {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125,
+#                        long_context: {above_tokens: 100000, input: 0.50, output: 2.50, cache_read: 0.05,
+#                                       cache_write: 0.625}}

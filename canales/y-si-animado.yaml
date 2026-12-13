@@ -36,7 +36,7 @@ ideas:
   words: 1700
 
 dubbing:
-  enabled: true
+  enabled: false                   # 10-12: el dueño no dobla; true para volver
   languages: [de]
   channels: {de: was-waere-wenn}
   review: false
