@@ -81,9 +81,9 @@ def describe(ctx: Any, tiles: list[np.ndarray]) -> list[dict[str, str]]:
     from .sourcing.common import cached_json
 
     cfg = dict(ctx.section("indice") or {})
-    model = str(cfg.get("model") or ctx.section("judge").get("model", "gpt-5-mini"))
-    if model.startswith("claude-"):          # a Claude judge (judge.model): the index stays on OpenAI's cheap model
-        model = "gpt-5-mini"
+    # 13-12-2026: the judge's model (claude-haiku-5-5). Before, a Claude judge sent the index to gpt-5-mini, which
+    # OpenAI retired on 11-12: every scene index failed
+    model = str(cfg.get("model") or ctx.section("judge").get("model", "claude-haiku-5-5"))
     ok, encoded = cv2.imencode(".jpg", _sheet(tiles), [cv2.IMWRITE_JPEG_QUALITY, 82])
     if not ok:
         return []
@@ -91,6 +91,13 @@ def describe(ctx: Any, tiles: list[np.ndarray]) -> list[dict[str, str]]:
     key = hashlib.sha256(json.dumps([model, INSTRUCTIONS, len(tiles)]).encode() + image).hexdigest()[:32]
 
     def produce() -> dict[str, Any]:
+        from . import claude
+
+        if claude.is_claude(model):
+            answer, _ = claude.vision_json(
+                ctx, stage="analysis", model=model, system=INSTRUCTIONS, schema=SCHEMA, cfg={**ctx.section("judge"), **cfg},
+                parts=[f"{len(tiles)} scenes, numbered 1-{len(tiles)}.", image], max_tokens=max(4000, 60 * len(tiles)))
+            return answer
         from openai import OpenAI
 
         from .budget import before_paid_call

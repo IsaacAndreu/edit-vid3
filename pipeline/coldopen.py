@@ -179,12 +179,18 @@ def is_competition(ctx: RunContext, clip: Path, person: str) -> bool:
     ok, encoded = cv2.imencode(".jpg", np.hstack(frames), [cv2.IMWRITE_JPEG_QUALITY, 85])
     image = encoded.tobytes()
     cfg = ctx.section("judge")
-    model = str(cfg.get("model", "gpt-5-mini"))
+    model = str(cfg.get("model", "claude-haiku-5-5"))
     prompt = (f"Three frames of one 4-5 s clip. Is it LIVE COMPETITION footage of {person or 'the athlete'}: performing, "
               "landing, finishing or celebrating in the arena / on the podium, or the scoreboard moment? "
               "Interviews, press conferences, talking heads, news studios, training or crowds only → false.")
 
     def produce() -> dict[str, Any]:
+        from . import claude
+
+        if claude.is_claude(model):          # the judge's model (claude-haiku-5-5 since 13-12)
+            answer, _ = claude.vision_json(ctx, stage=STAGE, model=model, system="Answer with the JSON asked.",
+                                           schema=CHECK_SCHEMA, cfg=cfg, parts=[prompt, image], max_tokens=1000)
+            return answer
         from openai import OpenAI
 
         from .budget import before_paid_call

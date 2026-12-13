@@ -100,6 +100,14 @@ def keys_needed(config: dict[str, Any]) -> set[str]:
     return needed
 
 
+def vision_key(config: dict[str, Any]) -> str:
+    """The key the vision judge needs (and the scene index, the cold open's check and the QA review, which follow it):
+    ANTHROPIC_API_KEY for claude-… (since 13-12), OPENAI_API_KEY for gpt-…."""
+
+    model = str((config.get("judge") or {}).get("model") or "claude-haiku-5-5")
+    return "ANTHROPIC_API_KEY" if model.startswith("claude-") else "OPENAI_API_KEY"
+
+
 def complete_json(
     ctx: RunContext,
     *,

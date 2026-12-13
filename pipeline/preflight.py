@@ -83,8 +83,11 @@ def video_problems(ctx: Any) -> list[str]:
     """What this video will need after the proxy stages and is missing now."""
 
     problems = []
-    if not ctx.env("OPENAI_API_KEY", required=False):
-        problems.append("falta OPENAI_API_KEY (el juez de los clips): se buscaría material que nadie podría elegir")
+    from .llm import vision_key
+
+    judge_key = vision_key({"judge": ctx.section("judge")})
+    if not ctx.env(judge_key, required=False):
+        problems.append(f"falta {judge_key} (el juez de los clips): se buscaría material que nadie podría elegir")
     if str(ctx.section("planner").get("model", "")).startswith("claude-"):   # Claude plans: its key, not DeepSeek's
         if not ctx.env("ANTHROPIC_API_KEY", required=False):
             problems.append("falta ANTHROPIC_API_KEY (planner.model es Claude)")

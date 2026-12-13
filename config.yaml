@@ -540,9 +540,8 @@ queue:                             # cola nocturna (python main.py --all)
 # Marca solo fallos objetivos (no tiene que ver con la frase, otra persona, dibujos/videojuego, marca de agua,
 # roto, repetido) con su prueba; escribe out/<vídeo>/revisor/ (informe.md y hojas con imagen y frase).
 # revisor:
-#   model: gpt-5-mini        # por defecto el del juez; mejor uno más fuerte que el juez para no repetir sus fallos.
-#                            claude-opus-5-5: lo revisa Claude (otro punto de vista que el juez, que es OpenAI);
-#                            necesita ANTHROPIC_API_KEY en .env. effort: medium (low | medium | high)
+#   model: claude-sonnet-5-5 # por defecto el del juez (claude-haiku-5-5); mejor uno más fuerte para no repetir sus
+#                            fallos. gpt-…: lo revisa OpenAI (OPENAI_API_KEY). effort: medium (low | medium | high)
 #   usd_per_mtok: {input: 0.25, output: 2.0}
 #   max_usd: 1.0             # tope por vídeo
 #   shots_per_sheet: 8
@@ -571,7 +570,7 @@ queue:                             # cola nocturna (python main.py --all)
 # escenas una vez y un modelo de visión barato escribe qué se ve en cada una; cada plano mira la escena que mejor
 # encaja por sus palabras. Se guarda para todos los vídeos (cache/material/indice/).
 # indice:
-#   model: gpt-5-mini      # por defecto el del juez
+#   model: claude-haiku-5-5  # por defecto el del juez (13-12: antes se forzaba gpt-5-mini, retirado el 11-12)
 #   scene_cut: 0.82        # parecido mínimo entre miniaturas seguidas para seguir en la misma escena
 #   max_scene_seconds: 20
 #   per_sheet: 30          # escenas por llamada al modelo
@@ -612,6 +611,7 @@ qa:
   max_phash_distance: 6            # imágenes más parecidas → posible repetición
   columns: 14                      # hoja de contactos
   review: true                     # revisión final: un fotograma de cada plano + su frase + las fotos de las personas → qa/revision.md
+  # review_model: claude-haiku-5-5   # por defecto el del juez (13-12: Claude; antes iba a OpenAI con el modelo del juez)
   review_batch: 9                  # planos por hoja (≈0,01 $ cada una)
 
 # doctor: tras el render se mira el vídeo final una vez buscando negros y congelados, y se arreglan en su tramo

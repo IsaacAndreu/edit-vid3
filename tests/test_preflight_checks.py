@@ -25,15 +25,18 @@ def test_a_broken_channel_profile_is_a_warning_and_missing_tools_block(tmp_path,
     assert any("roto.yaml" in w for w in warnings)
 
 
-def test_a_video_is_stopped_before_its_first_paid_stage(tmp_path, monkeypatch):
+@pytest.mark.parametrize("judge, key", [({}, "ANTHROPIC_API_KEY"),                        # Claude since 13-12
+                                        ({"model": "claude-haiku-5-5"}, "ANTHROPIC_API_KEY"),
+                                        ({"model": "gpt-6-luna"}, "OPENAI_API_KEY")])
+def test_a_video_is_stopped_before_its_first_paid_stage(tmp_path, monkeypatch, judge, key):
     (tmp_path / "materiales" / "v").mkdir(parents=True)
-    ctx = RunContext.create("v", root=tmp_path, config={})
+    ctx = RunContext.create("v", root=tmp_path, config={"judge": judge})
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setattr(RunContext, "env", lambda self, name, required=True: "")
     ran = []
     stage = Stage("sourcing", lambda c: [c.work_dir / "x.json"], lambda c: [], lambda c: ran.append(1), None, ())
     with patch.multiple(runner, STAGES=[stage], STAGE_NAMES=["sourcing"]):
-        with pytest.raises(RuntimeError, match="No empiezo a gastar proxy.*OPENAI_API_KEY"):
+        with pytest.raises(RuntimeError, match=f"No empiezo a gastar proxy: falta {key} \\(el juez"):
             run_stages(ctx)
     assert ran == []
 

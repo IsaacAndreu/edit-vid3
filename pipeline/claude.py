@@ -245,13 +245,38 @@ def _schema_refused(error: BaseException) -> bool:
 ATTEMPTS = 2
 
 
+def _check(data: Any, schema: dict[str, Any], where: str = "") -> None:
+    """The JSON schema's own rules (type, required, enum, items) on a reply: a ValueError when it does not hold
+    (counted as one of the ATTEMPTS, like a reply that is not JSON)."""
+
+    kind = schema.get("type")
+    types_ = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int, "number": (int, float)}
+    if kind in types_ and (not isinstance(data, types_[kind]) or (kind in ("integer", "number") and isinstance(data, bool))):
+        raise ValueError(f"{where or 'respuesta'}: no es {kind}")
+    if "enum" in schema and data not in schema["enum"]:
+        raise ValueError(f"{where or 'respuesta'}: {data!r} fuera de {schema['enum']}")
+    if kind == "object":
+        for name in schema.get("required") or []:
+            if name not in data:
+                raise ValueError(f"{where or 'respuesta'}: falta «{name}»")
+        for name, sub in (schema.get("properties") or {}).items():
+            if name in data:
+                _check(data[name], sub, f"{where}.{name}" if where else name)
+    if kind == "array" and isinstance(schema.get("items"), dict):
+        for n, item in enumerate(data):
+            _check(item, schema["items"], f"{where}[{n}]")
+
+
 def ask_json(ctx: Any, *, stage: str, system: str, content: str | list[dict[str, Any]], cfg: dict[str, Any],
-             output: Any = None, max_tokens: int = 8000, client: Any = None) -> tuple[dict[str, Any], float]:
+             output: Any = None, max_tokens: int = 8000, client: Any = None,
+             schema: dict[str, Any] | None = None) -> tuple[dict[str, Any], float]:
     """One JSON answer from Claude for the judge (vision) and the planner: (the parsed object, its dollars).
 
     `content`: the same text and images, in the same order, as the OpenAI request (each text right before its
     image). `output`: a Pydantic model → `beta.messages.parse` with it as `output_format`; if the API refuses the
-    schema, the JSON is asked as text and validated here. Without `output`, JSON as text. Thinking off and effort
+    schema, the JSON is asked as text and validated here. `schema` (a JSON schema, for the calls that have no Pydantic
+    model: the scene index, the cold open's check, the QA review): structured output with it; if refused, the schema
+    goes in words. Without either, JSON as text. Thinking off and effort
     low (request_options). A reply cut at max_tokens is asked again with twice the room. At most ATTEMPTS (2)
     requests; the client: 600 s timeout and one retry of its own for network errors."""
 
@@ -268,6 +293,7 @@ def ask_json(ctx: Any, *, stage: str, system: str, content: str | list[dict[str,
         client = anthropic.Anthropic(api_key=ctx.env("ANTHROPIC_API_KEY"), timeout=600.0, max_retries=1)
     options = request_options(cfg)
     structured = output is not None
+    formatted = schema is not None and output is None        # the JSON schema sent as output_config.format
     tokens = int(max_tokens)
     spent = 0.0
     problem = "sin respuesta"
@@ -276,10 +302,17 @@ def ask_json(ctx: Any, *, stage: str, system: str, content: str | list[dict[str,
         if output is not None and not structured:          # the schema refused: asked in words, checked here
             rules += ("\n\nDevuelve SOLO un objeto JSON que cumpla este esquema JSON, sin nada más:\n"
                       + json.dumps(output.model_json_schema(), ensure_ascii=False))
-        elif output is None:
+        elif schema is not None and output is None and not formatted:
+            rules += ("\n\nDevuelve SOLO un objeto JSON que cumpla este esquema JSON, sin nada más:\n"
+                      + json.dumps(schema, ensure_ascii=False))
+        elif output is None and schema is None:
             rules += "\n\nDevuelve SOLO el objeto JSON, sin nada más."
+        extra = dict(options)
+        if formatted:
+            extra["output_config"] = {**options["output_config"],
+                                      "format": {"type": "json_schema", "schema": plain_schema(schema)}}
         request = dict(model=model, max_tokens=tokens, messages=[{"role": "user", "content": content}],
-                       system=[{"type": "text", "text": rules, "cache_control": {"type": "ephemeral"}}], **options)
+                       system=[{"type": "text", "text": rules, "cache_control": {"type": "ephemeral"}}], **extra)
         try:
             reply = (client.beta.messages.parse(output_format=output, **request) if structured
                      else client.beta.messages.create(**request))
@@ -289,6 +322,9 @@ def ask_json(ctx: Any, *, stage: str, system: str, content: str | list[dict[str,
         except Exception as error:
             if structured and _schema_refused(error):
                 structured, problem = False, f"esquema no aceptado ({str(error)[:200]})"
+                continue
+            if formatted and _schema_refused(error):
+                formatted, problem = False, f"esquema no aceptado ({str(error)[:200]})"
                 continue
             raise
         spent += charge(ctx, stage, str(getattr(reply, "model", model) or model), reply.usage, cfg.get("usd_per_mtok"))
@@ -306,6 +342,8 @@ def ask_json(ctx: Any, *, stage: str, system: str, content: str | list[dict[str,
             data = parse_json_reply(text)
             if output is not None:
                 data = output.model_validate(data).model_dump()
+            elif schema is not None:
+                _check(data, schema)
         except (ValueError, ValidationError) as error:      # json.JSONDecodeError is a ValueError
             problem = f"JSON inválido: {str(error)[:200]}"
             continue
@@ -314,3 +352,16 @@ def ask_json(ctx: Any, *, stage: str, system: str, content: str | list[dict[str,
             continue
         return data, spent
     raise ClaudeError(f"{model}: sin JSON válido en {ATTEMPTS} intentos ({problem})")
+
+
+def vision_json(ctx: Any, *, stage: str, model: str, system: str, parts: list[str | bytes], schema: dict[str, Any],
+                cfg: dict[str, Any], max_tokens: int = 4000) -> tuple[dict[str, Any], float]:
+    """The smaller vision calls (scene index, cold open's check, QA review) on Claude: `parts` are texts and JPEG/PNG
+    bytes in the order the OpenAI request had them. Thinking off, effort low; Claude's prices (anthropic.prices,
+    or the section's claude_usd_per_mtok)."""
+
+    content = [image_block(p) if isinstance(p, (bytes, bytearray)) else {"type": "text", "text": str(p)} for p in parts]
+    options = {"model": model, "claude_thinking": cfg.get("claude_thinking"), "claude_effort": cfg.get("claude_effort"),
+               "usd_per_mtok": cfg.get("claude_usd_per_mtok")}
+    return ask_json(ctx, stage=stage, system=system, content=content, cfg=options, schema=schema,
+                    max_tokens=int(cfg.get("claude_max_tokens", max_tokens)))

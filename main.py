@@ -728,7 +728,7 @@ def on_hold(root: Path, slug: str) -> bool:
     return (find_video(root, slug) / HOLD).is_file()
 
 
-REQUIRED_KEYS = ("OPENAI_API_KEY",)        # plus the model keys the config uses (llm.keys_needed)
+REQUIRED_KEYS = ("OPENAI_API_KEY",)        # a gpt-… judge; with Claude, its key (llm.vision_key) + llm.keys_needed
 MIN_FREE_GB = 20
 
 
@@ -747,7 +747,10 @@ def preflight(root: Path = PROJECT_ROOT) -> list[str]:
     except Exception:
         config = {}
     # the model keys the config really uses (27-11: LLM_API_KEY was required with everything on Claude)
-    wanted = ["OPENAI_API_KEY", *sorted(keys_needed(config))]
+    from pipeline.llm import vision_key
+
+    # the judge's key: ANTHROPIC_API_KEY since 13-12 (claude-haiku-5-5), OPENAI_API_KEY with a gpt-… judge
+    wanted = list(dict.fromkeys([vision_key(config), *sorted(keys_needed(config))]))
     for name in wanted:
         if not ctx.env(name, required=False):
             problems.append(f"falta la clave {name} en .env")

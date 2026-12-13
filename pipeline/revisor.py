@@ -354,7 +354,7 @@ def ask(ctx: RunContext, cfg: dict[str, Any], entries: list[dict[str, Any]], sub
 
     from .sourcing.common import cached_json
 
-    model = str(cfg.get("model") or ctx.section("judge").get("model", "gpt-5-mini"))
+    model = str(cfg.get("model") or ctx.section("judge").get("model", "claude-haiku-5-5"))
     ok, encoded = cv2.imencode(".jpg", sheet(entries), [cv2.IMWRITE_JPEG_QUALITY, 85])
     if not ok:
         raise RuntimeError("no se pudo codificar la hoja")
@@ -526,7 +526,7 @@ def review(root: Path, slug: str, model: str | None = None, max_usd: float | Non
             rows.append({k: item.get(k) for k in ("id", "at", "text", "method", "source", "title", "url", "channel",
                                                    "candidateId", "start", "end", "kind")} | flagged[item["id"]]
                         | {"label": (item.get("label") or {}).get("reason") if item.get("label") else None})
-    result = {"slug": slug, "model": str(cfg.get("model") or ctx.section("judge").get("model", "gpt-5-mini")),
+    result = {"slug": slug, "model": str(cfg.get("model") or ctx.section("judge").get("model", "claude-haiku-5-5")),
               "shots": len(items), "asText": as_text, "reviewedByModel": reviewed, "usd": round(spent, 4),
               "stoppedAtBudget": stopped, "budget": budget, "unreadable": unreadable, "flagged": rows,
               **screen_measures(timeline), **coverage_measures(plan, timeline)}

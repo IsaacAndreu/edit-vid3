@@ -1147,9 +1147,12 @@ OpenAI retiró `gpt-5-mini` el 11-12-2026: cada llamada da 404 `model_not_found`
 - `comparar_modelos` da la coincidencia y el coste por hoja, por fotograma y por petición, y `desacuerdos.html` para marcar quién acierta;
 - en el servidor, `costs.json` de los vídeos nuevos (etapa `judge`, operación `claude-haiku-5-5`).
 
-**Siguen con gpt-5-mini y fallarán si se usan**:
-- `indice.py` (apagado por defecto; fuerza gpt-5-mini cuando el juez es Claude);
-- `coldopen.py` (sección `coldopen.model`);
-- `qa.review_model` en `revision.py`.
+**Todo lo que mira fotogramas, con Claude (13-12, a petición del dueño)**:
+- el índice de escenas (`indice.py`) ya no fuerza gpt-5-mini: usa el modelo del juez;
+- la comprobación del cold open (`coldopen.is_competition`) y la revisión de QA (`revision.py`, `qa.review_model`) mandaban el modelo del juez a OpenAI: ahora, con un modelo `claude-…`, van por `claude.vision_json` (el esquema JSON de cada una, comprobado aquí si el API no lo acepta);
+- la clave que se exige al juez (`llm.vision_key`) sigue a su modelo: `ANTHROPIC_API_KEY` con Claude;
+- `config.local.yaml` que cambia un modelo del repo → aviso al empezar cada vídeo y fila «modelos» en la comprobación. En el servidor tenía `judge.model: gpt-6-luna` y `model_literal: gpt-5-mini`.
+- Siguen en OpenAI porque Claude no lo hace: imágenes generadas (`gpt-image-2`) y Whisper de pago (`align.provider: openai`; por defecto es local).
+- Pruebas: `tests/test_todo_claude.py`.
 
 El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del guion y el del director no se tocan.

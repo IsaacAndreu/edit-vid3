@@ -84,13 +84,30 @@ def portraits(ctx: RunContext) -> list[tuple[str, bytes]]:
     return out[:4]
 
 
+def review_model(ctx: RunContext) -> str:
+    """qa.review_model, or else the judge's model (claude-haiku-5-5 since 13-12)."""
+
+    return str(ctx.section("qa").get("review_model") or ctx.section("judge").get("model", "claude-haiku-5-5"))
+
+
 def ask(ctx: RunContext, prompt: str, images: list[tuple[str, bytes]]) -> dict[str, Any]:
     cfg = ctx.section("judge")
-    model = str(ctx.section("qa").get("review_model") or cfg.get("model", "gpt-5-mini"))
+    model = review_model(ctx)
     digest = hashlib.sha256(json.dumps([model, REVIEW_INSTRUCTIONS, prompt]).encode() + b"".join(d for _, d in images)).hexdigest()[:32]
     path = ctx.cache_dir / "revision" / f"{digest}.json"
     if path.is_file():
         return json.loads(path.read_text("utf-8"))
+    from . import claude
+
+    if claude.is_claude(model):              # the judge's model (claude-haiku-5-5 since 13-12)
+        parts: list[str | bytes] = [prompt]
+        for label, data in images:
+            parts += [label, data]
+        result, _ = claude.vision_json(ctx, stage=STAGE, model=model, system=REVIEW_INSTRUCTIONS, schema=REVIEW_SCHEMA,
+                                       cfg=cfg, parts=parts, max_tokens=4000)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        return result
     from openai import OpenAI
 
     from .costs import record_cost
@@ -123,7 +140,10 @@ def review(ctx: RunContext, rows: list[dict[str, Any]], topic: str = "", log=pri
     """Problems found, one per flagged shot: {"shotId", "start", "kind", "reason"}. The rows get "review"."""
 
     cfg = ctx.section("qa")
-    if not cfg.get("review", True) or not ctx.env("OPENAI_API_KEY", required=False):
+    from .claude import is_claude
+
+    key = "ANTHROPIC_API_KEY" if is_claude(review_model(ctx)) else "OPENAI_API_KEY"
+    if not cfg.get("review", True) or not ctx.env(key, required=False):
         return []
     shots = [r for r in rows if r.get("_frame") is not None and r.get("media") and not r.get("coldOpen")
              and r.get("decidedBy") != "people" and r.get("source") != "generated"]
