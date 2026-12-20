@@ -1173,3 +1173,25 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
      cortacircuitos puede dejar `out/_pausa`, que no se quita sola;
   3. un «no eres un bot» por vídeo antes del corte apunta el vídeo fuente en `.rechazados.json` (7 días sin proxy
      residencial, 3 h con él) y las notas de esos fallos no cuentan como pasajeras (`STALE_NOTES`): planos a fallback.
+
+## 20-12 · La cola parada 8 días: causa y arreglos
+
+- Causa (informes de la VPS, `/tmp/juez.txt`): `out/_pausa` desde el 12-12 12:53. Los vídeos de gimnasia y patinaje
+  y `le-vendieron…` se pararon con el freno del juez (`judge.parar_si_rechaza: 60`) porque el juez rechazó de verdad
+  el 62-65 % de sus planos; el cortacircuitos lo contó como «5 de 6 intentos fallaron» y pausó la cola sin fin ni
+  aviso. El modelo retirado (`model_literal: gpt-5-mini`) solo dejó 4-29 planos por vídeo sin veredicto.
+- Arreglos (un commit y un test cada uno):
+  1. el cortacircuitos no cuenta «No sigo descargando: el juez rechazó…» (`cortacircuitos.NOT_OURS`) —
+     `tests/test_cortacircuitos_contenido.py`;
+  2. el freno separa rechazos reales de planos sin veredicto; mismo límite y misma parada, otro motivo, y el
+     cortacircuitos sí cuenta el «sin veredicto» — `tests/test_parar_si_rechaza_veredicto.py`;
+  3. un Telegram cada `watch.pause_reminder_hours` (24) mientras exista `out/_pausa` (`pipeline/pausa.py`) —
+     `tests/test_pausa_aviso.py`;
+  4. `YouTubeBlocked` es «espera YouTube» en las dos colas, no ERROR — `tests/test_bloqueo_youtube_espera.py`;
+  5. `out/_cola.md` toma la última palabra del proceso («✗ …», «⏸ …») — `tests/test_cola_detalle.py`;
+  6. `yt_diag.sh` lee `ok_share` («None bien») — `tests/test_estado_vps.py`.
+- Ninguno cambia gasto, peticiones a YouTube, lo que sale en pantalla ni umbrales.
+- Pendiente en la VPS (config del dueño): `materiales/gimnasia/config.yaml:12` tiene `model_literal: gpt-5-mini`
+  (cambio local, no está en git); `watch.youtube_probe_minutes: 360` → 60; `sourcing.youtube.cookies: fallback` →
+  false. Las historias de gimnasia/patinaje necesitan material propio o un guion sobre lo que sí se grabó.
+- Pendiente: el fallo de render de Remotion de gym29.

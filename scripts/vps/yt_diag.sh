@@ -101,10 +101,11 @@ try:
           f"(a {r['usdPerGb']} $/GB) · GB por terminado: {r['gbPerFinished']}")
     for p in r["proxies"]:
         errs = ", ".join(f"{k} {v}" for k, v in sorted((p.get("errors") or {}).items(), key=lambda kv: -kv[1])[:8])
-        print(f"- {p.get('proxy') or 'directo'}: {p.get('requests')} peticiones, {p.get('ok')} bien · errores: {errs or '-'}")
-        for k in ("words", "topWords", "errorWords"):
-            if p.get(k):
-                print(f"    palabras: {p[k]}")
+        # ytstats.proxy_summary gives ok_share (%), not «ok»: «None bien» on the server (20-12)
+        print(f"- {p.get('proxy') or 'directo'}: {p.get('requests')} peticiones, {p.get('ok_share')} % bien · "
+              f"{p.get('gb')} GB · errores: {errs or '-'}")
+        for text, times in p.get("details") or []:
+            print(f"    {times}× {text}")
     for d in r["perDay"][-8:]:
         print(f"  {d['day']}: {d['gb']} GB")
 except Exception as e:

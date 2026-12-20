@@ -91,3 +91,34 @@ def test_the_youtube_diagnosis_is_valid_bash_and_masks_proxies():
 
     # .env is never read whole or printed (cat/grep/source of it); ctx.env() only resolves YOUTUBE_PROXY, masked
     assert not re.search(r"(cat|grep|source|less|head|tail)\s+[^\n]*\.env\b", text)
+
+
+def test_the_youtube_diagnosis_says_how_many_requests_went_well(tmp_path):
+    """20-12: the proxy line read «848 peticiones, None bien»: proxy_summary gives ok_share, not ok."""
+
+    import json as _json
+    import re as _re
+    import subprocess as _sp
+    import sys as _sys
+    import time as _time
+    from pathlib import Path as _Path
+
+    repo = _Path(__file__).resolve().parents[1]
+    script = (repo / "scripts" / "vps" / "yt_diag.sh").read_text("utf-8")
+    start = script.index('section "Uso del proxy')
+    code = _re.search(r"<<'EOF'.*?\n(.*?)\nEOF\n", script[start:], _re.S).group(1)
+    work = tmp_path / "work" / "le-vendieron"
+    work.mkdir(parents=True)
+    now = _time.time()
+    proxy = "http://user:secreto@resi-bridge-eu.rainproxy.io:1111"
+    rows = [{"ts": now - 60, "proxy": proxy, "ok": True, "proxy_bytes": 2_000_000, "session": "s1"}] * 3 + [
+        {"ts": now - 50, "proxy": proxy, "ok": False, "error": "429", "detail": "yt-dlp abc: ERROR: HTTP Error 429"},
+        {"ts": now - 40, "proxy": proxy, "ok": False, "error": "bot", "detail": "Sign in to confirm you're not a bot"},
+        {"ts": now - 30 * 86400, "proxy": proxy, "ok": False, "error": "other"}]          # older than 7 days
+    lines = [_json.dumps(r) for r in rows] + ["{cortado", ""]
+    (work / "youtube_downloads.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    out = _sp.run([_sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True,
+                  env={"PYTHONPATH": str(repo), "PATH": "/usr/bin:/bin"}, timeout=120).stdout
+    line = next(l for l in out.splitlines() if l.startswith("- "))
+    assert "5 peticiones, 60.0 % bien" in line and "None" not in line and "errores: 429 1, bot 1" in line
+    assert "HTTP Error 429" in out
