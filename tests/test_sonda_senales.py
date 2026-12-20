@@ -79,8 +79,8 @@ def _run(tmp_path, *, config=None, api=None, attempts=3, trends_down=False):
 def test_every_source_counted_per_way_and_written(tmp_path):
     path, text = _run(tmp_path)
     assert path == tmp_path / "out/_senales/sonda.txt"
-    assert text.count("directo: 3/3 bien (100 %)") == 6
-    assert text.count("proxy residencial (gw.ejemplo.net:1111): 3/3 bien") == 6
+    assert text.count("directo: 3/3 responden (100 %) ·") == 6
+    assert text.count("proxy residencial (gw.ejemplo.net:1111): 3/3 responden") == 6
     assert "11 de 11 países devuelven lista" in text
     assert "Punto 5: el interés en el tiempo responde el 100 %" in text
     assert "Punto 7: 11 de 11" in text
@@ -100,7 +100,7 @@ def test_no_secret_leaves(tmp_path):
 
 def test_trends_down_makes_it_optional(tmp_path):
     _, text = _run(tmp_path, trends_down=True)
-    assert "0/3 bien (0 %)" in text and "3× explore: HTTP 429" in text
+    assert "0/3 responden (0 %)" in text and "3× explore: HTTP 429" in text
     assert "queda como señal opcional" in text
 
 
@@ -130,3 +130,68 @@ def test_pace_per_host():
     pace.wait("https://wikimedia.org/b")
     pace.wait("https://trends.google.com/x")
     assert waits == [0.2]
+
+
+def test_empty_series_is_an_answer_not_a_block(tmp_path, monkeypatch):
+    """Trends respondió sin datos (un término con poco volumen): cuenta como respuesta y dice cuál."""
+
+    empty = ")]}',\n" + json.dumps({"default": {"timelineData": []}})
+    real_get = FakeSession.get
+
+    def get(self, url, params=None, **kw):
+        if "multiline" in url and "CZ" in str((params or {}).get("req")):
+            return FakeResponse(text=empty)
+        return real_get(self, url, params=params, **kw)
+
+    monkeypatch.setattr(FakeSession, "get", get)
+    monkeypatch.setattr(sonda, "_json_after_guard", _guard_with_geo)
+    _, text = _run(tmp_path, attempts=11, config={"senales": {"contacto": CONTACT}})
+    assert "11/11 responden (100 %), 10 con datos y 1 vacías" in text
+    assert "vacías: «hlubiny oceánu» CZ" in text
+    assert "1 respuestas vacías: términos con poco volumen" in text
+
+
+_real_guard = sonda._json_after_guard
+
+
+def _guard_with_geo(text):
+    """El explore de mentira devuelve en su request el país pedido, como el de verdad."""
+
+    data = _real_guard(text)
+    if isinstance(data, dict) and data.get("widgets"):
+        geo = json.loads(FakeSession.seen[-1]["params"]["req"])["comparisonItem"][0]["geo"]
+        data["widgets"][0]["request"] = {"geo": geo}
+    return data
+
+
+def test_times_leave_out_the_pause():
+    clock = [0.0]
+
+    def sleep(s):
+        clock[0] += s
+
+    class Session:
+        def get(self, url, **kw):
+            clock[0] += 0.05                       # lo que tarda la fuente de verdad
+            return FakeResponse(body={"items": [{"views": 1}]})
+
+    pace = sonda.Pace(sleep, lambda: clock[0])
+    probe = sonda.Probe(contact=CONTACT, session_factory=Session, pace=pace, clock=lambda: clock[0],
+                        today=date(2026, 12, 20))
+    tally = probe.run("wiki_articulo", 5)
+    assert tally.ok == 5 and all(abs(t - 0.05) < 1e-9 for t in tally.times)
+
+
+def test_proxy_from_dotenv(tmp_path, monkeypatch):
+    monkeypatch.delenv("YOUTUBE_PROXY", raising=False)
+    (tmp_path / ".env").write_text(f"YOUTUBE_PROXY={PROXY}\n")
+    FakeSession.seen, FakeSession.trends_down = [], False
+    clock = iter(range(1, 100000))
+    try:
+        path = sonda.run(tmp_path, attempts=1, config={}, session_factory=FakeSession, api=FakeAPI(),
+                         sleep=lambda s: None, clock=lambda: next(clock) / 10, today=date(2026, 12, 20),
+                         progress=lambda m: None)
+    finally:
+        import os
+        os.environ.pop("YOUTUBE_PROXY", None)
+    assert "Proxy: proxy residencial (gw.ejemplo.net:1111)" in path.read_text("utf-8")

@@ -68,16 +68,30 @@ class Fallo(Exception):
     """Una respuesta que no sirve: el motivo corto que sale en el recuento."""
 
 
+class Vacio(Fallo):
+    """La fuente respondió bien, pero sin datos para esa entrada (en Trends: un término con poco volumen). No es que
+    la fuente esté caída: cuenta como respuesta."""
+
+
+def _n(value: Any) -> str:
+    return f"{int(value or 0):,}".replace(",", ".")
+
+
 @dataclass
 class Tally:
     ok: int = 0
     times: list[float] = field(default_factory=list)
     reasons: dict[str, int] = field(default_factory=dict)
+    empty: list[str] = field(default_factory=list)
     sample: str = ""
 
     @property
     def tries(self) -> int:
-        return self.ok + sum(self.reasons.values())
+        return self.ok + len(self.empty) + sum(self.reasons.values())
+
+    @property
+    def answered(self) -> int:
+        return self.ok + len(self.empty)
 
 
 def clean(text: Any, limit: int = 60) -> str:
@@ -91,13 +105,16 @@ class Pace:
     def __init__(self, sleep: Callable[[float], None], clock: Callable[[], float]) -> None:
         self.sleep, self.clock, self.last = sleep, clock, {}
 
-    def wait(self, url: str) -> None:
+    def wait(self, url: str) -> float:
+        """Espera lo que toque y devuelve cuánto (para no contarlo como lo que tarda la fuente)."""
+
         host = (urlsplit(url).hostname or "").lower()
         gap = next((v for k, v in PACE.items() if host == k or host.endswith("." + k)), 0.25)
         delay = self.last.get(host, -1e9) + gap - self.clock()
         if delay > 0:
             self.sleep(delay)
         self.last[host] = self.clock()
+        return max(0.0, delay)
 
 
 def _json_after_guard(text: str) -> Any:
@@ -117,6 +134,7 @@ class Probe:
                  today: date, proxy: str = "", suffix: str = "") -> None:
         self.contact, self.session_factory, self.pace, self.clock = contact, session_factory, pace, clock
         self.today, self.proxy, self.suffix = today, proxy, suffix
+        self.waited = 0.0
 
     # ---- red --------------------------------------------------------------------------------------
     def _proxies(self) -> dict[str, str] | None:
@@ -131,7 +149,7 @@ class Probe:
 
     def _get(self, session: Any, url: str, params: dict[str, Any] | None = None, *, wiki: bool = False,
              proxies: dict[str, str] | None = None) -> Any:
-        self.pace.wait(url)
+        self.waited += self.pace.wait(url)
         ua = f"edit-vid3/0.1 (sonda de señales; {self.contact})" if wiki else BROWSER_UA
         try:
             response = session.get(url, params=params, headers={"User-Agent": ua}, proxies=proxies, timeout=TIMEOUT)
@@ -154,8 +172,8 @@ class Probe:
                f"{quote(MOON[lang].replace(' ', '_'), safe='')}/daily/{start:%Y%m%d}00/{end:%Y%m%d}00")
         items = (self._get(session, url, wiki=True, proxies=proxies).json() or {}).get("items") or []
         if not items:
-            raise Fallo("sin datos")
-        return f"{lang}.wikipedia «{clean(MOON[lang])}»: {len(items)} días, {items[-1].get('views', 0):,} visitas el {end:%d-%m}"
+            raise Vacio(lang)
+        return f"{lang}.wikipedia «{clean(MOON[lang])}»: {len(items)} días, {_n(items[-1].get('views'))} visitas el {end:%d-%m}"
 
     def wiki_top(self, session: Any, i: int, proxies: Any, *, day: date | None = None) -> str:
         lang = LANGS[i % len(LANGS)]
@@ -165,7 +183,7 @@ class Probe:
         items = (self._get(session, url, wiki=True, proxies=proxies).json() or {}).get("items") or []
         articles = (items[0].get("articles") if items else None) or []
         if not articles:
-            raise Fallo("sin datos")
+            raise Vacio(lang)
         return f"{lang}.wikipedia, {day:%d-%m}: {len(articles)} artículos en la lista"
 
     def wiki_langlinks(self, session: Any, i: int, proxies: Any) -> str:
@@ -176,7 +194,7 @@ class Probe:
         pages = ((data or {}).get("query") or {}).get("pages") or []
         links = (pages[0].get("langlinks") if pages else None) or []
         if not links:
-            raise Fallo("sin datos")
+            raise Vacio(lang)
         found = {link.get("lang") for link in links}
         return (f"{lang}.wikipedia «{clean(MOON[lang])}»: en {len(links)} idiomas más; de los nuestros, "
                 f"{', '.join(sorted(found & set(LANGS))) or 'ninguno'}")
@@ -186,7 +204,7 @@ class Probe:
         text = self._get(session, "https://trends.google.com/trending/rss", {"geo": geo}, proxies=proxies).text
         titles = re.findall(r"<item>\s*<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", text, re.S)
         if "<item>" not in text:
-            raise Fallo("sin datos")
+            raise Vacio(geo)
         return f"{geo}: {text.count('<item>')} tendencias, p. ej. «{clean(titles[0]) if titles else '?'}»"
 
     def trends_interes(self, session: Any, i: int, proxies: Any) -> str:
@@ -213,7 +231,7 @@ class Probe:
             raise Fallo(f"serie: {error}") from error
         points = ((data or {}).get("default") or {}).get("timelineData") or []
         if not points:
-            raise Fallo("serie: sin datos")
+            raise Vacio(f"«{term}» {geo}")
         values = [int((p.get("value") or [0])[0]) for p in points]
         return f"«{term}» en {geo}, YouTube, 12 meses: {len(points)} puntos, interés relativo máximo {max(values)}"
 
@@ -237,9 +255,12 @@ class Probe:
         for i in range(attempts):
             if name == "trends_interes" or self.proxy:   # sesión nueva: su cookie y, por el proxy, otra IP
                 session = self.session_factory()
-            started = self.clock()
+            started, self.waited = self.clock(), 0.0
             try:
                 sample = check(session, i, self._proxies())
+            except Vacio as error:
+                tally.empty.append(str(error))
+                continue
             except Fallo as error:
                 tally.reasons[str(error)] = tally.reasons.get(str(error), 0) + 1
                 continue
@@ -248,7 +269,7 @@ class Probe:
                 tally.reasons[key] = tally.reasons.get(key, 0) + 1
                 continue
             tally.ok += 1
-            tally.times.append(self.clock() - started)
+            tally.times.append(max(0.0, self.clock() - started - self.waited))   # sin la pausa entre peticiones
             tally.sample = tally.sample or sample
         return tally
 
@@ -256,17 +277,23 @@ class Probe:
 def _line(way: str, tally: Tally) -> str:
     if not tally.tries:
         return f"   {way}: no probado"
-    text = f"   {way}: {tally.ok}/{tally.tries} bien ({round(100 * tally.ok / tally.tries)} %)"
+    text = f"   {way}: {tally.answered}/{tally.tries} responden ({round(100 * tally.answered / tally.tries)} %)"
+    if tally.empty:
+        text += f", {tally.ok} con datos y {len(tally.empty)} vacías"
     if tally.times:
         times = sorted(tally.times)
         p90 = times[min(len(times) - 1, int(round(0.9 * (len(times) - 1))))]
         text += f" · mediana {statistics.median(times) * 1000:.0f} ms · p90 {p90 * 1000:.0f} ms"
+    if tally.empty:
+        text += " · vacías: " + ", ".join(dict.fromkeys(tally.empty))
     if tally.reasons:
         text += " · fallos: " + ", ".join(f"{n}× {why}" for why, n in sorted(tally.reasons.items(), key=lambda kv: -kv[1]))
     return text
 
 
 def pick_proxy(config: dict[str, Any], env: str | None) -> tuple[str, str]:
+    import os
+
     """(proxy, etiqueta): el primer proxy residencial configurado; si no hay, el primero de casa; si no, ninguno."""
 
     from .sourcing.proxy_sessions import is_residential, proxy_host
@@ -274,7 +301,7 @@ def pick_proxy(config: dict[str, Any], env: str | None) -> tuple[str, str]:
 
     cfg = ((config.get("sourcing") or {}).get("youtube") or {})
     ways = proxy_list(env, cfg.get("proxies"), cfg.get("proxy"))
-    extra = str(cfg.get("metadata_proxy") or "").strip()
+    extra = str(os.environ.get("YOUTUBE_METADATA_PROXY") or cfg.get("metadata_proxy") or "").strip()
     ways += [extra] if extra and extra not in ways else []
     for proxy in ways:
         if is_residential(proxy):
@@ -308,7 +335,7 @@ def popular(api: Any) -> list[str]:
             continue
         got += bool(rows)
         top = rows[0] if rows else {}
-        lines.append(f"   {region}: {len(rows)} vídeos" + (f", el primero con {int(top.get('views') or 0):,} visitas"
+        lines.append(f"   {region}: {len(rows)} vídeos" + (f", el primero con {_n(top.get('views'))} visitas"
                                                        if rows else " (lista vacía)"))
     lines.insert(0, f"   {got} de {len(POPULAR_REGIONS)} países devuelven lista (por la API, sin proxy: el proxy no "
                     "cambia nada aquí)")
@@ -325,6 +352,10 @@ def run(root: Path, *, attempts: int = ATTEMPTS, config: dict[str, Any] | None =
         from .context import RunContext
 
         config = RunContext.create("_senales", root=root).config
+    if env_proxy is None:      # YOUTUBE_PROXY suele estar en .env, que nadie ha cargado aún (python -c, o --sonda-senales)
+        from dotenv import load_dotenv
+
+        load_dotenv(root / ".env", override=False)
     contact, contact_origin = contact_from(config)
     if session_factory is None:
         import requests
@@ -340,7 +371,8 @@ def run(root: Path, *, attempts: int = ATTEMPTS, config: dict[str, Any] | None =
                                   today=today, proxy=proxy, suffix=suffix)))
     out = [f"Sonda de señales · {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC · {attempts} intentos por fuente y vía",
            f"Contacto de Wikimedia: {contact_origin}",
-           f"Proxy: {label}" if proxy else "Proxy: ninguno configurado (sourcing.youtube.proxy/proxies o YOUTUBE_PROXY): "
+           f"Proxy: {label}" if proxy else "Proxy: ninguno configurado (sourcing.youtube.proxy/proxies, metadata_proxy, YOUTUBE_PROXY o "
+                                           "YOUTUBE_METADATA_PROXY, en el entorno o en .env): "
                                            "solo la vía directa", ""]
     results: dict[str, dict[str, Tally]] = {}
     for name, title in SOURCES:
@@ -384,23 +416,25 @@ def verdict(results: dict[str, dict[str, Tally]], popular_lines: list[str]) -> l
 
     lines = []
     interest = results.get("trends_interes") or {}
-    best = max(interest.items(), key=lambda kv: kv[1].ok / kv[1].tries if kv[1].tries else 0, default=None)
+    best = max(interest.items(), key=lambda kv: kv[1].answered / kv[1].tries if kv[1].tries else 0, default=None)
     if best and best[1].tries:
-        rate = round(100 * best[1].ok / best[1].tries)
+        rate = round(100 * best[1].answered / best[1].tries)
         if rate >= 80:
             lines.append(f"- Punto 5: el interés en el tiempo responde el {rate} % ({best[0]}): entra como señal, "
-                         "con todo funcionando igual el día que no responda.")
+                         "con todo funcionando igual el día que no responda."
+                         + (f" {len(best[1].empty)} respuestas vacías: términos con poco volumen en YouTube, no "
+                            "bloqueos." if best[1].empty else ""))
         else:
             lines.append(f"- Punto 5: como mucho el {rate} % ({best[0]}), menos del 80 %: el interés en el tiempo "
                          "queda como señal opcional. Alternativas: la API oficial de Google Trends (en pruebas; hay "
                          "que pedir acceso) o un proveedor de pago, con su precio delante.")
     rss = results.get("trends_rss") or {}
     if rss:
-        good = any(t.tries and t.ok / t.tries >= 0.8 for t in rss.values())
+        good = any(t.tries and t.answered / t.tries >= 0.8 for t in rss.values())
         lines.append("- Punto 4: el RSS de tendencias " + ("responde: puede marcar «empieza hoy»." if good else
                      "no responde bien: los candidatos salen solo de Wikipedia, un día tarde."))
     wiki = [t for key in ("wiki_articulo", "wiki_top", "wiki_langlinks") for t in (results.get(key) or {}).values()]
-    if wiki and not all(t.tries and t.ok / t.tries >= 0.8 for t in wiki if t.tries):
+    if wiki and not all(t.tries and t.answered / t.tries >= 0.8 for t in wiki if t.tries):
         lines.append("- Wikipedia no responde siempre en alguna vía: es la base del plan; mira los fallos de 1 a 3 "
                      "antes de seguir.")
     count = re.search(r"(\d+) de (\d+) países", popular_lines[0]) if popular_lines else None

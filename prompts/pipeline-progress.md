@@ -1191,3 +1191,18 @@ siempre pasa por ahí).
 ni el autocompletado; la lógica está probada con respuestas de mentira. Las respuestas reales de Trends
 (sobre todo `explore`) pueden tener otra forma: entonces la sonda lo cuenta como «respuesta rara» o «explore: sin
 serie», y ese motivo, pegado aquí, dice qué cambiar.
+
+### Resultado de la sonda en el servidor (20-12-2026, 18:36 UTC, solo vía directa)
+
+| Fuente | Directo | Lectura |
+|---|---|---|
+| 1-3 Wikipedia (visitas, más vistos, langlinks) | 20/20 cada una | Base sólida. El día anterior ya estaba publicado a las 18:36 UTC. «Luna» existe en los 10 idiomas nuestros |
+| 4 RSS de tendencias | 20/20 | Sirve para «empieza hoy» |
+| 5 Trends, interés en YouTube | 16/20 con serie; los 4 restantes, «serie: sin datos» | Google respondió las 20; las 4 vacías eran términos de prueba con poco volumen, no bloqueos. Entra como señal, frágil por definición |
+| 6 Autocompletado con hl y gl | 20/20 | — |
+| 7 `chart=mostPopular` | 11 de 11 países, 47-50 vídeos cada uno | Sirve para el techo de cada idioma |
+
+Tres fallos de la sonda vistos con ese resultado, arreglados después: no cargaba `.env` y no encontró el proxy
+(la vía proxy quedó sin probar); los tiempos incluían su propia pausa entre peticiones (por eso 200 ms y 2.000 ms
+exactos); y una respuesta vacía contaba como fallo. Ahora «responden» separa «con datos» de «vacías».
+Los tiempos de esa pasada no valen; los porcentajes, sí.
