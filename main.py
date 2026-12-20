@@ -1786,11 +1786,14 @@ def stop_for_bug(root: Path, line: str, slugs: list[str]) -> None:
 
 
 def _error_line(tail: list[str], code: int) -> str:
-    """The line that says what failed, not ffmpeg's last decoder warning (e.g. «mmco: unref short failure»)."""
+    """The line that says what failed, not ffmpeg's last decoder warning (e.g. «mmco: unref short failure»). The
+    process's own last word («✗ …», «⏸ …», printed by `--slug` before it exits) counts too: «✗ El modelo gpt-5-mini está
+    retirado…» has no «Error» in it, and out/_cola.md showed an earlier subtitles warning instead (12-12)."""
 
     lines = [l.strip() for l in tail if l.strip() and not l.strip().startswith(NOISE)]
     for line in reversed(lines):
-        if re.search(r"Falló|Error|error:|Exception|Traceback", line) and not line.startswith("Traceback"):
+        if (re.search(r"Falló|Error|error:|Exception|Traceback", line) and not line.startswith("Traceback")) or \
+                line.startswith(("✗ ", "⏸ ")):
             return line
     return lines[-1] if lines else f"código {code}"
 
