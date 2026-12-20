@@ -768,6 +768,8 @@ watch:
   # retry_minutes: 1               # solo si sigue fallando igual espera retry_hours (para no gastar la noche en uno imposible)
   # retry_hours: 6
   # max_failures_per_day: 5       # tras 5 fallos en el día, el vídeo espera a mañana (un aviso; «Reintentar» lo suelta)
+  # pause_reminder_hours: 24      # con la cola en pausa (out/_pausa, a mano o por el cortacircuitos), un aviso cada 24 h
+                                   # con el motivo; 0 = solo el aviso del principio
   continue_without_youtube: false  # con YouTube en pausa, los vídeos que aún lo necesitan siguen sin él (pipeline/sin_youtube.py):
                                    # ninguna petición a YouTube, se reutiliza lo ya hecho y solo se termina si la cobertura no es
                                    # peor que la habitual del canal; si no, espera a YouTube. Mejor por canal (canales/<canal>.yaml)

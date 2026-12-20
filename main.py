@@ -288,8 +288,11 @@ def is_failure(error: BaseException) -> bool:
 
     from pipeline.budget import BudgetReached
     from pipeline.sin_youtube import WaitingForYouTube
+    from pipeline.ytpause import YouTubeBlocked
 
-    if isinstance(error, (KeyboardInterrupt, Stopped, BudgetReached, WaitingForYouTube)):
+    # YouTubeBlocked: the whole queue waits (ytpause) and the video goes again when YouTube lets through — not a «❌»,
+    # not an ERROR held 6 h, not a failure for the breaker (12-12/13: blocks counted alongside real failures)
+    if isinstance(error, (KeyboardInterrupt, Stopped, BudgetReached, WaitingForYouTube, YouTubeBlocked)):
         return False
     return not out_of_credit(error)
 
@@ -1003,7 +1006,10 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
     while True:
         (root / "out").mkdir(parents=True, exist_ok=True)
         (root / "out" / "_vigilar.latido").write_text(datetime.now().isoformat(timespec="seconds"))   # web: «vigilando»
-        if (root / "out" / "_pausa").is_file():                     # paused from the web studio
+        if (root / "out" / "_pausa").is_file():                     # paused from the web studio or by the breaker
+            from pipeline import pausa
+
+            pausa.remind(root, lambda text: notify(root, text), float(cfg.get("pause_reminder_hours", 24) or 0))
             time.sleep(60)
             continue
         from pipeline import ytpause
@@ -1315,6 +1321,13 @@ def run_queue(*, force: set[str], until: str | None, review: bool, limit: int = 
                 from pipeline.budget import ModelRetired as ModelRetiredError
                 from pipeline.sin_youtube import WaitingForYouTube
 
+                from pipeline.ytpause import YouTubeBlocked
+
+                if isinstance(error, YouTubeBlocked):         # the queue pauses for YouTube (ytpause): a wait, not an error
+                    results.append((slug, "espera YouTube", time.monotonic() - started, str(error)))
+                    print(f"⏸ {slug}: {error}")
+                    _write_report(root, results)
+                    continue
                 if isinstance(error, WaitingForYouTube):      # short without YouTube: it waits, the rest go on
                     results.append((slug, "espera YouTube", time.monotonic() - started, str(error)))
                     print(f"⏸ {error}")
@@ -1773,11 +1786,14 @@ def stop_for_bug(root: Path, line: str, slugs: list[str]) -> None:
 
 
 def _error_line(tail: list[str], code: int) -> str:
-    """The line that says what failed, not ffmpeg's last decoder warning (e.g. «mmco: unref short failure»)."""
+    """The line that says what failed, not ffmpeg's last decoder warning (e.g. «mmco: unref short failure»). The
+    process's own last word («✗ …», «⏸ …», printed by `--slug` before it exits) counts too: «✗ El modelo gpt-5-mini está
+    retirado…» has no «Error» in it, and out/_cola.md showed an earlier subtitles warning instead (12-12)."""
 
     lines = [l.strip() for l in tail if l.strip() and not l.strip().startswith(NOISE)]
     for line in reversed(lines):
-        if re.search(r"Falló|Error|error:|Exception|Traceback", line) and not line.startswith("Traceback"):
+        if (re.search(r"Falló|Error|error:|Exception|Traceback", line) and not line.startswith("Traceback")) or \
+                line.startswith(("✗ ", "⏸ ")):
             return line
     return lines[-1] if lines else f"código {code}"
 
@@ -2239,6 +2255,7 @@ def main() -> None:
         sys.exit(1 if failures else 0)
     from pipeline.budget import ApiSearchesShort, BudgetReached
     from pipeline.sin_youtube import WaitingForYouTube
+    from pipeline.ytpause import YouTubeBlocked
 
     try:
         run_one(args.slug, force=set(args.force), until=args.until, review=args.review)
@@ -2247,6 +2264,9 @@ def main() -> None:
         print(f"⏸ {error}")
         wait_exit(QUOTA_EXIT)
     except WaitingForYouTube as error:         # made without YouTube it fell short: it waits for YouTube
+        print(f"⏸ {error}")
+        wait_exit(YOUTUBE_EXIT)
+    except YouTubeBlocked as error:            # YouTube blocked this connection: paused (ytpause), it waits for YouTube
         print(f"⏸ {error}")
         wait_exit(YOUTUBE_EXIT)
     except BudgetReached as error:             # the spend cap: the parallel queue stops starting videos

@@ -11,7 +11,8 @@ kept in out/_cortacircuitos.json so a new round of the watcher remembers them):
 - `queue.breaker_same_stage` (3) failures in a row, without a success between them, in the same stage (0: off);
 - a failure rate: `queue.breaker_rate` (0.8) of at least `queue.breaker_min_attempts` (6) attempts failed, even with a
   success now and then (0: off).
-A cut connection or a busy API is never counted. When it trips, the count starts again from zero.
+A cut connection or a busy API is never counted, nor a video that stopped for what its story has (the judge turned
+down most of its footage: «No sigo descargando: el juez rechazó…»). When it trips, the count starts again from zero.
 
 `failed()` returns why the queue should pause (main.stop_for_bug writes out/_pausa and says so), or None.
 """
@@ -40,6 +41,10 @@ FRAME = re.compile(r'File "(?P<path>[^"]+)", line (?P<line>\d+)')
 NETWORK = re.compile(r"RemoteProtocolError|peer closed connection|incomplete chunked read|ReadTimeout|ConnectTimeout|"
                      r"ConnectError|APIConnectionError|APITimeoutError|Connection reset|overloaded|"
                      r"Error code: (?:429|500|502|503|504|529)\b", re.I)
+# not the program's fault either: one video's story with little footage (judge.parar_si_rechaza, runner.py) — 12-12:
+# four gym and skating stories turned down at 60-65 % counted as «5 de 6 intentos fallaron» and paused the queue
+# 8 days with no end; a YouTube block has its own pause (ytpause), which ends by itself
+NOT_OURS = re.compile(r"No sigo descargando: el juez rechazó|YouTube ha bloqueado|\bYouTubeBlocked\b")
 
 
 def _ours(path: str) -> str | None:
@@ -150,7 +155,8 @@ class Breaker:
                error: BaseException | None = None) -> tuple[str, list[str]] | None:
         """(why, videos) when the queue should pause; None otherwise."""
 
-        if NETWORK.search(detail or "") or (error is not None and NETWORK.search(f"{type(error).__name__}: {error}")):
+        said = f"{detail or ''} {type(error).__name__}: {error}" if error is not None else (detail or "")
+        if NETWORK.search(said) or NOT_OURS.search(said):
             return None
         bug = bug_key(detail, lines, error)
         key = failure_key(detail, lines, error) or bug

@@ -1177,11 +1177,22 @@ def too_rejected(ctx: RunContext) -> str | None:
         return None
     if len(selections) < 20:                     # too few shots to judge a whole story by
         return None
-    rejected = sum(1 for s in selections if s.status == "fallback")
-    share = 100 * rejected / len(selections)
+    # the judge's own refusals (it saw the options and said none) against shots with no verdict at all (the judge
+    # failed — 11-12: a retired model_literal — or there was nothing to show it): both are shots without footage and
+    # stop the video at the same limit, but only the first is «this story has no images»; the second is a fault
+    # (the breaker counts it, cortacircuitos.NOT_OURS does not match it)
+    empty = [s for s in selections if s.status == "fallback"]
+    refused = sum(1 for s in empty if s.judge is not None)
+    unjudged = len(empty) - refused
+    share = 100 * len(empty) / len(selections)
     if share < limit:
         return None
-    return (f"el juez rechazó {rejected} de {len(selections)} planos ({share:.0f} %, límite {limit:.0f} %): de esta historia "
-            f"casi no hay imágenes. Reescribe el guion sobre lo que sí se grabó, añade material de partida o permite el "
-            f"stock (fallback: {{pexels_for_person: true}}); para seguir igualmente, judge: {{parar_si_rechaza: 0}} en su config.yaml")
+    how_on = f"para seguir igualmente, judge: {{parar_si_rechaza: 0}} en su config.yaml"
+    if 100 * refused / len(selections) >= limit:
+        return (f"el juez rechazó {refused} de {len(selections)} planos ({100 * refused / len(selections):.0f} %, límite "
+                f"{limit:.0f} %): de esta historia casi no hay imágenes. Reescribe el guion sobre lo que sí se grabó, añade "
+                f"material de partida o permite el stock (fallback: {{pexels_for_person: true}}); {how_on}")
+    return (f"sin veredicto del juez en {unjudged} de {len(selections)} planos ({len(empty)} de {len(selections)} sin imagen, "
+            f"{share:.0f} %, límite {limit:.0f} %; rechazados de verdad: {refused}): el juez falló o no hubo candidatos. Mira "
+            f"los avisos «juez:» del log (modelo retirado, clave, proxy) antes de reintentar; {how_on}")
 
