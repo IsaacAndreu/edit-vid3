@@ -22,12 +22,15 @@ from __future__ import annotations
 import json
 import re
 import statistics
+import unicodedata
 from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
-LANGUAGES = ("es", "en", "pt", "de", "fr", "it")
-NAMES = {"es": "español", "en": "inglés", "pt": "portugués", "de": "alemán", "fr": "francés", "it": "italiano"}
+LANGUAGES = ("es", "en", "pt", "de", "fr", "it", "cs", "id", "pl", "nl", "tr")
+NAMES = {"es": "español", "en": "inglés", "pt": "portugués", "de": "alemán", "fr": "francés", "it": "italiano",
+         "cs": "checo", "id": "indonesio", "pl": "polaco", "nl": "neerlandés", "tr": "turco"}
+MIN_RESULTS = 5            # results really in the language under this: the language is not ranked (too few to say)
 BUDGET_FILE = "out/_radar/cuota_idiomas.json"
 SEARCH_UNITS = 100
 UNITS_PER_LANGUAGE = 2 * SEARCH_UNITS + 5           # top of the year + last 30 days, plus videos/channels lookups
@@ -41,38 +44,110 @@ WORDS = {
     "de": set("der die das und ist nicht ein eine zu mit von für auf wie warum was ich du den dem des".split()),
     "fr": set("le la les de des du et en un une est pour pas que qui sur dans avec comment pourquoi ce".split()),
     "it": set("il lo la gli le di del della e che un una è per non con come perché più questo sono".split()),
+    "cs": set("je se na ve ze do to že jak proč co jsou byl bylo není pro od při který která jako ale nebo".split()),
+    "id": set("yang dan di ke dari ini itu dengan untuk tidak ada adalah akan pada dalam bisa kenapa mengapa apa "
+              "bagaimana kita kamu".split()),
+    "pl": set("w z na nie się jest do że jak co dlaczego czy od po ale dla są był była który która przez".split()),
+    "nl": set("het een en van is op te dat niet met voor zijn waarom hoe wat je er die dit aan bij ook".split()),
+    "tr": set("ve bir bu ile için ne neden nasıl çok daha olan gibi mi mı ama kadar sonra var yok".split()),
+}
+# letters only one of our languages uses: one of them weighs more than a frequent word
+LETTERS = {"es": "ñ¿¡", "pt": "ãõ", "de": "äß", "fr": "œèëîïùû", "it": "ìò", "cs": "ěřůťďňšč", "pl": "ąęłńśźżć",
+           "tr": "ğış"}
+# typical pieces of words (mostly trigrams): weak signs, each counted once, that break ties and read titles with no
+# frequent word («Tiefsee Doku 2026»)
+PIECES = {
+    "en": ("the ", "ing ", " wh", "ght", "ould"),
+    "es": ("ción", "ado ", "dad ", " los "),
+    "pt": ("ção", "ões", "nh", "lh"),
+    "de": ("sch", "ung", "ich", "eit", "cht", "ee", "doku"),
+    "fr": ("eau", "oux", "qu'", "ais ", "ent "),
+    "it": ("zione", "gli", "cch", "ett"),
+    "cs": ("ost", "ní ", "př", "ch"),
+    "pl": ("prz", "szcz", "cz", "sz", "rz", "ie "),
+    "nl": ("ij", "aa", "oo", " het ", "oe"),
+    "id": ("ng ", "nya", "kan ", " ber", " men", "ang"),
+    "tr": ("lar", "ler", "ği", "ın "),
 }
 
 TRANSLATE_SYSTEM = """
 Te paso una búsqueda de YouTube sobre un tema. Escríbela como la escribiría alguien que busca ese tema en cada idioma
 (no una traducción palabra por palabra: los términos que de verdad se usan allí), 2-6 palabras. Di también en qué
 idioma crees que el tema YA funciona mejor (donde más se hace y se ve). Devuelve SOLO JSON:
-{"origin": "en", "queries": {"es": "...", "en": "...", "pt": "...", "de": "...", "fr": "...", "it": "..."}}
+{"origin": "en", "queries": {"es": "...", "en": "...", "...": "una clave por cada código de IDIOMAS"}}
 """.strip()
 
 
 def configured(cfg: dict[str, Any]) -> list[str]:
-    wanted = [str(l).lower()[:2] for l in (cfg.get("idiomas") or LANGUAGES)]
-    return [l for l in dict.fromkeys(wanted) if l in WORDS]
+    """`radar.idiomas` as codes. A code this module cannot read fails here, with the list of the ones it can: it used
+    to be dropped without a word (cs, id, pl, nl, tr until 20-12-2026)."""
+
+    wanted = [str(l).strip().lower() for l in (cfg.get("idiomas") or LANGUAGES)]
+    unknown = [l for l in wanted if l not in WORDS]
+    if unknown:
+        raise ValueError(f"radar.idiomas tiene idiomas que el programa no sabe leer: {', '.join(unknown)}. "
+                         f"Los que sabe: {', '.join(LANGUAGES)}")
+    return list(dict.fromkeys(wanted))
+
+
+def _code(value: Any) -> str | None:
+    value = str(value or "").strip().lower()
+    return None if not value or value in ("zxx", "und") else value.split("-")[0].split("_")[0]
+
+
+def title_language(text: str) -> str | None:
+    """The language of a title: one of ours, «otro» (another script: Cyrillic, Arabic, Devanagari, Chinese…) or None
+    when nothing says. Frequent words weigh 2, a letter only one language uses 3, a typical piece of word 1; the best
+    needs 2 and must stand alone."""
+
+    letters = [ch for ch in str(text or "") if ch.isalpha()]
+    if not letters:
+        return None
+    latin = sum(unicodedata.name(ch, "").startswith("LATIN") for ch in letters)
+    if latin < len(letters) / 2:
+        return "otro"
+    low = " " + " ".join(str(text).casefold().split()) + " "
+    words = re.findall(r"[^\W\d_]+", low)
+    score = {code: 2 * sum(w in vocab for w in words) for code, vocab in WORDS.items()}
+    for code, chars in LETTERS.items():
+        score[code] += 3 * len({ch for ch in low if ch in chars})
+    for code, pieces in PIECES.items():
+        score[code] += sum(piece in low for piece in pieces)
+    best = max(score.values())
+    winners = [code for code, n in score.items() if n == best]
+    return winners[0] if best >= 2 and len(winners) == 1 else None
+
+
+def signals(video: dict[str, Any]) -> dict[str, str | None]:
+    """The three separate signs of a result's language (F4): what the uploader says the AUDIO is, the metadata's
+    default language, and what the TITLE reads as. Kept apart: an English original with a German title (or YouTube's
+    dubbed track) is audio en, title de."""
+
+    return {"audio": _code(video.get("audioLanguage")), "meta": _code(video.get("language")),
+            "title": title_language(str(video.get("title") or ""))}
+
+
+def classify(video: dict[str, Any], lang: str) -> str:
+    """«nativo» (in `lang`), «doblado» (another language's original with a title in `lang`: competition, but not a
+    native channel), «otro» or «desconocido» (nothing says: never counted as another language)."""
+
+    sign = signals(video)
+    spoken = sign["audio"] or sign["meta"]
+    if spoken:
+        if spoken == lang:
+            return "nativo"
+        return "doblado" if sign["title"] == lang else "otro"
+    if sign["title"] is None:
+        return "desconocido"
+    return "nativo" if sign["title"] == lang else "otro"
 
 
 def in_language(video: dict[str, Any], lang: str) -> bool | None:
-    """Is this result in `lang`? The uploader's audio language, else default language, else the title's words.
-    None when nothing says (the result is then not counted for any language)."""
+    """Is this result natively in `lang`? True, False (another language, or a dubbed original), None (nothing says:
+    unknown stays unknown)."""
 
-    for field in ("audioLanguage", "language"):
-        value = str(video.get(field) or "").lower()
-        if value and value not in ("zxx", "und"):
-            return value.split("-")[0] == lang
-    words = re.findall(r"[^\W\d_]+", str(video.get("title") or "").casefold())
-    if not words:
-        return None
-    hits = {code: sum(w in vocab for w in words) for code, vocab in WORDS.items()}
-    best = max(hits.values())
-    if best < 1:
-        return None
-    winners = [code for code, n in hits.items() if n == best]
-    return lang in winners if len(winners) == 1 else (None if lang in winners else False)
+    kind = classify(video, lang)
+    return True if kind == "nativo" else None if kind == "desconocido" else False
 
 
 # --- the quota ---------------------------------------------------------------------------------------------------
@@ -124,20 +199,26 @@ def measure_language(api: Any, query: str, lang: str, first: bool = False) -> di
 
     from .huecos import _age_days, relevant, suggestions
 
-    def keep(videos: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, int]:
-        long = [v for v in videos if v.get("duration", 0) >= 240 and v.get("live", "none") == "none"]
-        said = [(v, in_language(v, lang)) for v in long]
-        known = [v for v, ok in said if ok is not None]
-        return [v for v, ok in said if ok], len(known), len(long)
+    def keep(videos: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+        """Long videos (no lives) by kind: nativo, doblado, otro, desconocido."""
 
-    top, known_top, long_top = keep(api.videos(api.search(query, days=365, order="viewCount", language=lang,
-                                                          max_results=50)))
-    top = top[:20]
-    recent, _, _ = keep(api.videos(api.search(query, days=30, order="date", language=lang, max_results=50)))
-    recent = [v for v in recent if relevant(v, query)]
+        groups: dict[str, list[dict[str, Any]]] = {"nativo": [], "doblado": [], "otro": [], "desconocido": []}
+        for v in videos:
+            if v.get("duration", 0) >= 240 and v.get("live", "none") == "none":
+                groups[classify(v, lang)].append(v)
+        return groups
+
+    year = keep(api.videos(api.search(query, days=365, order="viewCount", language=lang, max_results=50)))
+    top = year["nativo"][:20]
+    known_top = len(year["nativo"]) + len(year["doblado"]) + len(year["otro"])
+    long_top = known_top + len(year["desconocido"])
+    month = keep(api.videos(api.search(query, days=30, order="date", language=lang, max_results=50)))
+    # the competition: the natives, and the unknown ones that carry a word of the search in this language («Tiefsee
+    # Doku 2026» for «Tiefsee Doku»). Counting them is better than reading 45 German videos as no competition
+    recent = [v for v in month["nativo"] + month["desconocido"] if relevant(v, query)]
     stale = 0.0
     if first:
-        alltime, _, _ = keep(api.videos(api.search(query, order="viewCount", language=lang, max_results=10)))
+        alltime = keep(api.videos(api.search(query, order="viewCount", language=lang, max_results=10)))["nativo"]
         stale = statistics.median([_age_days(v["published"]) / 365 for v in alltime]) if alltime else 0.0
     ids = sorted({v["channelId"] for v in top if v.get("channelId")})
     subs = {c["id"]: c.get("subscribers") for c in (api.channels(ids) if ids else [])}
@@ -146,6 +227,7 @@ def measure_language(api: Any, query: str, lang: str, first: bool = False) -> di
     small = [v for v in top if subs.get(v["channelId"]) is not None and subs[v["channelId"]] < 50_000
              and v["views"] >= max(10_000, 2 * subs[v["channelId"]])]
     keep_fields = ("id", "title", "channel", "views", "url", "published")
+    dubbed = sorted(year["doblado"], key=lambda v: -v["views"])
     return {
         "lang": lang, "query": query,
         "demand": int(statistics.median(views)) if views else 0,
@@ -154,9 +236,16 @@ def measure_language(api: Any, query: str, lang: str, first: bool = False) -> di
         "bigShare": round(sum(v["views"] for v in top if (subs.get(v["channelId"]) or 0) >= 500_000) / total, 2),
         "smallWins": len(small), "staleYears": round(stale, 1),
         "inLanguage": round(len(top) / max(1, known_top), 2) if known_top else None,   # results really in it
-        "checked": known_top, "results": long_top,
+        "checked": known_top, "results": long_top, "natives": len(year["nativo"]),
+        "unknown": len(year["desconocido"]), "recentUnknown": sum(v in month["desconocido"] for v in recent),
+        # originals in another language with a title in this one (YouTube's dubbed tracks, translated titles): if
+        # they hold the top, the gap is smaller than the natives say
+        "dubbed": len(dubbed), "dubbedViews": int(statistics.median([v["views"] for v in dubbed])) if dubbed else 0,
+        "dubbedExamples": [{**{k: v.get(k) for k in keep_fields}, **{f"{k}Language": x for k, x in signals(v).items()}}
+                           for v in dubbed[:3]],
         "suggestions": suggestions(query, lang),       # a SIGN people type it, not a search volume
-        "examples": [{**{k: v.get(k) for k in keep_fields}, "subscribers": subs.get(v["channelId"])}
+        "examples": [{**{k: v.get(k) for k in keep_fields}, "subscribers": subs.get(v["channelId"]),
+                      **{f"{k}Language": x for k, x in signals(v).items()}}
                      for v in sorted(small or top, key=lambda v: -v["views"])[:3]],
     }
 
@@ -213,16 +302,28 @@ def readings(measured: dict[str, dict[str, Any]], origin: str) -> dict[str, Any]
     base = measured.get(origin, {}).get("demand", 0)
     rows = []
     for lang, m in measured.items():
+        natives = m.get("natives", MIN_RESULTS)
+        if natives < MIN_RESULTS:
+            # nothing recognised in the language: its «gap» would be the origin's whole demand (900 000 times).
+            # Shown, never ranked
+            rows.append({"lang": lang, "score": 0.0, "verdict": "sin resultados reconocidos" if not natives else
+                         f"pocos resultados en el idioma ({natives})", "gap": 0.0, "demand": m["demand"],
+                         "recent": m["recent"], "smallWins": m["smallWins"], "inLanguage": m.get("inLanguage"),
+                         "unranked": True, "dubbed": m.get("dubbed", 0), "unknown": m.get("unknown", 0)})
+            continue
         gap = round(base / max(m["demand"], 1), 1) if lang != origin and base else 0.0
         value, verdict = score({**m, "englishGap": gap})
         if verdict == "hueco en inglés":
             verdict = f"hueco frente al {NAMES.get(origin, origin)}"
         rows.append({"lang": lang, "score": value, "verdict": verdict, "gap": gap, "demand": m["demand"],
-                     "recent": m["recent"], "smallWins": m["smallWins"], "inLanguage": m.get("inLanguage")})
+                     "recent": m["recent"], "smallWins": m["smallWins"], "inLanguage": m.get("inLanguage"),
+                     "dubbed": m.get("dubbed", 0), "unknown": m.get("unknown", 0)})
     rows.sort(key=lambda r: -r["score"])
-    start = [r for r in rows if r["verdict"] in ("hueco",) or r["verdict"].startswith("hueco frente")]
+    start = [r for r in rows if not r.get("unranked") and
+             (r["verdict"] in ("hueco",) or r["verdict"].startswith("hueco frente"))]
     works = base >= 20_000 and measured.get(origin, {}).get("verdict") != "sin demanda"
-    dub = sorted((r for r in rows if r["lang"] != origin and r["gap"] >= 2 and r["recent"] <= 20), key=lambda r: -r["gap"])
+    dub = sorted((r for r in rows if not r.get("unranked") and r["lang"] != origin and r["gap"] >= 2 and r["recent"] <= 20),
+                 key=lambda r: -r["gap"])
     return {"rows": rows, "start": start, "dub": dub[:3] if works else [],
             "dubNote": None if works else "el tema aún no funciona bien en su idioma de origen: no hay de dónde doblar"}
 

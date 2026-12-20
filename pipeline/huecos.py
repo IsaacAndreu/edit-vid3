@@ -29,6 +29,7 @@ from typing import Any
 from .context import RunContext
 
 FILE = "out/_radar/huecos.json"
+MIN_RESULTS = 5                    # long videos really in the language, under this the topic gets no score
 
 PROPOSE_SYSTEM = """
 Eres analista de nichos de YouTube para un creador con una herramienta que hace documentales SIN CARA en español
@@ -80,7 +81,8 @@ def _age_days(iso: str) -> float:
 
 
 def _words(text: str) -> set[str]:
-    return {w for w in re.findall(r"[a-záéíóúñü0-9]+", text.casefold()) if len(w) >= 4 and w not in STOP}
+    # any alphabet's letters: «hlubiny», «głębiny», «köpekbalığı» used to be cut at the first letter outside Spanish
+    return {w for w in re.findall(r"[^\W_]+", text.casefold()) if len(w) >= 4 and w not in STOP}
 
 
 def relevant(video: dict[str, Any], query: str) -> bool:
@@ -118,6 +120,9 @@ def score(m: dict[str, Any]) -> tuple[float, str]:
     if m.get("staleYears", 0) >= 2 and m["recent"] <= 10:                  # the top is old and nobody renews it
         value += 0.5
     value = round(max(0.0, min(10.0, value)), 1)
+    if m.get("natives") is not None and m["natives"] < MIN_RESULTS:
+        # two results gave «hueco» 7.1 (27-11): too few really in the language to say anything
+        return 0.0, f"pocos resultados en el idioma ({m['natives']})"
     if demand < 3:
         verdict = "sin demanda"
     elif crowd < 3 or m["bigShare"] >= 0.7:
@@ -134,16 +139,23 @@ def score(m: dict[str, Any]) -> tuple[float, str]:
 def measure(api: Any, query_es: str, query_en: str = "") -> dict[str, Any]:
     """The numbers of one topic (4 searches + a few cheap lookups)."""
 
-    top = [v for v in api.videos(api.search(query_es, days=365, order="viewCount", language="es", max_results=50))
-           if v["duration"] >= 240 and v.get("live", "none") == "none"][:20]
-    recent = [v for v in api.videos(api.search(query_es, days=30, order="date", language="es", max_results=50))
-              if v["duration"] >= 240 and relevant(v, query_es)]
-    alltime = [v for v in api.videos(api.search(query_es, order="viewCount", language="es", max_results=10))
-               if v["duration"] >= 240]
+    from .idiomas import in_language
+
+    def long(videos: list[dict[str, Any]], lang: str, unknown: bool = False) -> list[dict[str, Any]]:
+        """Long videos (no lives) really in `lang` (and, with `unknown`, those nothing says about): «Empezar en
+        español» could come out of English videos (27-11)."""
+
+        return [v for v in videos if v.get("duration", 0) >= 240 and v.get("live", "none") == "none"
+                and (in_language(v, lang) or (unknown and in_language(v, lang) is None))]
+
+    top = long(api.videos(api.search(query_es, days=365, order="viewCount", language="es", max_results=50)), "es")[:20]
+    recent = [v for v in long(api.videos(api.search(query_es, days=30, order="date", language="es", max_results=50)),
+                              "es", unknown=True) if relevant(v, query_es)]
+    alltime = long(api.videos(api.search(query_es, order="viewCount", language="es", max_results=10)), "es")
     english = []
     if query_en:
-        english = [v for v in api.videos(api.search(query_en, days=365, order="viewCount", language="en", max_results=25))
-                   if v["duration"] >= 240][:20]
+        english = long(api.videos(api.search(query_en, days=365, order="viewCount", language="en", max_results=25)),
+                       "en")[:20]
     subs = {c["id"]: c.get("subscribers") for c in (api.channels(sorted({v["channelId"] for v in top if v.get("channelId")}))
                                                     if top else [])}
     views = [v["views"] for v in top]
@@ -155,7 +167,7 @@ def measure(api: Any, query_es: str, query_en: str = "") -> dict[str, Any]:
              and v["views"] >= max(10_000, 2 * subs[v["channelId"]])]
     en_demand = int(statistics.median([v["views"] for v in english])) if english else 0
     stale = statistics.median([_age_days(v["published"]) / 365 for v in alltime]) if alltime else 0.0
-    m = {"demand": demand, "perDay": per_day, "recent": len(recent),
+    m = {"demand": demand, "perDay": per_day, "recent": len(recent), "natives": len(top),
          "recentChannels": len({v["channelId"] for v in recent}), "bigShare": round(big / total, 2),
          "smallWins": len(small), "englishDemand": en_demand,
          "englishGap": round(en_demand / max(demand, 1), 1) if en_demand else 0.0, "staleYears": round(stale, 1),

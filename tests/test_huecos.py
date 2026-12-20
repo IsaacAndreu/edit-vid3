@@ -31,7 +31,7 @@ class FakeAPI:
             out.append({"id": i, "title": "desastres de ingeniería: el puente" if i[0] == "r" else "x", "description": "",
                         "channelId": "big" if self.big else ("small" if i.endswith(("1", "2")) else "mid"),
                         "channel": "c", "views": views, "duration": 600, "published": _iso(3 * 365 if i[0] == "a" else 100),
-                        "thumbnail": "", "url": "u"})
+                        "thumbnail": "", "url": "u", "audioLanguage": "en" if i.startswith("en") else "es"})
         return out
 
     def channels(self, ids):

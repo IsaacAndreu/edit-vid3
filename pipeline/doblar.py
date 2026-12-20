@@ -116,10 +116,22 @@ def median_views(root: Path, channel: str | None) -> float | None:
     return (report.get("numbers") or {}).get("medianLong")
 
 
+NOT_RANKED = ("sin resultados reconocidos", "pocos resultados")
+
+
+def ranked_verdict(verdict: Any) -> bool:
+    """A language with nothing recognised or too few results never heads «doblar» (27-11: a language with
+    no results led the list, its gap being the origin's whole demand)."""
+
+    return not any(str(verdict or "").startswith(v) for v in NOT_RANKED)
+
+
 def rank(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The dubbing score: the gap in that language (0-10), less when the material depends on the language, more
-    when there are videos ready to dub today. Ordered best first."""
+    when there are videos ready to dub today. Ordered best first. Rows whose verdict cannot be ranked are left out
+    (`compute` lists them as waiting, with their verdict)."""
 
+    rows[:] = [r for r in rows if r.get("already") or ranked_verdict(r.get("verdict"))]
     for row in rows:
         value = float(row.get("gapScore") or 0)
         value -= {"alta": 2.0, "baja": 0.0, "ninguna": -0.5}.get(row.get("dependency"), 0.0)
@@ -195,6 +207,9 @@ def compute(root: Path, api: Any = None, translate_fn: Callable[[str, list[str]]
             r = scores.get(lang)
             if r is None:
                 waiting.append(f"{channel} → {lang}: {(table.get('skipped') or {}).get(lang, 'sin medir')}")
+                continue
+            if r.get("unranked") or not ranked_verdict(r.get("verdict")):
+                waiting.append(f"{channel} → {lang}: {r['verdict']}")
                 continue
             rows.append({"channel": channel, "lang": lang, "gapScore": r["score"], "verdict": r["verdict"],
                          "gap": r["gap"], "demand": r["demand"], "recent": r["recent"], "dependency": level,
