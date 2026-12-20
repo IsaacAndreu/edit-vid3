@@ -1206,3 +1206,24 @@ Tres fallos de la sonda vistos con ese resultado, arreglados después: no cargab
 (la vía proxy quedó sin probar); los tiempos incluían su propia pausa entre peticiones (por eso 200 ms y 2.000 ms
 exactos); y una respuesta vacía contaba como fallo. Ahora «responden» separa «con datos» de «vacías».
 Los tiempos de esa pasada no valen; los porcentajes, sí.
+
+### Segunda pasada (20-12-2026, 18:58 UTC, directo y por el proxy residencial de Rainproxy)
+
+| Fuente | Directo | Proxy residencial |
+|---|---|---|
+| 1 Wikipedia, visitas | 20/20 · 30 ms | 20/20 · 2,2 s |
+| 2 Wikipedia, más vistos | 20/20 · 35 ms | 20/20 · 2,5 s |
+| 3 Wikipedia, langlinks | 20/20 · 317 ms | 17/20 · 2,7 s (3× el proxy no conecta) |
+| 4 RSS de tendencias | 20/20 · 111 ms | 18/20 · 2,5 s |
+| 5 Trends, interés en YouTube | 20/20 (16 con datos, 4 vacías: términos de CZ y PL) · 0,7 s | 18/20 · 4,2 s |
+| 6 Autocompletado | 20/20 · 24 ms | 18/20 · 2,0 s |
+| 7 `chart=mostPopular` | 11/11 países | — |
+
+Decisiones (paso 0 cerrado):
+- **Trends entra** como señal (interés en el tiempo al 100 % directo). No hace falta la API oficial ni un proveedor de
+  pago por ahora; la regla de «todo funciona sin Trends» sigue.
+- **El techo de cada idioma** usa también «más populares» (11 de 11 países).
+- **Todo va directo.** El proxy es más lento (2-4 s de mediana) y falla más (≈10 % «no conecta»), y cobra por GB.
+  Queda solo como salida de reserva si un día Google responde 429 al servidor, y apagado de serie.
+- Los términos de prueba checo y polaco no tienen volumen en YouTube: en los idiomas pequeños Trends dará vacío a
+  menudo; ahí manda Wikipedia.
