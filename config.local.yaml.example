@@ -25,4 +25,4 @@
 #
 # senales:
 #   contacto: tu@correo.example    # Wikimedia pide un contacto en el User-Agent (python main.py --sonda-senales y
-#                                  # las olas). Solo aquí: config.yaml va al repositorio público
+#                                  # las olas). Vacío: la página del repositorio. Un correo, solo aquí (no en config.yaml)

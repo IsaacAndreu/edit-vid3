@@ -15,7 +15,7 @@ Fuentes (cada una `attempts` veces, 20 por defecto, por cada vía):
 7. `videos.list` con `chart=mostPopular`, una vez por país (1 unidad cada uno; por la API, sin proxy)
 
 Wikimedia pide un User-Agent con un contacto: `senales.contacto` en config.local.yaml (nunca en config.yaml, que va
-al repositorio público). Si falta, se pregunta en la consola. El contacto va solo a Wikimedia y no sale en el informe.
+al repositorio público); si está vacío, la página pública del repositorio. Va solo a Wikimedia y no sale en el informe.
 Las credenciales del proxy no salen nunca: solo su host.
 """
 
@@ -24,7 +24,6 @@ from __future__ import annotations
 import json
 import re
 import statistics
-import sys
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -33,6 +32,8 @@ from typing import Any, Callable
 from urllib.parse import quote, urlsplit
 
 REPORT = Path("out/_senales/sonda.txt")
+# Wikimedia acepta una web como contacto: la del repositorio, que ya es pública. Un correo, solo en config.local.yaml
+DEFAULT_CONTACT = "https://github.com/IsaacAndreu/edit-vid3"
 ATTEMPTS = 20
 TIMEOUT = 10.0
 # Un navegador corriente para los hosts de Google (lo que mandan las librerías de Trends); a Wikimedia, el nuestro
@@ -283,19 +284,13 @@ def pick_proxy(config: dict[str, Any], env: str | None) -> tuple[str, str]:
     return "", ""
 
 
-def contact_from(config: dict[str, Any], ask: Callable[[str], str] | None) -> tuple[str, str]:
-    """(contacto, de dónde salió). Sin contacto no se pregunta a Wikimedia: falla con lo que hay que hacer."""
+def contact_from(config: dict[str, Any]) -> tuple[str, str]:
+    """(contacto, de dónde salió): `senales.contacto`, o la página pública del repositorio si está vacío."""
 
     value = str((config.get("senales") or {}).get("contacto") or "").strip()
     if value:
         return value, "senales.contacto"
-    if ask is not None:
-        value = str(ask("Wikimedia pide un contacto en el User-Agent (un correo o una web; no se guarda en el "
-                        "repositorio). Contacto: ") or "").strip()
-        if value:
-            return value, "pedido en la consola (ponlo en config.local.yaml, senales.contacto, para no repetirlo)"
-    raise SystemExit("Falta el contacto para Wikimedia: pon en config.local.yaml\n  senales:\n    contacto: tu@correo\n"
-                     "(config.local.yaml no va a git; no lo pongas en config.yaml, que es público)")
+    return DEFAULT_CONTACT, "la página del repositorio (por defecto; cámbialo en senales.contacto)"
 
 
 def popular(api: Any) -> list[str]:
@@ -321,7 +316,7 @@ def popular(api: Any) -> list[str]:
 
 
 def run(root: Path, *, attempts: int = ATTEMPTS, config: dict[str, Any] | None = None,
-        session_factory: Callable[[], Any] | None = None, api: Any = None, ask: Callable[[str], str] | None = None,
+        session_factory: Callable[[], Any] | None = None, api: Any = None,
         sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
         today: date | None = None, env_proxy: str | None = None, progress: Callable[[str], None] = print) -> Path:
     import os
@@ -330,9 +325,7 @@ def run(root: Path, *, attempts: int = ATTEMPTS, config: dict[str, Any] | None =
         from .context import RunContext
 
         config = RunContext.create("_senales", root=root).config
-    if ask is None and sys.stdin.isatty():
-        ask = input
-    contact, contact_origin = contact_from(config, ask)
+    contact, contact_origin = contact_from(config)
     if session_factory is None:
         import requests
 

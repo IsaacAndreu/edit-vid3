@@ -1181,7 +1181,7 @@ Plan: `prompts/olas-y-nichos-por-idioma-prompt.md`. Solo el paso 0; **parado** h
 | Punto | Estado | Test |
 |---|---|---|
 | `python main.py --sonda-senales` | hecho: `pipeline/sonda_senales.py`. Fuentes 1 a 6, 20 veces cada una, directo y por el primer proxy residencial (`sourcing.youtube.proxy/proxies`, `YOUTUBE_PROXY` o `metadata_proxy`; si no hay residencial, el de casa). Una sesión fija nueva (otra IP) por intento. Por fuente y vía: aciertos, %, mediana y p90 de lo que tarda, fallos por motivo y una muestra. El punto 7, una vez por país por el libro de `ytapi` (11 unidades). Al final, las dos decisiones del plan (Trends < 80 % → opcional; sin «más populares» → techo solo con Wikipedia) | `tests/test_sonda_senales.py` |
-| Contacto de Wikimedia | `senales.contacto` en `config.local.yaml` (ejemplo en `config.local.yaml.example`); si falta y hay consola, lo pregunta; sin consola, falla diciendo dónde ponerlo. Va solo a los hosts de Wikimedia y no sale en el informe | ídem |
+| Contacto de Wikimedia | por defecto, la página pública del repositorio (Wikimedia acepta una web; lo pidió el dueño el 20-12); `senales.contacto` en `config.local.yaml` lo cambia. Va solo a los hosts de Wikimedia y no sale en el informe | ídem |
 | Trends sin librería | `pytrends` lleva sin versión desde 04-2023; `trendspy`, desde 12-2024; `pytrends-modern` publicó su 0.3.0 el mismo 20-12-2026, demasiado nueva para fiarse. La sonda hace a mano las tres llamadas que hacen todas (cookie, `api/explore`, `api/widgetdata/multiline`, `property: youtube`), sin instalar nada. La elección de librería, si hace falta, va al paso 4 | — |
 
 Lo que escribe: `out/_senales/sonda.txt`; y, solo en el punto 7, el libro y la caché de `cache/ytapi/` (la cuota

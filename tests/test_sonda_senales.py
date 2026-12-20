@@ -6,8 +6,6 @@ from __future__ import annotations
 import json
 from datetime import date
 
-import pytest
-
 from pipeline import sonda_senales as sonda
 
 
@@ -73,7 +71,7 @@ def _run(tmp_path, *, config=None, api=None, attempts=3, trends_down=False):
     cfg = config if config is not None else {"senales": {"contacto": CONTACT},
                                             "sourcing": {"youtube": {"proxy": PROXY}}}
     path = sonda.run(tmp_path, attempts=attempts, config=cfg, session_factory=FakeSession, api=api or FakeAPI(),
-                     ask=None, sleep=lambda s: None, clock=lambda: next(clock) / 10, today=date(2026, 12, 20),
+                     sleep=lambda s: None, clock=lambda: next(clock) / 10, today=date(2026, 12, 20),
                      env_proxy="", progress=lambda m: None)
     return path, path.read_text("utf-8")
 
@@ -116,10 +114,9 @@ def test_without_proxy_only_direct(tmp_path):
     assert "Proxy: ninguno configurado" in text and "proxy residencial" not in text
 
 
-def test_contact_required(tmp_path):
-    with pytest.raises(SystemExit, match="senales"):
-        sonda.contact_from({}, None)
-    assert sonda.contact_from({}, lambda prompt: " a@b.c ")[0] == "a@b.c"
+def test_contact_defaults_to_the_repository():
+    assert sonda.contact_from({})[0] == "https://github.com/IsaacAndreu/edit-vid3"
+    assert sonda.contact_from({"senales": {"contacto": " a@b.c "}})[0] == "a@b.c"
 
 
 def test_outside_text_is_one_short_line():
