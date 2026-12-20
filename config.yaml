@@ -697,8 +697,8 @@ radar:                             # radar de competencia diario (estudio → Co
   gaps: true                       # «Huecos»: demanda frente a competencia en español y el hueco frente al inglés
   gaps_new: 5                      # temas nuevos medidos al día (~400 unidades de API cada uno)
   gaps_again: 1                    # y los mejores de días anteriores, otra vez (para ver si se llenan)
-  # idiomas: [es, en, pt, de, fr, it, cs, id, pl, nl, tr]  # «Huecos» en cada idioma (pipeline/idiomas.py): búsqueda
-  #                                  traducida y comprobada; un código que no sea de esta lista para el programa con un aviso
+  # idiomas: [es, en, pt, de, fr, it]  # «Huecos» en cada idioma (pipeline/idiomas.py): búsqueda traducida y comprobada.
+  #                                  Se pueden añadir cs, id, pl, nl, tr (más cuota); otro código para el programa con un aviso
   # idiomas_min_demand: 20000      # el resto de idiomas solo si el tema pasa esta mediana de visitas en su idioma de origen
   # gaps_units_per_day: 3000       # tope diario de unidades de API para los huecos por idioma (aparte del resto)
   # keep_for_queue: 3000           # unidades que siempre quedan para las búsquedas de los vídeos en cola
@@ -723,6 +723,26 @@ radar:                             # radar de competencia diario (estudio → Co
   # semanal_min_dias: 7            # la mediana deja fuera los vídeos con menos días que esto (aún sin sus visitas)
   # Las listas CSV de referencias/radar/ (con columna channel_id) se leen solas en cada pasada, sin gastar cuota:
   # out/_radar/lista.json las agrupa por categoría y etiqueta; las que no pasan los mínimos no se miden nunca
+
+olas:                              # olas de Wikipedia (pipeline/olas.py · estudio → Olas): SOLO MIRAR, sin avisos
+  enabled: false                   # true: una pasada al día desde el vigilante (o a mano: python main.py --olas)
+  hora: 10                         # a partir de esta hora (Wikipedia publica el día anterior de madrugada)
+  # Umbrales de partida, para ajustar tras mirar la página una semana:
+  # pico_veces: 5                  # pico: ayer más de esto × la mediana de los 28 días anteriores, 1-2 días
+  # pico_dias_max: 2
+  # ola_veces: 2                   # ola: más de esto × lo normal…
+  # ola_dias_min: 3                # …al menos estos días seguidos, y aún sin bajar
+  # marea_semanas: 6               # marea: tantas semanas seguidas subiendo
+  # min_visitas: 2000              # un artículo cuyo mejor día no llega a esto no cuenta
+  # dias_novedad: 30               # «nuevo en los más vistos»: no estaba ninguno de estos días
+  # entidades_por_canal: 40        # artículos de Wikipedia por canal (los saca el modelo; se cambian en la página)
+  # candidatos_por_idioma: 25      # nuevos de los más vistos que se miran por idioma
+  units_per_day: 1000              # cuota de YouTube para confirmar olas (2 búsquedas cada una); nunca baja de keep_for_queue
+  confirmar: true                  # false: no mira YouTube, solo Wikipedia
+
+senales:                           # fuentes de señales (pipeline/senales.py)
+  trends: false                    # Google Trends: llega en el paso 4; apagado
+  # contacto: va en config.local.yaml (Wikimedia lo pide en el User-Agent); vacío = la página del repositorio
 
 mychannel:                         # análisis de tu canal (estudio → Mi canal; tu canal en Ajustes)
   timezone: Europe/Madrid

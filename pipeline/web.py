@@ -2441,6 +2441,10 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                                      "hasVideo": (root / "out" / slug / "video-final.mp4").is_file(),
                                      "state": material_cola.status(root, slug),
                                      "watcher": watcher_alive(root), "jobs": material_cola.jobs(root, slug)})
+                if path == "/api/olas":                     # olas de hoy (olas.py): solo mirar
+                    from . import olas
+
+                    return self._ok({**olas.report(root), "job": job_state(root, "olas")})
                 if path == "/api/radar-semanal":            # nichos-fórmula en inglés de la semana (radar_semanal.py)
                     return self._ok(weekly_radar(root))
                 if path == "/api/recomendaciones":          # «Qué hacer ahora»: empezar, doblar, dejar o cambiar
@@ -2954,6 +2958,16 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     return self._ok(fix_video(root, urllib.parse.unquote(match.group(1))))
                 if path == "/api/radar":
                     return self._ok(background(root, "radar", ["--radar"]))
+                if path == "/api/olas/ahora":               # today's pass of the waves now
+                    return self._ok(background(root, "olas", ["--olas"]))
+                if path == "/api/olas/entidades":           # {channel, titles}: the owner's list wins over the model's
+                    from . import olas
+
+                    titles = body.get("titles") if isinstance(body.get("titles"), list) else []
+                    try:
+                        return self._ok(olas.save_entities(root, str(body.get("channel") or ""), [str(t) for t in titles][:200]))
+                    except ValueError as error:
+                        return self._fail(400, str(error))
                 if path == "/api/radar-semanal/ahora":      # this week's pass now (what fits in the quota)
                     return self._ok(background(root, "radar-semanal", ["--radar-semanal"]))
                 if path == "/api/radar-semanal/importar":   # {text}: channels from a pasted list or a CSV

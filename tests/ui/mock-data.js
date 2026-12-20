@@ -870,6 +870,34 @@ function radarSemanal() {
     job: {running: false, failed: false, log: ""},
     settings: {on: true, day: 0, hour: 2, units: 20000, minMedian: 50000, months: 18, minLong: 5, minMinutes: 7, maxSubs: 300000}};
 }
-module.exports = {radarSemanal, ORDER, NOW, TODAY, day, isoAt, rng, hashOf, CHANNELS, KINDS, FORMATS, PARTNERS, DUBBED, SUBJECTS, TEMPLATES, fill, SLUGS, SPECIAL, WEEKDAYS, IDLE, thumb, watch,
+// «Olas» (pipeline/olas.py): one of each type, one discarded, one with a hostile title (must come out escaped).
+function olas() {
+  const curve = (base, tail) => [...Array.from({length: 28 - tail.length}, (_, i) => base + (i % 5) * 40), ...tail];
+  const wave = (type, lang, title, extra) => ({type, lang, article: title.replace(/ /g, "_"), title, url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`,
+    window: {pico: "menos de un día: solo un Short por el carril urgente", ola: "unos días, mientras siga subiendo: vídeo largo ya",
+             marea: "semanas: candidato a nicho nuevo, no a un vídeo suelto"}[type], firstSeen: TODAY, ...extra});
+  const waves = [
+    wave("ola", "es", "Erupción del Kilauea", {source: "más vistos", channel: "ciencia", verdict: "canal", why: "Una erupción con imágenes nuevas.",
+      ratio: 4.2, baseline: 3100, yesterday: 13020, days: 4, weeksUp: 1, curve: curve(3000, [7000, 9800, 12000, 13020]), description: "volcán de Hawái",
+      youtube: {videos: 14, bestPerHour: 2300, big: 1, text: "14 vídeos en 3 días; el mejor, 2.300 visitas por hora; 1 de canales de más de 500.000 suscriptores",
+        best: {id: "abcdefghijk", title: "Kilauea erupts again", channel: "Volcano Watch"}}}),
+    wave("pico", "en", "Simone Biles", {source: "entidad", channel: "gimnasia", verdict: "canal", ratio: 9.1, baseline: 21000, yesterday: 191100, days: 1, weeksUp: 0,
+      curve: curve(20000, [191100]), youtubeNote: "sin mirar en YouTube: no quedaba cuota de las olas hoy"}),
+    wave("marea", "de", "Raumfahrt in Europa", {source: "más vistos", verdict: "ninguno", why: "Se puede contar como historia.", ratio: 1.4, baseline: 2600, yesterday: 3640,
+      days: 0, weeksUp: 7, curve: curve(2000, [3000, 3200, 3400, 3640]), youtube: null}),
+    wave("pico", "fr", "<img src=x onerror=alert(1)>", {source: "más vistos", verdict: "descartar", why: "Partido del día.", ratio: 12, baseline: 4000, yesterday: 48000,
+      days: 1, weeksUp: 0, curve: curve(4000, [48000]), youtube: null}),
+  ];
+  return {latest: {date: TODAY, dataDate: day(-1), mode: "solo mirar", generated: isoAt(0, 10, 5), longVideoHours: 4, waves,
+      sources: {entidades: "61 artículos de 2 canales", "más vistos en": "3 nuevos de 25", "más vistos es": "2 nuevos de 25", visitas: "bien", youtube: "1 de 2 miradas (202 unidades hoy)"}},
+    days: [TODAY], news: [{channel: null, name: "Apagón en la península", videos: 9, at: isoAt(0, 7, 0)}],
+    entities: {gimnasia: {lang: "es", titles: ["Simone Biles", "Gimnasia artística", "Nadia Comăneci"], edited: false, dropped: ["Gimnastas famosas"]},
+               ciencia: {lang: "es", titles: ["Kilauea", "Telescopio espacial James Webb"], edited: true, dropped: []}},
+    settings: {on: false, hour: 10, pico_veces: 5, pico_dias_max: 2, ola_veces: 2, ola_dias_min: 3, marea_semanas: 6, min_visitas: 2000, dias_novedad: 30,
+               entidades_por_canal: 40, candidatos_por_idioma: 25, units_per_day: 1000, confirmar: true, hora: 10},
+    job: IDLE()};
+}
+
+module.exports = {radarSemanal, olas, ORDER, NOW, TODAY, day, isoAt, rng, hashOf, CHANNELS, KINDS, FORMATS, PARTNERS, DUBBED, SUBJECTS, TEMPLATES, fill, SLUGS, SPECIAL, WEEKDAYS, IDLE, thumb, watch,
   buildState, overview, agendaVideos, plan, reserve, uploadDates, board, videoDetail, porque, repeticion, review, decisions, myChannel, stats, gasto, proxyReport, servidor, doctor,
   voicesAnswer, piloto, experimentos, tiempos, ytbench, scenebench, scriptsNeeded, toUpload, compilations, libraryEntity, errorsSummary, search};

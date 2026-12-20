@@ -92,19 +92,14 @@ def relevant(video: dict[str, Any], query: str) -> bool:
     return not words or bool(words & _words(f"{video.get('title', '')} {video.get('description', '')[:200]}"))
 
 
-def suggestions(query: str, language: str = "es") -> int | None:
-    """YouTube autocomplete suggestions for the query (0-10): people type it. None when it cannot be asked."""
+def suggestions(query: str, language: str = "es", country: str = "") -> int | None:
+    """How many YouTube autocomplete suggestions the query has (0-10): people type it. None when it cannot be asked.
+    The texts themselves: senales.suggest."""
 
-    try:
-        import requests
+    from .senales import suggest
 
-        response = requests.get("https://suggestqueries.google.com/complete/search",
-                                params={"client": "firefox", "ds": "yt", "hl": language, "q": query}, timeout=6)
-        response.raise_for_status()
-        data = json.loads(response.content.decode(response.encoding or "utf-8", "replace"))
-        return len(data[1]) if isinstance(data, list) and len(data) > 1 and isinstance(data[1], list) else None
-    except Exception:
-        return None
+    got = suggest(query, language, country)
+    return len(got.data) if got.ok else 0 if got.status == "sin datos" else None
 
 
 def score(m: dict[str, Any]) -> tuple[float, str]:

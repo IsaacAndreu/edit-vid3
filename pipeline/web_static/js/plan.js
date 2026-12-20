@@ -754,3 +754,59 @@ async function radarSemanalPage() {
         <input type="file" id="rsFile" accept=".csv,.txt" aria-label="Importar un CSV" onchange="this.files[0]&&this.files[0].text().then((t)=>{document.getElementById('rsImport').value=t;})"></div></section>`);
   if (job.running) setTimeout(() => { if (location.hash === "#/radar-semanal") radarSemanalPage(); }, 8000);
 }
+
+// «Olas» (pipeline/olas.py), en modo «solo mirar»: lo que se dispara hoy en Wikipedia, a qué canal le toca y qué
+// hay ya en YouTube. Nada avisa ni lanza vídeos. Todo el texto de fuera (Wikipedia, YouTube, el modelo) va por esc().
+async function olasPage() {
+  const r = await api("/api/olas");
+  const s = r.settings || {}, d = r.latest || null, job = r.job || {};
+  const k = (n) => n == null ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} mil` : String(n);
+  const TYPE = {ola: ["ola", "ok"], pico: ["pico", "warn"], marea: ["marea", ""]};
+  const VERDICT = {canal: "", ninguno: "sin canal, se puede contar", descartar: "descartada", "sin clasificar": "sin clasificar"};
+  const spark = (c) => {
+    const v = (c || []).map(Number); if (v.length < 2) return "";
+    const max = Math.max(...v, 1), W = 140, H = 28;
+    const pts = v.map((x, i) => `${(i * W / (v.length - 1)).toFixed(1)},${(H - 2 - x / max * (H - 4)).toFixed(1)}`).join(" ");
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Visitas diarias, 28 días"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="${pts}"/></svg>`;
+  };
+  const row = (w) => { const t = TYPE[w.type] || [w.type, ""], y = w.youtube;
+    return `<tr class="${w.verdict === "descartar" ? "muted" : ""}">
+      <td class="nw"><span class="pill ${t[1]}">${esc(t[0])}</span></td>
+      <td><a href="${esc(w.url)}" target="_blank" rel="noopener"><b>${esc(w.title)}</b></a> <span class="small muted">${esc(w.lang)}.wikipedia</span>
+        ${w.description ? `<div class="small muted">${esc(w.description)}</div>` : ""}
+        <div class="small">${esc(w.window || "")}${w.type !== "marea" ? ` · un vídeo largo tarda ~${esc(String(d.longVideoHours || 4))} h + revisión` : ""}</div></td>
+      <td class="nw">${spark(w.curve)}<div class="small">ayer ${k(w.yesterday)} · ×${esc(String(w.ratio))} lo normal (${k(w.baseline)})
+        ${w.days ? ` · ${w.days} día${w.days === 1 ? "" : "s"}` : ""}${w.type === "marea" ? ` · ${w.weeksUp} semanas subiendo` : ""}</div></td>
+      <td>${w.channel ? `<b>${esc(w.channel)}</b>` : esc(VERDICT[w.verdict] ?? w.verdict ?? "")}
+        <div class="small muted">${w.source === "entidad" ? "entidad del canal" : "nuevo en los más vistos"}${w.why ? ` · según el modelo: ${esc(w.why)}` : ""}</div></td>
+      <td class="small">${y ? `${esc(y.text)}${y.best && y.best.id ? `<div><a href="https://www.youtube.com/watch?v=${esc(y.best.id)}" target="_blank" rel="noopener">${esc(y.best.title)}</a> · ${esc(y.best.channel)}</div>` : ""}`
+        : esc(w.youtubeNote || "—")}</td>
+      <td class="small nw">visto ${esc(w.firstSeen || "")}</td></tr>`; };
+  const waves = (d && d.waves) || [];
+  const src = d ? Object.entries(d.sources || {}).map(([a, b]) => `${esc(a)}: ${esc(b)}`).join(" · ") : "";
+  const ents = Object.entries(r.entities || {}).map(([ch, e]) => `<details class="card mt-2"><summary><b>${esc(ch)}</b>
+      <span class="small"> · ${(e.titles || []).length} artículos de ${esc(e.lang || "?")}.wikipedia${e.edited ? " · cambiados a mano" : " · los sacó el modelo"}</span></summary>
+      ${(e.dropped || []).length ? `<div class="small muted">No existen en Wikipedia y se cayeron: ${e.dropped.map(esc).join(" · ")}</div>` : ""}
+      <label class="small" for="ent-${esc(ch)}">Un artículo por línea (título exacto de Wikipedia). Guardar los comprueba la próxima pasada.</label>
+      <textarea id="ent-${esc(ch)}" rows="6">${esc((e.titles || []).join("\n"))}</textarea>
+      <div class="row mt-2"><button onclick="post('/api/olas/entidades',{channel:${jsq(ch)},titles:document.getElementById(${jsq("ent-" + ch)}).value.split('\\n').map(x=>x.trim()).filter(Boolean)}).then(()=>{toast('Guardado');olasPage();}).catch(oops)">Guardar</button></div></details>`).join("");
+  const news = (r.news || []).map((n) => `<li>${esc(n.name)}<span class="small muted"> · ${n.channel ? esc(n.channel) : "general"} · ${esc(String(n.videos ?? 0))} vídeos</span></li>`).join("");
+  show(`<h1>Olas</h1>
+    <div class="small muted">Artículos de Wikipedia cuyas visitas se disparan: <b>pico</b> (más de ${esc(String(s.pico_veces))}× lo normal, 1-${esc(String(s.pico_dias_max))} días),
+      <b>ola</b> (más de ${esc(String(s.ola_veces))}× lo normal ${esc(String(s.ola_dias_min))}+ días y aún subiendo), <b>marea</b> (${esc(String(s.marea_semanas))}+ semanas subiendo).
+      Lo normal es la mediana de los 28 días anteriores; un artículo con menos de ${k(s.min_visitas)} visitas en su mejor día no cuenta.
+      Las visitas son de Wikipedia, no de YouTube. Wikipedia va un día por detrás. <b>Solo mirar</b>: no avisa a nadie ni hace vídeos.</div>
+    <div class="card mt-2 small">
+      ${s.on ? `Corre sola cada día desde las ${esc(String(s.hour))}:00.` : `Apagado: actívalo con <code>olas.enabled: true</code> en config.yaml, o haz una pasada a mano.`}
+      ${d ? `<div>Última pasada: ${esc(d.date)} (datos de ${esc(d.dataDate)}) · ${waves.length} artículos</div><div class="muted">${src}</div>` : "<div>Aún no ha corrido ninguna pasada.</div>"}
+      <div class="row mt-2"><button onclick="post('/api/olas/ahora').then(()=>olasPage())" ${job.running ? "disabled" : ""}>${icon("refresh")} Pasada ahora</button>
+        ${job.running ? `<span class="small">mirando…</span>` : job.failed ? `<span class="small t-bad">la última pasada falló (out/_tareas/olas.log)</span>` : ""}</div></div>
+    <section class="mt-3"><h2>Hoy</h2>
+      ${waves.length ? `<div class="tablewrap"><table class="small"><tr><th>Tipo</th><th>Tema</th><th>Curva (28 días)</th><th>Canal</th><th>En YouTube (3 días)</th><th></th></tr>
+        ${waves.map(row).join("")}</table></div>` : `<div class="muted small">${d ? "Nada se dispara hoy con estos umbrales." : "Sin pasadas todavía."}</div>`}</section>
+    ${news ? `<section class="mt-3"><h2>Noticias del día (YouTube)</h2><div class="small muted">Otra fuente, de la pasada de noticias del radar.</div><ul class="small">${news}</ul></section>` : ""}
+    <section class="mt-3"><h2>Entidades de cada canal</h2>
+      <div class="small muted">Los artículos de Wikipedia que se vigilan para cada canal. Si los cambias, ya no los regenera el modelo.</div>
+      ${ents || `<div class="muted small">Se crean en la primera pasada.</div>`}</section>`);
+  if (job.running) setTimeout(() => { if (location.hash === "#/olas") olasPage(); }, 8000);
+}

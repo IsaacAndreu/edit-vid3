@@ -1247,3 +1247,50 @@ Decisiones (paso 0 cerrado):
 
 **No comprobado sin el servidor**: cuánto del radar diario cabe en 5.000 unidades con los 37 perfiles; cuántos
 títulos reales quedan «desconocidos» en cada idioma nuevo (la detección se probó con títulos escritos a mano).
+
+Ajuste tras el paso 1: sin `radar.idiomas`, los idiomas siguen siendo los seis de antes (`idiomas.DEFAULT_LANGUAGES`:
+es, en, pt, de, fr, it). Los cinco nuevos se añaden a mano en `radar.idiomas`.
+
+## Olas y nichos por idioma · paso 2, señales de Wikipedia y olas en modo «solo mirar» (20-12-2026)
+
+Hecho:
+- `pipeline/senales.py`: Wikipedia y autocompletado, cada uno con su estado (bien / sin datos / fallo), la fecha del
+  dato y el motivo. Wikipedia lleva ritmo (5 por segundo como mucho), reintentos en 429/5xx y un `User-Agent` con
+  `senales.contacto` (vacío = la página del repositorio). Partes de Wikipedia:
+  - visitas por día de un artículo, guardadas para siempre en `cache/senales/`; un día sin fila dentro de lo ya
+    publicado vale 0;
+  - los más vistos de un día;
+  - el mismo artículo en otros idiomas, el resumen, y la comprobación de títulos con sus redirecciones.
+
+  El autocompletado de `huecos.suggestions` pasa a usar `senales.suggest`.
+- `pipeline/olas.py`, solo mirar. Candidatos:
+  - lo nuevo en los más vistos de ayer, frente a los 30 días anteriores, en inglés y en `radar.idiomas`;
+  - las entidades de cada canal: hasta 40 artículos que saca el modelo una vez y que se comprueban en Wikipedia (el
+    que no existe se cae y se enseña). Se cambian en la página y entonces no se regeneran.
+
+  Forma de la curva: pico, ola o marea, con los umbrales de partida del plan. A quién le toca: un lote al modelo
+  con el resumen de Wikipedia, que responde canal, «ninguno» o «descartar», y un canal inventado no vale.
+  Confirmación en YouTube: 3 días en el idioma del canal y en inglés, como mucho `olas.units_per_day` (1.000) y
+  nunca por debajo de `radar.keep_for_queue`. Sin cuota, la ola sale igual, «sin mirar en YouTube».
+- Orden `python main.py --olas`; el vigilante la corre una vez al día desde `olas.hora` si `olas.enabled: true`
+  (apagado de serie). Página **Olas** del estudio (Crecer), solo del dueño. Muestra:
+  - tipo, tema, curva de 28 días, ×normal, canal y motivo del modelo (marcado como suyo);
+  - lo que hay en YouTube y la ventana, con «un vídeo largo tarda ~4 h + revisión»;
+  - de qué fuente salió cada cosa y qué falló;
+  - las Noticias del día como otra fuente, y el editor de entidades.
+
+  Todo el texto de fuera va escapado (en el mock, un título `<img onerror>` sale como texto).
+- Pruebas: `tests/test_senales.py` y `tests/test_olas.py`, con red, modelo y API falsos. La prueba con la red de verdad
+  se salta en CI (`SENALES_REAL=1` para correrla).
+
+No hecho (pasos siguientes del plan): Google Trends (`senales.trends: false`), los avisos, el botón «Hacer vídeo»,
+los candidatos de los RSS de Trends, y la decisión de nichos por idioma. Las entidades se editan en la página Olas y
+no en la tarjeta de cada canal.
+
+**No comprobado sin el servidor**:
+- cuántas olas, picos y mareas salen de verdad con los umbrales de partida;
+- si el modelo acierta al dar entidades y al repartir;
+- cuánto tarda una pasada: unos 40 artículos por canal más 25 por idioma, a 5 por segundo y solo lo que no está en
+  caché.
+
+**Parada**: el dueño mira la página una semana y dice si las olas tienen sentido antes de seguir.

@@ -30,6 +30,8 @@ from typing import Any, Callable
 LANGUAGES = ("es", "en", "pt", "de", "fr", "it", "cs", "id", "pl", "nl", "tr")
 NAMES = {"es": "español", "en": "inglés", "pt": "portugués", "de": "alemán", "fr": "francés", "it": "italiano",
          "cs": "checo", "id": "indonesio", "pl": "polaco", "nl": "neerlandés", "tr": "turco"}
+# without radar.idiomas, the six of before: the new ones spend quota only when the owner lists them
+DEFAULT_LANGUAGES = ("es", "en", "pt", "de", "fr", "it")
 MIN_RESULTS = 5            # results really in the language under this: the language is not ranked (too few to say)
 BUDGET_FILE = "out/_radar/cuota_idiomas.json"
 SEARCH_UNITS = 100
@@ -82,7 +84,7 @@ def configured(cfg: dict[str, Any]) -> list[str]:
     """`radar.idiomas` as codes. A code this module cannot read fails here, with the list of the ones it can: it used
     to be dropped without a word (cs, id, pl, nl, tr until 20-12-2026)."""
 
-    wanted = [str(l).strip().lower() for l in (cfg.get("idiomas") or LANGUAGES)]
+    wanted = [str(l).strip().lower() for l in (cfg.get("idiomas") or DEFAULT_LANGUAGES)]
     unknown = [l for l in wanted if l not in WORDS]
     if unknown:
         raise ValueError(f"radar.idiomas tiene idiomas que el programa no sabe leer: {', '.join(unknown)}. "
