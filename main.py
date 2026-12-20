@@ -1003,7 +1003,10 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
     while True:
         (root / "out").mkdir(parents=True, exist_ok=True)
         (root / "out" / "_vigilar.latido").write_text(datetime.now().isoformat(timespec="seconds"))   # web: «vigilando»
-        if (root / "out" / "_pausa").is_file():                     # paused from the web studio
+        if (root / "out" / "_pausa").is_file():                     # paused from the web studio or by the breaker
+            from pipeline import pausa
+
+            pausa.remind(root, lambda text: notify(root, text), float(cfg.get("pause_reminder_hours", 24) or 0))
             time.sleep(60)
             continue
         from pipeline import ytpause
