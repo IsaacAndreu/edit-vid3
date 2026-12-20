@@ -288,8 +288,11 @@ def is_failure(error: BaseException) -> bool:
 
     from pipeline.budget import BudgetReached
     from pipeline.sin_youtube import WaitingForYouTube
+    from pipeline.ytpause import YouTubeBlocked
 
-    if isinstance(error, (KeyboardInterrupt, Stopped, BudgetReached, WaitingForYouTube)):
+    # YouTubeBlocked: the whole queue waits (ytpause) and the video goes again when YouTube lets through — not a «❌»,
+    # not an ERROR held 6 h, not a failure for the breaker (12-12/13: blocks counted alongside real failures)
+    if isinstance(error, (KeyboardInterrupt, Stopped, BudgetReached, WaitingForYouTube, YouTubeBlocked)):
         return False
     return not out_of_credit(error)
 
@@ -1318,6 +1321,13 @@ def run_queue(*, force: set[str], until: str | None, review: bool, limit: int = 
                 from pipeline.budget import ModelRetired as ModelRetiredError
                 from pipeline.sin_youtube import WaitingForYouTube
 
+                from pipeline.ytpause import YouTubeBlocked
+
+                if isinstance(error, YouTubeBlocked):         # the queue pauses for YouTube (ytpause): a wait, not an error
+                    results.append((slug, "espera YouTube", time.monotonic() - started, str(error)))
+                    print(f"⏸ {slug}: {error}")
+                    _write_report(root, results)
+                    continue
                 if isinstance(error, WaitingForYouTube):      # short without YouTube: it waits, the rest go on
                     results.append((slug, "espera YouTube", time.monotonic() - started, str(error)))
                     print(f"⏸ {error}")
@@ -2242,6 +2252,7 @@ def main() -> None:
         sys.exit(1 if failures else 0)
     from pipeline.budget import ApiSearchesShort, BudgetReached
     from pipeline.sin_youtube import WaitingForYouTube
+    from pipeline.ytpause import YouTubeBlocked
 
     try:
         run_one(args.slug, force=set(args.force), until=args.until, review=args.review)
@@ -2250,6 +2261,9 @@ def main() -> None:
         print(f"⏸ {error}")
         wait_exit(QUOTA_EXIT)
     except WaitingForYouTube as error:         # made without YouTube it fell short: it waits for YouTube
+        print(f"⏸ {error}")
+        wait_exit(YOUTUBE_EXIT)
+    except YouTubeBlocked as error:            # YouTube blocked this connection: paused (ytpause), it waits for YouTube
         print(f"⏸ {error}")
         wait_exit(YOUTUBE_EXIT)
     except BudgetReached as error:             # the spend cap: the parallel queue stops starting videos

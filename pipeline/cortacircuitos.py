@@ -43,8 +43,8 @@ NETWORK = re.compile(r"RemoteProtocolError|peer closed connection|incomplete chu
                      r"Error code: (?:429|500|502|503|504|529)\b", re.I)
 # not the program's fault either: one video's story with little footage (judge.parar_si_rechaza, runner.py) — 12-12:
 # four gym and skating stories turned down at 60-65 % counted as «5 de 6 intentos fallaron» and paused the queue
-# 8 days with no end
-NOT_OURS = re.compile(r"No sigo descargando: el juez rechazó")
+# 8 days with no end; a YouTube block has its own pause (ytpause), which ends by itself
+NOT_OURS = re.compile(r"No sigo descargando: el juez rechazó|YouTube ha bloqueado|\bYouTubeBlocked\b")
 
 
 def _ours(path: str) -> str | None:
