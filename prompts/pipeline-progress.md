@@ -1156,3 +1156,20 @@ OpenAI retiró `gpt-5-mini` el 11-12-2026: cada llamada da 404 `model_not_found`
 - Pruebas: `tests/test_todo_claude.py`.
 
 El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del guion y el del director no se tocan.
+
+## 20-12 · Diagnóstico de la VPS (pocos o ningún vídeo): herramientas de solo lectura
+
+- `scripts/vps/estado.py` → `/tmp/estado.txt`: terminados por día (`.stages/render.json`, que sobrevive al borrado
+  del mp4), subidos (`publicado.json` → `at`, no la fecha del archivo), calendario, último intento de cada vídeo con
+  motivos agrupados (ids y ASIN normalizados; también `out/_cola.md`), reintentos programados frente a aparcados,
+  pausas y cuarentenas con su hora, piloto automático (errores de hoy frente a antiguos) y gasto por proveedor y día.
+  Prueba: `tests/test_estado_vps.py`.
+- `scripts/vps/yt_diag.sh` → `/tmp/yt.txt`: yt-dlp frente a PyPI, deno/node, pausas y cuarentenas, informe de proxy
+  de 7 días, causas de fallo de 24 h y errores del log deduplicados.
+- Sospechas del código (sin cambiar nada todavía), a confirmar con esos dos informes:
+  1. con una sola ruta de proxy, un «no eres un bot» pone toda la cola en pausa 2-3 h (cuarentena de 120 min +
+     prueba cada 60 min) y durante 72 h las búsquedas solo van por la API;
+  2. `YouTubeBlocked` cuenta como ERROR en la cola (`main.py` run_queue): suma reintentos y el tope diario, y el
+     cortacircuitos puede dejar `out/_pausa`, que no se quita sola;
+  3. un «no eres un bot» por vídeo antes del corte apunta el vídeo fuente en `.rechazados.json` (7 días sin proxy
+     residencial, 3 h con él) y las notas de esos fallos no cuentan como pasajeras (`STALE_NOTES`): planos a fallback.
