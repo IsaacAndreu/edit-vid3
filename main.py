@@ -180,6 +180,10 @@ def _parser() -> argparse.ArgumentParser:
                              "subidos a YouTube, y las descargas de cache/ sin usar en 14 días.")
     target.add_argument("--noticias", action="store_true",
                         help="Noticias del día: las historias que suben ahora en tus nichos → out/_radar/noticias.json.")
+    target.add_argument("--sonda-senales", action="store_true",
+                        help="Prueba 20 veces cada fuente de señales (Wikipedia, Google Trends, autocompletado, «más "
+                             "populares»), sin proxy y por el proxy: cuántas responden y cuánto tardan → "
+                             "out/_senales/sonda.txt. Solo lee (11 unidades de API).")
     target.add_argument("--mi-canal", metavar="CANAL",
                         help="Análisis de tu canal de YouTube de ese perfil (canales/<CANAL>.yaml) → out/_canal/<CANAL>.json.")
     return parser
@@ -2076,6 +2080,13 @@ def main() -> None:
         after = shutil.disk_usage(PROJECT_ROOT).free / 1e9
         print(f"Vídeos subidos: {gb:.1f} GB liberados · temporales de vídeos terminados: {work:.1f} GB · "
               f"libre: {before:.0f} GB → {after:.0f} GB")
+        return
+    if args.sonda_senales:
+        from pipeline import sonda_senales
+
+        path = sonda_senales.run(PROJECT_ROOT)
+        print(path.read_text("utf-8"))
+        print(f"Guardado en {path}")
         return
     if args.noticias:
         from pipeline import noticias
