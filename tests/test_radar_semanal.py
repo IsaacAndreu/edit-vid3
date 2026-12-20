@@ -113,7 +113,8 @@ def test_a_week_finds_the_ocean_niche_from_three_new_channels(root):
     assert niche["channels"] == ["UCfossil0000000000000000", "UCblackwater000000000000", "UCdepththeory00000000000"]
     f = niche["figures"]
     assert f["channelCount"] == 3 and f["strong"] and f["videos"] == 25 and f["minutes"] == 15.0
-    assert f["median"] == 730_000                                         # the median of the three channels' medians (730, 730, 700)
+    # the median of the three channels' medians (720, 720, 700), each without its video of 5 days ago (too young)
+    assert f["median"] == 720_000
     assert niche["trend"]["label"] == "nuevo" and niche["pattern"].startswith("Why You'd")
     assert state["units"] == api.used and api.used < 300
 
@@ -179,5 +180,5 @@ def test_the_studio_page_reads_the_week_and_imports_channels(root):
     assert page["current"]["done"] and page["week"]["niches"][0]["figures"]["channelCount"] == 3
     assert page["watch"]["cuenta"] == 3 and "UCfossil0000000000000000" in page["week"]["channels"]
     got = rs.import_text(root, "https://www.youtube.com/@NuevoCanal y UCfossil0000000000000000")
-    assert got == {"found": 2, "added": 1, "watched": got["watched"]}            # the one already watched is not added twice
+    assert got == {"found": 2, "added": 1, "passing": None, "watched": got["watched"]}            # the one already watched is not added twice
     assert web.partner_may(root, ["gimnasia"], "GET", "/api/radar-semanal") is False   # the owner's only

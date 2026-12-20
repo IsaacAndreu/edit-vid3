@@ -2198,7 +2198,8 @@ def main() -> None:
         from pipeline import radar_semanal
 
         got = radar_semanal.import_text(PROJECT_ROOT, Path(args.importar_canales).read_text("utf-8", errors="replace"))
-        print(f"{got['found']} canales en el archivo · {got['added']} nuevos · {got['watched']} en vigilancia")
+        passing = "" if got.get("passing") is None else f" · {got['passing']} pasan los mínimos con sus propios números"
+        print(f"{got['found']} canales en el archivo · {got['added']} nuevos{passing} · {got['watched']} en vigilancia")
         return
     if args.radar:
         from pipeline import radar

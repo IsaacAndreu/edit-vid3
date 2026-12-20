@@ -715,7 +715,11 @@ radar:                             # radar de competencia diario (estudio → Co
   # semanal_min_minutos: 7         # …(de al menos estos minutos)…
   # semanal_min_mediana: 50000     # …con esta MEDIANA de visitas…
   # semanal_max_subs: 300000       # …y menos de estos suscriptores
-  # semanal_max_vigilados: 1500    # canales medidos por semana como mucho (≈ 2 unidades cada uno)
+  # semanal_max_vigilados: 1500    # canales medidos por semana como mucho (≈ 2 unidades cada uno), por turnos:
+  #                                  primero los que llevan más tiempo sin mirar
+  # semanal_min_dias: 7            # la mediana deja fuera los vídeos con menos días que esto (aún sin sus visitas)
+  # Las listas CSV de referencias/radar/ (con columna channel_id) se leen solas en cada pasada, sin gastar cuota:
+  # out/_radar/lista.json las agrupa por categoría y etiqueta; las que no pasan los mínimos no se miden nunca
 
 mychannel:                         # análisis de tu canal (estudio → Mi canal; tu canal en Ajustes)
   timezone: Europe/Madrid

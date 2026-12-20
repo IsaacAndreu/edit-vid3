@@ -32,6 +32,8 @@ Result: out/_radar/semanal/<año>-W<semana>.json; the list: out/_radar/vigilados
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 import statistics
@@ -44,6 +46,13 @@ from .context import RunContext
 
 FOLDER = Path("out") / "_radar" / "semanal"
 WATCH = Path("out") / "_radar" / "vigilados.json"
+LISTS = Path("referencias") / "radar"          # CSVs of channel lists (a niche tool's export): read on every pass
+LIST_REPORT = Path("out") / "_radar" / "lista.json"
+# columns of such a CSV kept with the channel (F6: they used to be thrown away on import)
+LIST_COLUMNS = ("title", "username", "created", "first_video", "last_video", "subscribers", "total_videos",
+                "median_views", "avg_minutes", "uploads_per_week", "rpm_estimate", "outlier_score", "category", "tags",
+                "ai_channel", "quality")
+RARE = ("viejo", "grande", "otro_idioma", "subs_ocultos")   # checked every 4 weeks, not every week
 STAGE = "radar"
 
 SEEDS = ["what would happen if", "why you'd never want to", "how long would you survive", "what did ancient people",
@@ -92,8 +101,15 @@ def _date(text: str) -> datetime | None:
 
 
 def _months_ago(text: str, now: datetime) -> float | None:
+    days = _days_ago(text, now)
+    return days / 30.44 if days is not None else None
+
+
+def _days_ago(text: str, now: datetime) -> float | None:
     when = _date(text)
-    return (now - when).days / 30.44 if when else None
+    if when and when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return (now - when).total_seconds() / 86400 if when else None
 
 
 CHANNEL_ID = re.compile(r"\b(UC[A-Za-z0-9_-]{22})\b")
@@ -132,15 +148,153 @@ def add(watch: dict[str, Any], ids: list[str], source: str, now: datetime) -> in
     return added
 
 
+def _number(value: Any) -> float | None:
+    try:
+        return float(str(value).replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def table_rows(text: str) -> list[dict[str, Any]]:
+    """The rows of a CSV with a channel_id column (a niche tool's export), with the columns worth keeping. [] for any
+    other text (a pasted list of links: parse_channels reads it)."""
+
+    head = text.lstrip("\ufeff").split("\n", 1)[0]
+    if "channel_id" not in head:
+        return []
+    rows = []
+    for raw in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+        cid = str(raw.get("channel_id") or "").strip()
+        if not CHANNEL_ID.fullmatch(cid):
+            continue
+        row: dict[str, Any] = {"id": cid}
+        for column in LIST_COLUMNS:
+            value = str(raw.get(column) or "").strip()
+            if column in ("title", "username", "created", "first_video", "last_video", "category", "quality"):
+                row[column] = value[:120]
+            elif column == "tags":
+                row[column] = [t.strip()[:40] for t in value.split("|") if t.strip()][:12]
+            elif column == "ai_channel":
+                row[column] = value.lower() == "true" if value else None
+            else:
+                row[column] = _number(value)
+        rows.append(row)
+    return rows
+
+
+def list_passes(row: dict[str, Any], cfg: dict[str, Any], now: datetime) -> tuple[bool, str]:
+    """The weekly minimums with the list's OWN numbers (no quota): new, enough videos, long enough, a high MEDIAN,
+    not big. (passes, why not)."""
+
+    months = float(cfg.get("semanal_meses", 18))
+    created, first = _months_ago(row.get("created", ""), now), _months_ago(row.get("first_video", ""), now)
+    if not ((created is not None and created <= months) or (created is None and first is not None and first <= months)):
+        return False, "viejo"
+    if (row.get("subscribers") or 0) >= int(cfg.get("semanal_max_subs", 300_000)):
+        return False, "grande"
+    if (row.get("total_videos") or 0) < int(cfg.get("semanal_min_largos", 5)):
+        return False, "pocos vídeos"
+    if (row.get("avg_minutes") or 0) < float(cfg.get("semanal_min_minutos", 7)):
+        return False, "vídeos cortos"
+    if (row.get("median_views") or 0) < int(cfg.get("semanal_min_mediana", 50_000)):
+        return False, "mediana baja"
+    return True, ""
+
+
+def _cfg(root: Path) -> dict[str, Any]:
+    try:
+        return RunContext.create("_radar", root=root).section("radar")
+    except Exception:                                  # no config.yaml (tests)
+        return {}
+
+
+def add_rows(watch: dict[str, Any], rows: list[dict[str, Any]], source: str, cfg: dict[str, Any], now: datetime) -> int:
+    """A list's channels with their columns. One that fails the minimums by its own numbers is kept, marked
+    «no_pasa_lista», and never measured (no quota spent on it); one that passes goes first in the queue."""
+
+    added = 0
+    for row in rows:
+        passes, why = list_passes(row, cfg, now)
+        entry = watch["channels"].get(row["id"])
+        if entry is None:
+            entry = watch["channels"][row["id"]] = {"id": row["id"], "source": source, "added": now.date().isoformat(),
+                                                    "status": "nuevo"}
+            added += 1
+        entry["lista"] = {**{k: v for k, v in row.items() if k != "id"}, "pasa": passes, "porQue": why or None,
+                          "fuente": source}
+        if not passes and entry.get("status") in ("nuevo", "no_pasa_lista"):
+            entry["status"] = "no_pasa_lista"
+        elif passes and entry.get("status") == "no_pasa_lista":
+            entry["status"] = "nuevo"
+        entry.setdefault("title", row.get("title", ""))
+    return added
+
+
 def import_text(root: Path, text: str, source: str = "importado", now: datetime | None = None) -> dict[str, Any]:
-    """«Importar una lista»: the channels in a pasted text or a CSV, into the watch list (measured on the next pass)."""
+    """«Importar una lista»: the channels in a pasted text or a CSV, into the watch list (measured on the next pass).
+    A CSV with a channel_id column keeps its columns and is filtered by its own numbers."""
 
     now = now or datetime.now(timezone.utc)
     watch = load_watch(root)
-    found = parse_channels(text)
-    added = add(watch, found, source, now)
+    rows = table_rows(text)
+    if rows:
+        added = add_rows(watch, rows, source, _cfg(root), now)
+        found, passing = len(rows), sum(1 for r in rows if watch["channels"][r["id"]]["lista"]["pasa"])
+    else:
+        found_ids = parse_channels(text)
+        added, found, passing = add(watch, found_ids, source, now), len(found_ids), None
     _write(root / WATCH, watch)
-    return {"found": len(found), "added": added, "watched": len(watch["channels"]) + len(watch["pending"])}
+    _write(root / LIST_REPORT, list_report(watch))
+    return {"found": found, "added": added, "passing": passing,
+            "watched": len(watch["channels"]) + len(watch["pending"])}
+
+
+def read_lists(root: Path, watch: dict[str, Any], cfg: dict[str, Any], now: datetime) -> int:
+    """The CSVs in referencias/radar/ not read yet (or changed since): into the watch list, no quota."""
+
+    seen = watch.setdefault("lists", {})
+    added = 0
+    for path in sorted((root / LISTS).glob("*.csv")):
+        stamp = f"{path.stat().st_size}-{int(path.stat().st_mtime)}"
+        if seen.get(path.name) == stamp:
+            continue
+        rows = table_rows(path.read_text("utf-8", errors="replace"))
+        added += add_rows(watch, rows, f"lista {path.name}", cfg, now)
+        seen[path.name] = stamp
+    return added
+
+
+def list_report(watch: dict[str, Any]) -> dict[str, Any]:
+    """The imported lists without spending quota (F6): how many pass the minimums by their own numbers, why the
+    rest do not, and the passing ones grouped by category and by tag, each group with its channels' median."""
+
+    rows = [c for c in watch["channels"].values() if c.get("lista")]
+    passing = [c for c in rows if c["lista"].get("pasa")]
+    why: dict[str, int] = {}
+    for c in rows:
+        if not c["lista"].get("pasa"):
+            why[c["lista"].get("porQue") or "?"] = why.get(c["lista"].get("porQue") or "?", 0) + 1
+
+    def grouped(keys: Callable[[dict[str, Any]], list[str]]) -> list[dict[str, Any]]:
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for c in passing:
+            for k in keys(c):
+                groups.setdefault(k, []).append(c)
+        out = []
+        for name, members in groups.items():
+            medians = [m["lista"].get("median_views") or 0 for m in members]
+            out.append({"name": name, "channels": len(members), "median": int(statistics.median(medians)),
+                        "newest": max((m["lista"].get("created") or "" for m in members), default="") or None,
+                        "top": [{"id": m["id"], "title": m["lista"].get("title"), "median": m["lista"].get("median_views"),
+                                 "subscribers": m["lista"].get("subscribers"), "created": m["lista"].get("created")}
+                                for m in sorted(members, key=lambda m: -(m["lista"].get("median_views") or 0))[:5]]})
+        return sorted(out, key=lambda g: (-g["channels"], -g["median"]))
+
+    return {"rows": len(rows), "passing": len(passing), "why": dict(sorted(why.items(), key=lambda kv: -kv[1])),
+            "byCategory": grouped(lambda c: [c["lista"].get("category") or "sin categoría"])[:40],
+            "byTag": [g for g in grouped(lambda c: list(dict.fromkeys(c["lista"].get("tags") or []))) if g["channels"] >= 3][:60],
+            "note": "Con los números de la propia lista (no medidos aquí): sirven para filtrar y agrupar sin gastar "
+                    "cuota; el radar mide después los que pasan."}
 
 
 # --- one channel ---------------------------------------------------------------------------------------------------
@@ -161,8 +315,13 @@ def evaluate(channel: dict[str, Any], videos: list[dict[str, Any]], cfg: dict[st
     """The channel's figures from its latest uploads, and whether it counts."""
 
     min_seconds = 60 * float(cfg.get("semanal_min_minutos", 7))
-    long = [v for v in videos if v.get("duration", 0) >= min_seconds and v.get("live", "none") == "none"]
-    views = sorted(v["views"] for v in long)
+    # a finished live is no long video (F7): «live» says none once it ended, «wasLive» tells
+    long = [v for v in videos if v.get("duration", 0) >= min_seconds and v.get("live", "none") == "none"
+            and not v.get("wasLive")]
+    # the median leaves out the videos too young to have their views (uploaded today counted as 0: F7)
+    young = float(cfg.get("semanal_min_dias", 7))
+    grown = [v for v in long if (_days_ago(v.get("published", ""), now) or 0) >= young]
+    views = sorted(v["views"] for v in grown)
     median = int(statistics.median(views)) if views else 0
     seen_all = channel.get("videoCount") is not None and len(videos) >= int(channel.get("videoCount") or 0)
     first = min((v["published"] for v in videos), default="") if seen_all and videos else ""
@@ -171,13 +330,17 @@ def evaluate(channel: dict[str, Any], videos: list[dict[str, Any]], cfg: dict[st
     created = _months_ago(channel.get("created", ""), now)
     started = _months_ago(first, now) if first else None
     months = float(cfg.get("semanal_meses", 18))
-    new = (created is not None and created <= months) or (started is not None and started <= months)
+    # created is what counts when known: a 2015 channel with eight visible videos from this year is not new (F7);
+    # the first video only decides when the creation date is missing
+    new = (created is not None and created <= months) or (created is None and started is not None and started <= months)
+    restarted = created is not None and created > months and started is not None and started <= months
     subs = channel.get("subscribers")
     lang = english(videos)
     figures = {
         "title": channel.get("title", ""), "handle": channel.get("handle", ""), "created": channel.get("created", ""),
         "firstVideo": first or None, "subscribers": subs, "videoCount": channel.get("videoCount"),
-        "uploads": channel.get("uploads", ""), "long": len(long), "median": median, "max": views[-1] if views else 0,
+        "uploads": channel.get("uploads", ""), "long": len(long), "median": median, "medianOf": len(grown),
+        "max": max((v["views"] for v in long), default=0), "restarted": restarted,
         "perWeek": round(len(long) / weeks, 1) if len(dates) > 1 else None,
         "minutes": round(statistics.median(v["duration"] for v in long) / 60, 1) if long else None,
         "lastUpload": max((v["published"] for v in videos), default="") or None, "new": new, "english": lang,
@@ -187,11 +350,13 @@ def evaluate(channel: dict[str, Any], videos: list[dict[str, Any]], cfg: dict[st
     floor = int(cfg.get("semanal_min_mediana", 50_000))
     if lang is False:
         status = "otro_idioma"
-    elif subs is not None and subs >= int(cfg.get("semanal_max_subs", 300_000)):
+    elif subs is None:
+        status = "subs_ocultos"         # hidden subscribers used to pass the «under 300 000» filter (F7)
+    elif subs >= int(cfg.get("semanal_max_subs", 300_000)):
         status = "grande"
     elif not new:
         status = "viejo"
-    elif len(long) >= int(cfg.get("semanal_min_largos", 5)) and median >= floor:
+    elif len(grown) >= int(cfg.get("semanal_min_largos", 5)) and median >= floor:
         status = "cuenta"
     elif figures["max"] >= floor:
         status = "exito_suelto"         # one video exploded: watched, not a niche
@@ -203,9 +368,9 @@ def evaluate(channel: dict[str, Any], videos: list[dict[str, Any]], cfg: dict[st
 def due(entry: dict[str, Any], week: str, now: datetime) -> bool:
     """Checked this week already? Old, big or other-language channels only every 4 weeks (they rarely change)."""
 
-    if entry.get("week") == week:
+    if entry.get("week") == week or entry.get("status") == "no_pasa_lista":
         return False
-    if entry.get("status") in ("viejo", "grande", "otro_idioma") and entry.get("checked"):
+    if entry.get("status") in RARE and entry.get("checked"):
         when = _date(entry["checked"])
         return when is None or (now - when).days >= 28
     return True
@@ -301,13 +466,32 @@ def resolve_pending(api: Any, watch: dict[str, Any], purse: Purse, now: datetime
             add(watch, [channel["id"]], "pegado", now)
 
 
-def refresh(api: Any, cfg: dict[str, Any], watch: dict[str, Any], week: str, purse: Purse, now: datetime) -> int:
-    """This week's figures of every channel due, as far as the purse goes. How many are still due."""
+def order(watch: dict[str, Any], week: str, now: datetime) -> list[str]:
+    """The channels due, longest without a look first (never looked at = first of all), and among those the ones a
+    list says pass the minimums (F5: it measured the same first `semanal_max_vigilados` every week)."""
+
+    entries = [(cid, e) for cid, e in watch["channels"].items() if due(e, week, now)]
+    entries.sort(key=lambda kv: (kv[1].get("checked") or "", 0 if (kv[1].get("lista") or {}).get("pasa") else 1))
+    return [cid for cid, _ in entries]
+
+
+def refresh(api: Any, cfg: dict[str, Any], watch: dict[str, Any], week: str, purse: Purse, now: datetime,
+            save: Callable[[], None] = lambda: None) -> int:
+    """This week's figures of the channels due (up to `semanal_max_vigilados`, in rotation), as far as the purse
+    goes; saved after every batch. A channel that gives an error is noted and skipped this week: it no longer stops
+    the pass for good (F5). How many of this week's are still due."""
 
     from .ytapi import NoKeysLeft
 
     most = int(cfg.get("semanal_max_vigilados", 1500))
-    due_ids = [cid for cid, e in watch["channels"].items() if due(e, week, now)][:most]
+    due_ids = order(watch, week, now)[:most]
+
+    def left() -> int:
+        return len([c for c in due_ids if due(watch["channels"][c], week, now)])
+
+    def failed(entry: dict[str, Any], error: Exception) -> None:
+        entry.update(error=f"{type(error).__name__}: {str(error)[:160]}", week=week, checked=now.isoformat(timespec="seconds"))
+
     for start in range(0, len(due_ids), 50):
         batch = due_ids[start:start + 50]
         if not purse.can(1 + 2 * len(batch)):
@@ -316,6 +500,11 @@ def refresh(api: Any, cfg: dict[str, Any], watch: dict[str, Any], week: str, pur
             infos = {c["id"]: c for c in api.channels(batch)}
         except NoKeysLeft:
             break
+        except Exception as error:                     # the whole batch refused: noted, the next batch goes on
+            for cid in batch:
+                failed(watch["channels"][cid], error)
+            save()
+            continue
         for cid in batch:
             entry = watch["channels"][cid]
             info = infos.get(cid)
@@ -332,17 +521,24 @@ def refresh(api: Any, cfg: dict[str, Any], watch: dict[str, Any], week: str, pur
                              week=week, checked=now.isoformat(timespec="seconds"))
                 continue
             if not purse.can(2):
-                return len([c for c in due_ids if due(watch["channels"][c], week, now)])
+                save()
+                return left()
             try:
                 videos = api.uploads(info["uploads"], 50) if info.get("uploads") else []
+                figures = evaluate(info, videos, cfg, now)
             except NoKeysLeft:
-                return len([c for c in due_ids if due(watch["channels"][c], week, now)])
-            figures = evaluate(info, videos, cfg, now)
+                save()
+                return left()
+            except Exception as error:
+                failed(entry, error)
+                continue
+            entry.pop("error", None)
             history = dict(entry.get("history") or {})
             history[week] = {"median": figures["median"], "long": figures["long"], "subscribers": figures["subscribers"]}
             entry.update(figures, history=dict(sorted(history.items())[-12:]), week=week,
                          checked=now.isoformat(timespec="seconds"))
-    return len([c for c in due_ids if due(watch["channels"][c], week, now)])
+        save()
+    return left()
 
 
 # --- niche-formulas ------------------------------------------------------------------------------------------------
@@ -497,8 +693,17 @@ def run(root: Path, *, api: Any = None, ask: Callable[..., dict[str, Any]] | Non
         state["grown"] = grow(root, api, cfg, watch, purse, now)
         print(f"   Radar semanal: lista de vigilancia +{sum(state['grown'].values())} canales "
               f"({', '.join(f'{k} {v}' for k, v in state['grown'].items())})")
+    listed = read_lists(root, watch, cfg, now)
+    if listed:
+        print(f"   Radar semanal: +{listed} canales de las listas de {LISTS}")
+    _write(root / LIST_REPORT, list_report(watch))
     resolve_pending(api, watch, purse, now)
-    left = refresh(api, cfg, watch, week, purse, now)
+
+    def save() -> None:                                # after every batch: a crash keeps what was measured and spent
+        _write(root / WATCH, watch)
+        _write(path, {**state, "units": int(state.get("units", 0)) + purse.spent_now()})
+
+    left = refresh(api, cfg, watch, week, purse, now, save)
     _write(root / WATCH, watch)
     purse.close()
     state.update(left=left, watched=len(watch["channels"]), updated=now.isoformat(timespec="seconds"))
@@ -532,7 +737,8 @@ def report(root: Path) -> dict[str, Any]:
     for c in watch["channels"].values():
         summary[c.get("status", "nuevo")] = summary.get(c.get("status", "nuevo"), 0) + 1
     return {"current": {k: current.get(k) for k in ("week", "done", "left", "units", "watched", "updated", "grown")},
-            "week": done, "weeks": weeks, "watch": summary, "pending": len(watch["pending"])}
+            "week": done, "weeks": weeks, "watch": summary, "pending": len(watch["pending"]),
+            "list": _read(root / LIST_REPORT)}
 
 
 # --- when ----------------------------------------------------------------------------------------------------------

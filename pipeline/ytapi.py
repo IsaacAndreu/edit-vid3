@@ -339,6 +339,8 @@ class YouTubeAPI:
             "duration": parse_duration(item.get("contentDetails", {}).get("duration")),
             "definition": item.get("contentDetails", {}).get("definition", ""),   # "hd" = 720p or more
             "live": snippet.get("liveBroadcastContent", "none"),
+            # a finished live says «none» above: only liveStreamingDetails tells it was one (same call, same unit)
+            "wasLive": bool(item.get("liveStreamingDetails")),
             "views": int(stats.get("viewCount", 0)), "likes": int(stats.get("likeCount", 0)),
             "comments": int(stats.get("commentCount", 0)),
             "thumbnail": (thumbs.get("medium") or thumbs.get("high") or thumbs.get("default") or {}).get("url", ""),
@@ -359,14 +361,14 @@ class YouTubeAPI:
     def videos(self, ids: list[str]) -> list[dict[str, Any]]:
         out = []
         for start in range(0, len(ids), 50):
-            data = self.get("videos", {"part": "snippet,statistics,contentDetails,status", "id": ",".join(ids[start:start + 50])})
+            data = self.get("videos", {"part": "snippet,statistics,contentDetails,status,liveStreamingDetails", "id": ",".join(ids[start:start + 50])})
             out += [self.video_row(item) for item in (data.get("items") or [])]
         return out
 
     def popular(self, region: str, count: int = 50, category: str = "") -> list[dict[str, Any]]:
         """The country's «most popular» chart right now (videos.list chart=mostPopular): 1 unit per 50."""
 
-        params: dict[str, Any] = {"part": "snippet,statistics,contentDetails,status", "chart": "mostPopular",
+        params: dict[str, Any] = {"part": "snippet,statistics,contentDetails,status,liveStreamingDetails", "chart": "mostPopular",
                                   "regionCode": region.upper(), "maxResults": max(1, min(50, count))}
         if category:
             params["videoCategoryId"] = category
