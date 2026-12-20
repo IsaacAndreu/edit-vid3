@@ -686,6 +686,9 @@ radar:                             # radar de competencia diario (estudio → Co
   alert_days: 3                    # …de como mucho 3 días…
   alerts_per_day: 2                # …y 2 avisos al día como máximo (nunca el mismo dos veces)
   queries: 3                       # búsquedas del nicho (lab.queries) por canal (~200 unidades de API cada una)
+  units_per_day: 5000              # tope de unidades de API del radar diario entero (canales, nichos, huecos, noticias);
+                                   # nunca por debajo de keep_for_queue. Los canales van por turnos: lo que no cabe hoy,
+                                   # mañana primero. 0 = sin tope propio (solo keep_for_queue)
   videos_per_competitor: 30
   keep: 20                         # vídeos que se guardan por canal
   new_niches: 1                    # nichos cercanos nuevos por canal, medidos en YouTube

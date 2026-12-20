@@ -1227,3 +1227,23 @@ Decisiones (paso 0 cerrado):
   Queda solo como salida de reserva si un día Google responde 429 al servidor, y apagado de serie.
 - Los términos de prueba checo y polaco no tienen volumen en YouTube: en los idiomas pequeños Trends dará vacío a
   menudo; ahí manda Wikipedia.
+
+## Olas y nichos por idioma · paso 1, bloque F puntos 1 a 8 (20-12-2026)
+
+| Punto | Estado | Test |
+|---|---|---|
+| F1 idiomas nuevos | hecho: cs, id, pl, nl, tr en `idiomas.LANGUAGES`; `configured()` falla con la lista si llega otro código. El idioma de un título sale de palabras frecuentes, letras propias de cada idioma y trozos típicos; otra escritura (cirílico, árabe…) es «otro». Un título sin pistas («Abissi documentario») queda «desconocido»: no cuenta como de otro idioma, y en la competencia del mes cuentan los desconocidos que llevan una palabra de la búsqueda traducida | `tests/test_idiomas_bloque_f.py` |
+| F2 idioma sin resultados en «doblar» | hecho: con menos de 5 resultados reconocidos el idioma sale como «sin resultados reconocidos» o «pocos resultados», sin hueco, y nunca se ordena (ni en Empezar ni en Doblar; en Doblar va a «pendientes» con su motivo). Los «sin demanda» siguen en la lista con su nota baja, como antes | ídem |
+| F3 «Empezar en español» con vídeos en inglés | hecho: `huecos.measure` cuenta solo los vídeos en español (y el inglés, en inglés); con menos de 5, «pocos resultados en el idioma», nota 0 | ídem, y `tests/test_huecos.py` (sus vídeos de mentira ya llevan idioma) |
+| F4 original doblado | hecho: `idiomas.signals` guarda audio, metadatos y título por separado; `classify` separa «nativo» y «doblado» (audio de otro idioma con título en este). Cada medida guarda cuántos doblados hay, su mediana y ejemplos con las tres señales | ídem |
+| F5 radar semanal por turnos | hecho: primero lo que lleva más tiempo sin mirar (y, entre lo nunca mirado, lo que una lista da por bueno); guarda la lista y la cuota tras cada lote; un canal o un lote con error se apunta (`error`) y la pasada sigue | `tests/test_radar_semanal_bloque_f.py` |
+| F6 la lista de 2.596 canales | hecho: cada pasada lee los CSV de `referencias/radar/` (con columna channel_id) y guarda sus columnas; con sus propios números se filtra y se agrupa por categoría y etiqueta en `out/_radar/lista.json`, sin cuota. Lo que no pasa queda «no_pasa_lista» y no se mide. **Pasan 583, no 674**: la revisión contó como nuevos 91 canales creados hace años con vídeos recientes, que F7 dice que no lo son | ídem |
+| F7 `evaluate` | hecho: la mediana deja fuera los vídeos de menos de `semanal_min_dias` (7); los directos terminados no cuentan (`wasLive`, de `liveStreamingDetails` en la misma llamada, misma unidad); la fecha de creación manda cuando se sabe (`restarted` marca el canal antiguo con vídeos nuevos); suscriptores ocultos → «subs_ocultos», no pasa | ídem |
+| F8 tope del radar diario | hecho: `radar.units_per_day` (5.000 de serie) para todo el radar diario, nunca por debajo de `keep_for_queue`, con un guardián en `YouTubeAPI.get` que no toca a nadie más; los canales van por turnos (`out/_radar/turnos.json`). `publishedAfter` va al día: la caché de búsquedas acierta | `tests/test_radar_tope_dia.py` |
+
+**Cambia en el servidor**: el radar diario gastará como mucho 5.000 unidades (antes, sin tope); si es poco o mucho,
+`radar.units_per_day`. La primera pasada tras desplegar no acierta en la caché de `videos` (la consulta pide ahora
+`liveStreamingDetails`): una vez, el coste normal de esas llamadas.
+
+**No comprobado sin el servidor**: cuánto del radar diario cabe en 5.000 unidades con los 37 perfiles; cuántos
+títulos reales quedan «desconocidos» en cada idioma nuevo (la detección se probó con títulos escritos a mano).

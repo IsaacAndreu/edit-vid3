@@ -35,6 +35,23 @@ class NoKeysLeft(RuntimeError):
     pass
 
 
+def daily_cap(api: "YouTubeAPI", cap: int, keep: int, who: str = "el radar") -> Any:
+    """A guard for `api.guard`: at most `cap` units from now on (0 = no cap of its own) and never below `keep` units of
+    the day's quota. Over either, NoKeysLeft — every caller already stops cleanly on it. Its message says «Cuota»."""
+
+    start = int(api.quota().get("used", 0))
+
+    def guard(endpoint: str, units: int) -> None:
+        quota = api.quota()
+        spent = int(quota.get("used", 0)) - start
+        if cap and spent + units > cap:
+            raise NoKeysLeft(f"Cuota de {who} de hoy agotada: {spent} de {cap} unidades (radar.units_per_day)")
+        if int(quota.get("left", 0)) - units < keep:
+            raise NoKeysLeft(f"Cuota: {who} para aquí para dejar {keep} unidades a la cola (radar.keep_for_queue)")
+
+    return guard
+
+
 
 
 def _write(path: Path, text: str) -> None:
@@ -143,6 +160,9 @@ class YouTubeAPI:
         self.dir = ctx.cache_dir / "ytapi"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.session = session or requests.Session()
+        # guard(endpoint, units) before any call that spends (cache hits cost nothing): raises NoKeysLeft to stop a
+        # caller at its own daily cap (radar.units_per_day: the daily radar had none, 27-11)
+        self.guard: Any = None
 
     # ---- quota ---------------------------------------------------------------------------------
     def _locked(self):
@@ -212,6 +232,8 @@ class YouTubeAPI:
             except ValueError:
                 pass
         cost = COST.get(endpoint, 1)
+        if self.guard is not None:
+            self.guard(endpoint, cost)
         for key in self.keys:
             kid = self._key_id(key)
             with self._locked():
@@ -310,8 +332,9 @@ class YouTubeAPI:
         params: dict[str, Any] = {"part": "id", "type": "video", "q": query, "maxResults": max(1, min(50, max_results)),
                                   "order": order}
         if days:
+            # to the day: with seconds the cache never hit twice (F8); a search a day keeps the same key
             after = datetime.now(timezone.utc) - timedelta(days=days)
-            params["publishedAfter"] = after.strftime("%Y-%m-%dT%H:%M:%SZ")
+            params["publishedAfter"] = after.strftime("%Y-%m-%dT00:00:00Z")
         if duration in ("short", "medium", "long"):
             params["videoDuration"] = duration
         if language:

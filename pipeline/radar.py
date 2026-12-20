@@ -101,6 +101,16 @@ def channels(root: Path) -> list[str]:
     return sorted(p.stem for p in (root / "canales").glob("*.yaml"))
 
 
+TURNS = "turnos.json"          # out/_radar/: the day each channel was last measured whole
+
+
+def in_turn(names: list[str], turns: dict[str, str]) -> list[str]:
+    """Never measured first, then the ones measured longest ago (F8: with a cap, the last profiles in the list
+    were never reached)."""
+
+    return sorted(names, key=lambda n: (turns.get(n) or "", n))
+
+
 def latest(root: Path) -> dict[str, Any] | None:
     days = sorted((root / FOLDER).glob("20*.json"))
     return _read(days[-1]) if days else None
@@ -228,6 +238,10 @@ def run(root: Path, *, force: bool = False) -> Path:
     api = YouTubeAPI(base)
     if not api.keys:
         raise SystemExit("El radar necesita YOUTUBE_API_KEY en .env")
+    from .ytapi import daily_cap
+
+    # F8: with 37 profiles the radar spent 18 000-30 000 units a day and could leave the queue without searches
+    api.guard = daily_cap(api, int(cfg.get("units_per_day", 5000)), int(cfg.get("keep_for_queue", 3000)), "el radar")
     seen = _seen_before(root, today)
     report: dict[str, Any] = {"date": today, "started": datetime.now().isoformat(timespec="seconds"), "channels": {}}
     if cfg.get("rising", True):                    # small channels with far more views than subscribers, first
@@ -242,7 +256,8 @@ def run(root: Path, *, force: bool = False) -> Path:
     measured = niches(root)
     known = [n["name"] for n in measured] + [n["query"] for n in measured]
     out_of_quota = False
-    for name in channels(root):
+    turns = _read(root / FOLDER / TURNS) or {}
+    for name in in_turn(channels(root), turns):     # the ones measured longest ago first: the cap rotates them
         ctx = RunContext.create("_radar", root=root, channel=name)
         print(f"Radar · {name}")
         info = channel_radar(ctx, api, cfg)
@@ -250,6 +265,9 @@ def run(root: Path, *, force: bool = False) -> Path:
             video["new"] = video["id"] not in seen
         report["channels"][name] = info
         out_of_quota = any("Cuota" in e for e in info["errors"])
+        if not out_of_quota:
+            turns[name] = today
+            _write(root / FOLDER / TURNS, turns)
         known += [str(n) for n in ctx.section("ideas").get("niches", [])] + [str(q) for q in ctx.section("lab").get("queries", [])]
         if out_of_quota:
             break
