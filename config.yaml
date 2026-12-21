@@ -45,7 +45,7 @@ planner:
   chapter_titles: false      # false: ningún rótulo de capítulo en pantalla (cortaban el ritmo: un título y una pausa
                              # cada pocos minutos) y nunca falla un vídeo porque el modelo no dé capítulos válidos; tampoco
                              # se escriben «## » en los guiones nuevos. true en un canal para volver a tenerlos.
-  model: claude-haiku-5-5    # quien planifica los planos (y casi todos los textos: títulos, ideas, gráficos…).
+  model: claude-haiku-5-5    # quien planifica los planos (y muchos textos: gráficos, descripción…; ideas y títulos: creativo).
                              # claude-haiku-5-5 (barato), claude-sonnet-5-5 (~20× más caro), deepseek-flash (LLM_API_KEY)
   effort: none               # Claude: low | medium | high; none = no se manda (Haiku). El planner ya no lo usa (13-12):
                              # va por claude_effort; lo siguen heredando las secciones de texto sin modelo propio
@@ -73,8 +73,13 @@ planner:
   #                          ambiente, siempre pasado por el juez (una llamada más por plano así).
 
 guion:                             # borradores y arreglos de guion (sin esto, el modelo por defecto: DeepSeek)
-  model: claude-sonnet-5-5
+  model: claude-opus-5-6           # 21-12: antes claude-sonnet-5-5 (la mitad de precio por token)
   effort: medium
+  retencion: true                  # reglas de retención al escribir guiones (pipeline/organizar.py); false = como antes
+
+creativo:                          # lo que decide el clic: ideas, títulos, textos de miniatura y revisión del gancho
+  model: claude-opus-5-6           # 21-12: antes el del planner (Haiku). Sin `model`, vuelve a ser el del planner
+  effort: medium                   # low | medium | high
 
 pacing:                            # ritmo que respira (planner): planos más largos en lo emotivo, rápidos en la acción
   enabled: true                    # cambiarlo no rehace los vídeos ya planificados (python main.py --slug X --force planner)
@@ -669,6 +674,7 @@ anthropic:                         # Claude (ANTHROPIC_API_KEY): precios en $/mi
       {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125,
        long_context: {above_tokens: 100000, input: 0.50, output: 2.50, cache_read: 0.05, cache_write: 0.625}}
     claude-sonnet-5-5: {input: 2.0, output: 10.0, cache_read: 0.10, cache_write: 2.5}
+    claude-opus-5-6: {input: 4.0, output: 20.0, cache_read: 0.20, cache_write: 5.0}
     claude-opus-5-5: {input: 4.0, output: 20.0, cache_read: 0.20, cache_write: 5.0}
 
 budget:
@@ -845,9 +851,9 @@ tts:
 
 # Borradores de guion del «Nuevo vídeo» (el título que escribes → guion) con otro modelo que el del planner:
 # guion:
-#   model: claude-opus-5-5     # los escribe Claude (ANTHROPIC_API_KEY en .env); sin esto, el modelo del planner
+#   model: claude-opus-5-6     # los escribe Claude (ANTHROPIC_API_KEY en .env); sin esto, el modelo del planner
 #   effort: high               # low | medium | high | xhigh
-#   retencion: false           # reglas de retención al escribir y arreglar guiones: el título se cumple en el primer
+#   retencion: true            # reglas de retención al escribir y arreglar guiones: el título se cumple en el primer
 #                              minuto, algo fuerte hacia el minuto 3 y el 6, cada bloque más fuerte, explicaciones largas
 #                              en la segunda mitad, final en seco. Se mide en «Estadísticas» (duración media y % visto)
 #   revisar_antes: false       # antes de buscar nada, lee el guion frase a frase (lo que no tendrá imagen y cómo

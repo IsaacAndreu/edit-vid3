@@ -434,7 +434,7 @@ def draft_script(root: Path, channel: str, idea: dict[str, Any]) -> dict[str, An
         [title, str(idea.get("note") or ""), str(idea.get("angle") or ""), " ".join(idea.get("outline") or [])]))
     if existing:                                 # what can already be shown: the script leans on it
         brief.append(existing)
-    # guion.model (off): the drafts with another model than the planner's — claude-opus-5-5 writes them with Claude
+    # guion.model: the drafts with another model than the planner's
     section = "guion" if ctx.section("guion").get("model") else "planner"
     result = complete_json(ctx, stage="guiones", section=section, system=draft_system(ctx), user="\n\n".join(brief),
                            max_tokens=max(9000, int(words * 2.4)), use_cache=False)       # long documentaries too
@@ -514,7 +514,7 @@ def similar_ideas(root: Path, slug: str, count: int = 5, refresh: bool = False) 
     channel = next((v["channel"] for v in agenda.videos(root) if v["slug"] == slug), "")
     done = [v["title"] or v["slug"] for v in agenda.videos(root) if v["channel"] == channel]
     format_name = str(ctx.config.get("format") or "")
-    result = complete_json(ctx, stage="ideas", section="planner", max_tokens=1200, use_cache=False,
+    result = complete_json(ctx, stage="ideas", section="creativo", max_tokens=1200, use_cache=False,
                            system=SIMILAR_SYSTEM.replace("{count}", str(count)),
                            user=f"VÍDEO QUE FUNCIONÓ: {title}\nFORMATO: {format_name or '(el del canal)'}\n\nARRANQUE DEL GUION:\n{script}"
                                 f"\n\nTEMAS YA HECHOS (no repetir):\n" + "\n".join(f"- {t}" for t in done[-80:]))

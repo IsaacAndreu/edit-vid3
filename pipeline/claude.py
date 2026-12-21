@@ -211,6 +211,8 @@ def ask(ctx: RunContext, *, stage: str, system: str, content: str | list[dict[st
         raise ClaudeError(f"{model} no quiso responder ({getattr(reply.stop_details, 'category', None) or 'sin motivo'})")
     if reply.stop_reason == "max_tokens":
         raise ClaudeError(f"{model} cortó la respuesta (max_tokens={max_tokens})")
+    if reply.stop_reason == "schema_enforcement_failed":     # a 200 whose JSON never met the schema: not to be used
+        raise ClaudeError(f"{model} no cumplió el esquema JSON")
     text = "".join(block.text for block in reply.content if block.type == "text").strip()
     if not text:
         raise ClaudeError(f"{model} respondió sin texto")
@@ -221,11 +223,22 @@ def _on(value: Any) -> bool:
     return str(value).strip().lower() in ("1", "true", "yes", "si", "sí", "on")
 
 
+# models that answer 400 to thinking «disabled»: they always think, and only the effort says how much
+ALWAYS_THINK = re.compile(r"^claude-(?:opus-5-[5-9]|sonnet-5-[5-9]|fable-|mythos-)")
+THINKING_ROOM = 16000                # max_tokens counts the thinking too: 4000 would cut the answer
+
+
+def always_thinks(model: Any) -> bool:
+    return bool(ALWAYS_THINK.match(str(model or "")))
+
+
 def request_options(cfg: dict[str, Any]) -> dict[str, Any]:
     """thinking and effort of the vision and planner calls: thinking off and effort low unless the section says
-    otherwise (claude_thinking, claude_effort). Haiku 5.5 takes thinking off only at effort high or below."""
+    otherwise (claude_thinking, claude_effort). Haiku 5.5 takes thinking off only at effort high or below; the models
+    that cannot turn it off (always_thinks) are asked with it on."""
 
-    thinking = {"type": "adaptive"} if _on(cfg.get("claude_thinking", False)) else {"type": "disabled"}
+    on = _on(cfg.get("claude_thinking", False)) or always_thinks(cfg.get("model"))
+    thinking = {"type": "adaptive"} if on else {"type": "disabled"}
     effort = str(cfg.get("claude_effort") or "low").strip().lower()
     return {"thinking": thinking, "output_config": {"effort": effort}}
 
@@ -291,10 +304,10 @@ def ask_json(ctx: Any, *, stage: str, system: str, content: str | list[dict[str,
         import anthropic
 
         client = anthropic.Anthropic(api_key=ctx.env("ANTHROPIC_API_KEY"), timeout=600.0, max_retries=1)
-    options = request_options(cfg)
+    options = request_options({**cfg, "model": model})
     structured = output is not None
     formatted = schema is not None and output is None        # the JSON schema sent as output_config.format
-    tokens = int(max_tokens)
+    tokens = max(int(max_tokens), THINKING_ROOM) if always_thinks(model) else int(max_tokens)
     spent = 0.0
     problem = "sin respuesta"
     for _ in range(ATTEMPTS):
@@ -333,6 +346,9 @@ def ask_json(ctx: Any, *, stage: str, system: str, content: str | list[dict[str,
         if reply.stop_reason == "max_tokens":
             problem = f"respuesta cortada (max_tokens={tokens})"
             tokens *= 2
+            continue
+        if reply.stop_reason == "schema_enforcement_failed":     # a 200 whose JSON never met the schema: asked again
+            problem = "JSON que no cumple el esquema (schema_enforcement_failed)"
             continue
         parsed = getattr(reply, "parsed_output", None) if structured else None
         if parsed is not None:

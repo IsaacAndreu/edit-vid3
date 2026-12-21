@@ -147,7 +147,7 @@ def ideas(root: Path, seed: dict[str, Any], count: int = 5, more: bool = False) 
     except Exception:
         taken = []
     result = complete_json(
-        ctx, stage=STAGE, section="planner", max_tokens=1300 * count, use_cache=False,
+        ctx, stage=STAGE, section="creativo", max_tokens=1300 * count, use_cache=False,
         system=SYSTEM.replace("{what}", what).replace("{count}", str(count)).replace("{formats}", ", ".join(formats)),
         user=(f"VÍDEOS QUE MEJOR FUNCIONAN:\n{listing or '(pocos datos)'}\n\n"
               f"FORMATOS DISPONIBLES:\n" + "\n".join(f"- {k}: {v}" for k, v in formats.items()) + "\n\n"

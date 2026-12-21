@@ -194,7 +194,7 @@ def propose(ctx: RunContext, outliers: list[dict[str, Any]], best_mine: list[dic
     system = SYSTEM.replace("{about}", str(cfg.get("about") or ABOUT)).replace(
         "{pattern}", str(cfg.get("pattern") or "atleta + tensión + figura famosa")).replace("{count}", str(count))
     result = complete_json(
-        ctx, stage=STAGE, section="planner", system=system, max_tokens=1200 * count, use_cache=False,
+        ctx, stage=STAGE, section="creativo", system=system, max_tokens=1200 * count, use_cache=False,
         user=(f"NICHOS DEL CANAL: {niches}\n\nOUTLIERS DE LA COMPETENCIA:\n{listing or '(ninguno)'}\n\n"
               f"MEJORES VÍDEOS DEL CANAL:\n{own or '(sin datos)'}\n\n"
               f"VÍDEOS QUE EL DUEÑO GUARDÓ COMO REFERENCIA:\n"

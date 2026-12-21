@@ -58,7 +58,7 @@ def propose(root: Path, channel: str, count: int = 10, serie: str = "") -> list[
     system = SYSTEM.format(worlds=simulacion.describe(spec), count=count, language=ctx.language)
     if serie == "y-si":
         system += "\n" + WHAT_IF
-    answer = complete_json(ctx, stage="temas", section="planner", max_tokens=6000, use_cache=False, user=user, system=system)
+    answer = complete_json(ctx, stage="temas", section="creativo", max_tokens=6000, use_cache=False, user=user, system=system)
     out = []
     for item in answer.get("ideas") or []:
         worlds = [w for w in (item.get("worlds") or []) if w in spec]

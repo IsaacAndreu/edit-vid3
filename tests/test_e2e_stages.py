@@ -885,7 +885,7 @@ def build_project(tmp: Path, s: Scenario) -> None:
     # the fake answers the OpenAI-compatible client (DeepSeek's): the text sections stay on it here, whatever model the
     # real config names (Claude since 26-11); this test walks the stages, not the provider
     base = yaml.safe_load((ROOT / "config.yaml").read_text("utf-8"))
-    for section in ("planner", "factcheck", "guion"):
+    for section in ("planner", "factcheck", "guion", "creativo"):
         base.setdefault(section, {})["model"] = "deepseek-flash"
     (tmp / "config.yaml").write_text(yaml.safe_dump(base, allow_unicode=True), encoding="utf-8")
     for name in ("canales", "formatos"):

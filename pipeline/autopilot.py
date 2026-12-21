@@ -159,7 +159,7 @@ def idea_from(root: Path, channel: str, video: dict[str, Any]) -> dict[str, Any]
     from . import atlas
 
     system = IDEA_SYSTEM.replace("{about}", about) + ("\n" + ATLAS_IDEA if atlas.active(ctx) else "")
-    result = complete_json(ctx, stage="piloto", section="planner", system=system,
+    result = complete_json(ctx, stage="piloto", section="creativo", system=system,
                            max_tokens=1500, use_cache=False,
                            user=(f"VÍDEO QUE FUNCIONA: «{video.get('title')}» ({video.get('channel')}), "
                                  f"{video.get('views')} visitas, x{video.get('ratio')} lo normal de su canal.\n"

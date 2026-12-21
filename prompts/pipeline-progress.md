@@ -1288,3 +1288,19 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
     30 min y los enlaces van ligados a su IP, así que reutilizar no las evita.
   - Cookies: hay dos archivos en ~/.config/edit-vid3/cookies; 0 rechazos «auth», así que la reserva nunca tuvo motivo.
   - El banco no corrió: no cargaba `.env` y no veía el proxy (arreglado, `tests/test_sonda_bots.py`).
+
+## 21-12 · Opus 5.6 donde se decide el clic (`creativo`) y en los guiones
+
+- Sección nueva `creativo` en `config.yaml` (`claude-opus-5-6`, `effort: medium`). La usan las ideas (diarias, de
+  nicho, del piloto, de simulación y «otro como ese»), los títulos y textos de miniatura, y la revisión del gancho.
+  Antes iban con el planner (Haiku, sin razonar). Sin `creativo.model`, vuelven a ir con el planner.
+- `guion.model`: de `claude-sonnet-5-5` a `claude-opus-5-6`, y `guion.retencion: true` en todos los canales.
+- Siguen con Haiku: planner, juez, verificación de datos, gráficos, descripción y todo lo que mira fotogramas.
+- `pipeline/claude.py`:
+  - los modelos que no dejan apagar el razonamiento (Opus y Sonnet 5.5/5.6, Fable) ya no reciben `disabled`, que daba
+    un 400 al ponerlos en el planner o el juez, y tienen al menos 16 000 tokens de respuesta;
+  - `schema_enforcement_failed` cuenta como respuesta no válida: se repite, nunca se usa.
+- Precio de `claude-opus-5-6` en `anthropic.prices`. Ninguna etapa se rehace por el cambio de modelo.
+- Pruebas: `tests/test_opus_creativo.py`. Sin probar con la API real (el contenedor no tiene `ANTHROPIC_API_KEY`).
+- Volver atrás: `creativo: {model: claude-haiku-5-5, effort: none}` y `guion: {model: claude-sonnet-5-5,
+  retencion: false}` en `config.local.yaml`. Ojo: si ese archivo ya fija `guion.model`, manda sobre este cambio.

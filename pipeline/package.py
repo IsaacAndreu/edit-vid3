@@ -213,7 +213,7 @@ def ask_titles(ctx: RunContext) -> dict[str, Any]:
     concept = str(ctx.section("package").get("thumbnail_style", "frame")) == "concept"
     try:
         result: dict[str, Any] = complete_json(
-            ctx, stage=STAGE, section="planner", max_tokens=1600 if concept else 800,
+            ctx, stage=STAGE, section="creativo", max_tokens=1600 if concept else 800,
             system=SYSTEM + (f"\n{CONCEPT_SYSTEM}" if concept else "") + (f"\nEN ESTE CANAL: {hint}" if hint else "") + f"\nIDIOMA OBLIGATORIO de titles y thumbTexts: {ctx.language}, aunque los ejemplos estén en otro idioma.",
             user=f"IDIOMA DE LOS TÍTULOS Y TEXTOS: {ctx.language}\nTÍTULO DE TRABAJO: {title}\n\nTÍTULOS QUE MEJOR FUNCIONAN EN LA COMPETENCIA:\n"
                  + ("\n".join(f"- {p}" for p in patterns) or "(sin datos)") + f"\n\nGUION:\n{script}")
