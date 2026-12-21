@@ -1237,3 +1237,24 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
   - Chromium: respuesta de 10 s en `#/calendario` y `#/`; `behave.js` igual que antes.
 - Pendiente de medir en la VPS: `cd /opt/video-app/edit-vid3 && .venv/bin/python scripts/vps/medir_paginas.py >
   /tmp/medir.txt 2>&1`.
+
+## 21-12 · Topes en análisis y render, copias ligeras fuera del estudio
+
+- **pati1_4** pasó 8 h en `analysis`: 350 de 635 ventanas con «0 planos guardados», después de que el vídeo entero a
+  360p fallara por «no eres un bot».
+  - `analysis.give_up_windows` (100): tras tantas ventanas sin bajar ninguna, la etapa se rinde. Si es YouTube quien
+    bloquea, lanza YouTubeBlocked y la cola espera.
+  - `analysis.fine_max_minutes` (120): pasado ese tiempo no pide más ventanas y monta cada plano con lo que hay.
+  - La línea de progreso dice cuántas ventanas se bajaron y cuántas fallaron — `tests/test_analisis_tope.py`.
+  - El perro guardián no la cortó porque su límite era 6 h + 20 min por cada minuto del vídeo.
+- **gym1.2**: 6 h de render sin escribir nada en el registro, porque `--log=error` no imprime progreso.
+  - Ahora Remotion corre con `--log=info` y `render.run_remotion` lee sus líneas «Rendered/Encoded N/M».
+  - Cada `render.remotion_progress_minutes` (5) escribe una línea de progreso.
+  - `render.remotion_stall_minutes` (20): si pasa tanto sin un fotograma más, corta todo el grupo de procesos.
+  - `remotion_timeout_minutes` (360) sigue igual — `tests/test_render_progreso.py`.
+  - Comprobado con Remotion 4.0.525 de verdad: sin terminal imprime una línea por fotograma.
+- **Copias de 720p**: el estudio (CPUWeight 800) le ganaba a la cola (60), y el `nice` solo cuenta dentro de su
+  servicio.
+  - `pipeline/previa.py`: las hace el vigilante una a una, con nice e ionice, para los vídeos terminados en los
+    últimos 3 días y para las que se pidieron.
+  - El estudio solo las pide; si no hay vigilante, las hace él una a una — `tests/test_previa_cola.py`.
