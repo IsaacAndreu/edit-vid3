@@ -1281,3 +1281,10 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
   - usada sin la página del vídeo, con el `visitor_data` de la propia sesión.
   - Usa sesiones propias, sin rechazos ni sesiones de la cola — `tests/test_sonda_bots.py`.
   - Cuesta unos 0,15 GB de proxy: pendiente de aprobación.
+- Datos de la VPS (2 días):
+  - 567 vídeos fuente, 2.232 extracciones; 97 % de los MB son la página del vídeo (1,3 MB), también en las fallidas
+    (1,49 de 2,47 GB).
+  - 209 re-extracciones de un vídeo con una buena, todas en otra sesión, a una mediana de 113 min: la sesión fija dura
+    30 min y los enlaces van ligados a su IP, así que reutilizar no las evita.
+  - Cookies: hay dos archivos en ~/.config/edit-vid3/cookies; 0 rechazos «auth», así que la reserva nunca tuvo motivo.
+  - El banco no corrió: no cargaba `.env` y no veía el proxy (arreglado, `tests/test_sonda_bots.py`).

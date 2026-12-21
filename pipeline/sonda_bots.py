@@ -64,6 +64,8 @@ def _source(root: Path):
     from .sourcing.youtube import YouTubeSource
 
     ctx = RunContext.create("_sonda_bots", root=root)
+    ctx.env("YOUTUBE_PROXY", required=False)        # loads .env, where the proxy lives (21-12: «sin proxy» without it)
+    ctx.env("YOUTUBE_METADATA_PROXY", required=False)
     cfg = {**ctx.section("sourcing").get("youtube", {}), "cookies": "never"}
     return YouTubeSource(root=root, cache_dir=ctx.cache_dir, config=cfg)
 
