@@ -113,6 +113,12 @@ guion:
     cambiar la forma de los huesos). Lo que toca piel, dientes, dieta u hormonas se cuenta como hábito general y,
     si hace falta, con «si te preocupa, consulta a un profesional».
 
+youtube_upload:                    # docs/YOUTUBE.md · el primer canal que sube solo
+  category_id: "26"                # Consejos y estilo (la de las referencias)
+  time: "18:00"
+  timezone: Europe/Madrid
+  shorts: true
+
 ideas:
   about: "un canal de YouTube en español, sin cara, de glow up y cuidado personal: hábitos cotidianos que te hacen
     ver y sentir peor y cómo arreglarlos, higiene, sueño, postura, presencia y estilo, en listas numeradas de 5 a

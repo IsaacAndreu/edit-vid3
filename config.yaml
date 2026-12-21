@@ -793,6 +793,49 @@ without_youtube:                   # cuándo un vídeo hecho sin YouTube sigue a
   max_fallback_share: 0.35
   max_unfilled_share: 0
 
+# Subida automática a YouTube con la API (pipeline/youtube_upload.py, docs/YOUTUBE.md). Un solo proyecto de Google
+# Cloud; el cliente OAuth y el token de cada canal viven en data/youtube-auth/ (nunca en git). Todo sube SIEMPRE en
+# privado y programado: el programa nunca publica nada. Por canal, en canales/<canal>.yaml → youtube_upload: {...}.
+youtube_upload:
+  auto: false               # true (en la VPS, en config.local.yaml): la ronda de cada hora sube sola cada vídeo terminado
+  dry_run: false            # true: calcula título, hueco y revisión y lo dice, sin tocar YouTube ni escribir nada
+  category_id: "22"         # categoría de YouTube (22 Gente y blogs · 26 Consejos y estilo · 27 Educación · 28 Ciencia y tecnología · 17 Deportes)
+  notify: true              # un Telegram por subida, con el enlace a YouTube Studio
+  title_option: 1           # cuál de los 3 títulos de youtube.txt se usa
+  # Calendario: per_day vídeos normales al día por canal, a la hora de su público.
+  schedule: true
+  per_day: 1
+  time: "18:00"
+  timezone: Europe/Madrid
+  min_lead_hours: 2         # nunca se programa con menos margen
+  fill_ahead: true          # sube ya todos los terminados, cada uno en el siguiente día libre de su canal (false: de uno en uno)
+  max_days_ahead: 0         # no programar más allá de tantos días (0 = sin límite)
+  backlog_all: false        # false: solo los vídeos terminados DESPUÉS de autorizar el canal (los de antes, con --upload)
+  # Tendencias: un vídeo con `tendencia: true` en su config.yaml (un tema que está pegando ahora) sale lo antes
+  # posible, además del normal del día: hasta trend_extra más al día (un número, o {canal: n}), nunca más de
+  # max_per_day en total y separados gap_hours.
+  trends_asap: true
+  trend_extra: 1
+  max_per_day: 3
+  gap_hours: 3
+  # Cuota (doc. oficial, 21/11/2026): subir tiene su propio cupo de 100 al día por proyecto; se reinicia a medianoche
+  # del Pacífico. Este tope es del programa y suma vídeos largos y Shorts de todos los canales.
+  uploads_per_day: 20
+  fix_private: true         # cada hora: lo nuestro que esté privado sin fecha, o pasado de fecha, va al siguiente hueco
+  # Shorts (out/<vídeo>/shorts/short-N.mp4) de los vídeos ya subidos: nunca antes que su vídeo largo, con el enlace a
+  # él al principio de la descripción y #shorts en el título; solo con la cuota que sobra a última hora (desde
+  # shorts_after_hour, hora de California) dejando shorts_reserve subidas libres.
+  shorts: false
+  shorts_per_day: 1
+  shorts_time: "12:00"
+  shorts_after_hour: 20
+  shorts_reserve: 1
+  # Revisión humana: esas subidas quedan en privado SIN fecha hasta que las apruebas (--youtube-approve <vídeo>).
+  review:
+    enabled: true
+    first: true             # el primer vídeo que se sube a cada canal
+    every: 10               # y 1 de cada 10 (0 = ninguno más)
+
 tts:
   provider: ""                    # ai84 | genaipro: con quién se buscan y guardan las voces nuevas ("" = AI84 si está AI84_API_KEY)
   usd_per_1k_chars: 0.022         # GenAIPro: lo que cuestan 1.000 caracteres de voz (22 $ el millón), para «Gasto de API»

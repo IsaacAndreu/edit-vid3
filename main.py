@@ -98,7 +98,8 @@ def _parser() -> argparse.ArgumentParser:
                         help="Qué serie del canal funciona mejor: visitas de tus vídeos publicados agrupadas por serie "
                              "(out/_series/<canal>-<fecha>.md).")
     parser.add_argument("--serie", help="Con --ideas: ideas de una sola serie del canal (p. ej. estafas).")
-    parser.add_argument("--canal", help="Con --ideas / --panel: perfil de canal (canales/<canal>.yaml), p. ej. robots.")
+    parser.add_argument("--motivo", default="", help="Con --youtube-reject: por qué se rechaza.")
+    parser.add_argument("--canal", "--channel", help="Con --ideas / --panel: perfil de canal (canales/<canal>.yaml), p. ej. robots.")
     parser.add_argument("--limit", type=int, default=0, help="Con --all: como mucho N vídeos en esta ejecución.")
     target.add_argument("--doctor", action="store_true",
                         help="Revisa en segundos claves, herramientas, disco, proxy, cuota y servicios, sin hacer "
@@ -180,6 +181,22 @@ def _parser() -> argparse.ArgumentParser:
                              "subidos a YouTube, y las descargas de cache/ sin usar en 14 días.")
     target.add_argument("--noticias", action="store_true",
                         help="Noticias del día: las historias que suben ahora en tus nichos → out/_radar/noticias.json.")
+    target.add_argument("--youtube-auth", action="store_true",
+                        help="Autoriza un canal de YouTube para subir vídeos (con --canal NOMBRE): docs/YOUTUBE.md.")
+    target.add_argument("--upload", metavar="VÍDEO",
+                        help="Sube out/<vídeo>/video-final.mp4 a YouTube, en privado y programado.")
+    target.add_argument("--youtube-round", action="store_true",
+                        help="La ronda de cada hora, ahora: reprograma privados sin fecha, sube los terminados "
+                             "(youtube_upload.auto) y un Short por canal.")
+    target.add_argument("--youtube-shorts", action="store_true",
+                        help="Sube ahora un Short por canal (youtube_upload.shorts), sin esperar a la última hora de cuota.")
+    target.add_argument("--youtube-audit", nargs="?", const="ver", choices=["ver", "fix", "apply"],
+                        help="Pregunta a YouTube dónde está cada subida; fix enseña el arreglo, apply lo aplica.")
+    target.add_argument("--youtube-status", action="store_true",
+                        help="Por canal autorizado: en espera, programados, retenidos y el siguiente hueco (sin tocar YouTube).")
+    target.add_argument("--youtube-approve", metavar="VÍDEO", help="Programa un vídeo retenido para revisión.")
+    target.add_argument("--youtube-reject", metavar="VÍDEO",
+                        help="Un vídeo retenido se queda privado y no se programa (--motivo «…»).")
     target.add_argument("--mi-canal", metavar="CANAL",
                         help="Análisis de tu canal de YouTube de ese perfil (canales/<CANAL>.yaml) → out/_canal/<CANAL>.json.")
     return parser
@@ -967,6 +984,12 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
                     porque.run(root)                              # view curves; why it worked at 48 h and 7 days
                 except Exception as error:
                     print(f"Por qué funcionó: {type(error).__name__}: {error}")
+                try:
+                    from pipeline import youtube_upload
+
+                    youtube_upload.run_if_due(root)               # YouTube uploads, once an hour (docs/YOUTUBE.md)
+                except Exception as error:
+                    print(f"Subida a YouTube: {type(error).__name__}: {error}")
                 try:
                     servidor.check_proxy(root)                    # the proxy balance, once an hour
                 except Exception as error:
@@ -2230,6 +2253,48 @@ def main() -> None:
         from pipeline import radar
 
         print(f"Radar en {radar.run(PROJECT_ROOT, force=True)}")
+        return
+    if (args.youtube_auth or args.upload or args.youtube_round or args.youtube_shorts or args.youtube_audit
+            or args.youtube_status or args.youtube_approve or args.youtube_reject):
+        from pipeline import youtube_upload as yt
+
+        try:
+            if args.youtube_auth:
+                if not args.canal:
+                    raise SystemExit("Di qué canal: python main.py --youtube-auth --canal NOMBRE")
+                RunContext.create("_youtube", channel=args.canal)          # the profile exists, or it says which do
+                link, verifier = yt.authorization_link(PROJECT_ROOT)
+                print(f"1. Abre este enlace, elige la cuenta (o el canal de marca) de «{args.canal}» y pulsa «Permitir»:\n\n{link}\n\n"
+                      "2. La página http://localhost:8765/?… no carga: es lo normal. Copia esa dirección entera y pégala aquí.")
+                saved = yt.authorize(PROJECT_ROOT, args.canal, input("Dirección: "), verifier)
+                print(f"Autorizado: {args.canal} → {saved['youtubeChannelTitle'] or saved['youtubeChannelId'] or 'canal sin nombre'}")
+            elif args.upload:
+                value = yt.upload(PROJECT_ROOT, args.upload)
+                print(json.dumps(value, ensure_ascii=False, indent=2))
+            elif args.youtube_round or args.youtube_shorts:
+                result = (yt.round_now(PROJECT_ROOT) if args.youtube_round
+                          else {"shorts": yt.shorts_round(PROJECT_ROOT, force=True)})
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+            elif args.youtube_audit:
+                rows = yt.audit(PROJECT_ROOT, channel=args.canal)
+                for row in rows:
+                    print(f"{row['channel']:<22} {row['slug']:<40} {row['state']}")
+                print(f"{len(rows)} subidas · {sum(1 for r in rows if r['problem'])} con problema")
+                if args.youtube_audit != "ver":
+                    for row in yt.fix_private(PROJECT_ROOT, apply=args.youtube_audit == "apply"):
+                        print(f"  {row['slug']}: {row['fix']}")
+            elif args.youtube_status:
+                for row in yt.status(PROJECT_ROOT):
+                    print(f"{row['channel']} ({row['youtube']}): {row['waiting']} en espera · {row['scheduled']} programados · "
+                          f"{row['held']} retenidos · siguiente hueco {row['nextSlot'] or '—'} · "
+                          f"auto {'sí' if row['auto'] else 'no'}{' · PRUEBA (dry_run)' if row['dryRun'] else ''}")
+            elif args.youtube_approve:
+                print(f"Programado para {yt.approve(PROJECT_ROOT, args.youtube_approve)['publishAt']}")
+            else:
+                yt.reject(PROJECT_ROOT, args.youtube_reject, args.motivo)
+                print("Rechazado: se queda privado en YouTube; bórralo allí si quieres")
+        except yt.UploadError as error:
+            raise SystemExit(str(error))
         return
     if args.mi_canal:
         from pipeline import mychannel

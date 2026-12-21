@@ -35,3 +35,6 @@ reports/
 # Mapas de alturas de los paquetes Atlas: sólo los usan los scripts y se regeneran con npm run atlas:data
 public/atlas-data/regions/*/height.png
 public/atlas-data/hillshade/
+
+# Subida a YouTube: el cliente OAuth y los tokens de cada canal (docs/YOUTUBE.md). Nunca en git.
+data/youtube-auth/
