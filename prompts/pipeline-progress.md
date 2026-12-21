@@ -1288,3 +1288,18 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
     30 min y los enlaces van ligados a su IP, así que reutilizar no las evita.
   - Cookies: hay dos archivos en ~/.config/edit-vid3/cookies; 0 rechazos «auth», así que la reserva nunca tuvo motivo.
   - El banco no corrió: no cargaba `.env` y no veía el proxy (arreglado, `tests/test_sonda_bots.py`).
+
+## 21-12 · Estudio: más rápido y más limpio
+
+- Medido con un estudio de mentira (400 vídeos, 38 canales) en una máquina sin carga; en la VPS está sin medir
+  (`scripts/vps/medir_paginas.py`).
+- **«Para subir»**: hacía la lista de vídeos y las estadísticas una vez por canal; ahora una vez (`compilacion.status`).
+- **`video_folders`**: recorre `materiales/` con `os.scandir`; era casi todo «Ajustes» y «Qué hacer ahora».
+- **Respuestas viejas al momento** (`live`, hasta 6 h): salen con la cabecera `X-Estudio-Anterior`, la página enseña
+  «Actualizando…» y vuelve a preguntar hasta que llega la nueva.
+  - Tras un POST solo se rehacen ya las páginas vistas en los últimos 90 s; el resto, al abrirlas.
+- **Miniaturas**: `?w=320|640` (copias en `cache/web_miniaturas`), ETag y 304: antes se bajaban enteras en cada visita.
+- **Copia en el navegador** de las páginas principales (24 h, por persona; se borra al salir y tras cada cambio).
+- **Aspecto**: menú por secciones que se pliegan, Inicio con el estado en una línea, tarjetas compactas, tipografía y
+  colores revisados en claro y oscuro.
+- Tests: `tests/test_estudio_rapido.py`, `tests/ui/fresh.js`.

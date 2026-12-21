@@ -51,11 +51,12 @@ let homeData = null, homeIdeas = {at: 0, list: []};
 async function home() {
   if (homeData) { drawHome(); apiCache.delete("/api/overview"); }        // what we have, at once; then the fresh answer
   const [overview, dates] = await Promise.all([api("/api/overview"), api("/api/upload/dates").catch(() => ({}))]);
-  if (homeView === "tablero" && Date.now() - homeIdeas.at > 60000) {        // the ideas column: the board, once a minute
-    homeIdeas = {at: Date.now(), list: ((await api("/api/board").catch(() => null)) || {columns: {}}).columns.idea || []};
-  }
   homeData = {overview, dates};
   drawHome();
+  if (homeView === "tablero" && Date.now() - homeIdeas.at > 60000) {        // the ideas column, once a minute: the page never waits for it
+    homeIdeas = {at: Date.now(), list: ((await api("/api/board").catch(() => null)) || {columns: {}}).columns.idea || []};
+    drawHome();
+  }
 }
 async function unholdHome(slug) {      // «en pausa» (taken out of the queue): «Reintentar todos» leaves it out
   await post(`/api/video/${encodeURIComponent(slug)}/unhold`, {}); route();
@@ -111,7 +112,7 @@ function drawHome(force = false) {               // the channel buttons redraw f
   // the server in one sentence, and what to do if it is not working
   const state = s.youtubeBlocked ? ["bad", "YouTube bloquea", `desde las ${esc(s.youtubeBlocked)} · se prueba cada hora`, '<a href="#/servidor">ver →</a>']
     : s.paused ? ["warn", "En pausa", "no empieza vídeos nuevos", '<a href="#/servidor">quitar la pausa →</a>']
-    : s.watching ? ["ok", "Trabajando", making.length ? `${making.length} vídeo(s) haciéndose` : queue.length ? "entre vídeos: el siguiente empieza solo" : "vigilando: nada pendiente", ""]
+    : s.watching ? ["ok", "Trabajando", making.length ? `${making.length} ${making.length === 1 ? "vídeo" : "vídeos"} haciéndose` : queue.length ? "entre vídeos: el siguiente empieza solo" : "vigilando: nada pendiente", ""]
     : s.queueRunning ? ["ok", "Cola en marcha", "sin vigilante: acabará la ronda y parará", ""] : ["bad", "Parado", "no hay vigilante", '<button class="sm" onclick="startQueue()">Arrancar la cola</button>'];
   if (window.partner) state[3] = "";                    // the server is the owner's: a partner only sees how it is
   // YouTube / proxy, the last 24 h: one number that says whether downloads are healthy
@@ -168,10 +169,11 @@ function drawHome(force = false) {               // the channel buttons redraw f
   const recent = uploaded.filter((v) => Date.parse((v.published || {}).at || 0) >= week);
   const waiting = vids.filter((v) => v.status === "incompleto" || (v.voice && !v.stage && v.status !== "hecho"));
   const steps = (v) => UPLOAD_STEPS.filter(([k]) => checked(v.slug, k)).length;
-  const pcard = (v, badge, meta, pct, tone = "") => `<a class="pcard" href="#/video/${encodeURIComponent(v.slug)}">
-      <span class="pthumb" style="--c:${chColor(v.channel)}">${v.thumb ? thumb(`/files/${encodeURIComponent(v.slug)}/${v.thumb}`, "", "") : `<span class="pin">${esc(String(v.channel || "").slice(0, 2).toUpperCase())}</span>`}
-        ${badge ? `<span class="tl ${tone}">${badge}</span>` : ""}${v.minutes ? `<span class="br">${v.minutes} min</span>` : v.short ? '<span class="br">Short</span>' : ""}</span>
-      <span class="pbody"><span class="t">${esc(v.title || v.slug)}</span>
+  // with its thumbnail once it has one; before that, a short card (a big empty box said nothing and pushed the rest down)
+  const pcard = (v, badge, meta, pct, tone = "") => `<a class="pcard${v.thumb ? "" : " flat"}" href="#/video/${encodeURIComponent(v.slug)}">
+      ${v.thumb ? `<span class="pthumb">${thumb(`/files/${encodeURIComponent(v.slug)}/${v.thumb}`, "", "")}
+        ${badge ? `<span class="tl ${tone}">${badge}</span>` : ""}${v.minutes ? `<span class="br">${v.minutes} min</span>` : v.short ? '<span class="br">Short</span>' : ""}</span>` : ""}
+      <span class="pbody">${!v.thumb && badge ? `<span class="tag ${tone}">${badge}</span>` : ""}<span class="t">${esc(v.title || v.slug)}</span>
         <span class="s">${dot(v.channel, "sm")}<span class="grow mw0">${esc(v.channel || "")}</span>${meta ? `<span class="m">${meta}</span>` : ""}</span>
         ${pct != null ? `<span class="bar"><i style="--v:${pct}%"></i></span>` : ""}</span></a>`;
   const icard = (i) => `<a class="pcard idea" href="#/tablero"><span class="pbody"><span class="t">${esc(i.title)}</span>
@@ -204,15 +206,17 @@ function drawHome(force = false) {               // the channel buttons redraw f
       <a href="javascript:void(0)" onclick="document.getElementById('h-now')?.scrollIntoView({behavior:'smooth'})"><div class="n">${making.length}</div><div class="l">haciéndose</div></a>
       <a href="javascript:void(0)" class="${attention.length ? "bad" : ""}" onclick="document.getElementById('h-warn')?.scrollIntoView({behavior:'smooth'})"><div class="n">${attention.length}</div><div class="l">con problemas</div></a>
       <a href="#/subir"><div class="n">${toUpload.length}</div><div class="l">para subir${late ? ` · <span class="t-bad">${late} tarde</span>` : ""}</div></a></div>
+    <div class="hometop"><div><h1>Inicio</h1><div class="now ${state[0]}"><i></i><b>${state[1]}</b><span class="muted">${state[2]}</span>${state[3]}</div></div>
     <form class="hero home-search" onsubmit="event.preventDefault();searchFrom(this.q.value)">
-      <textarea name="q" aria-label="¿Ya lo hice? Buscar en títulos y guiones" placeholder="¿Ya lo hice? Escribe un tema o un nombre (dingos, Kratochvílová, A380…) o pega un guion entero"
+      <textarea name="q" aria-label="¿Ya lo hice? Buscar en títulos y guiones" placeholder="¿Ya lo hice? Un tema, un nombre o un guion entero"
         onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();searchFrom(this.value)}"></textarea>
-      <button class="main">Buscar</button></form>
+      <button aria-label="Buscar">${icon("search")}</button></form></div>
     <div class="kpis home-kpis">
-      <div class="kpi"><a class="plain" href="#/servidor"><div class="k">Servidor</div><div class="v txt ${state[0]}">${state[1]}</div></a><div class="d">${[state[2], state[3]].filter(Boolean).join(" · ")}</div></div>
+      <a class="kpi" href="#/videos"><div class="k">En producción</div><div class="v">${making.length + queue.length}</div>
+        <div class="d">${making.length} haciéndose · ${queue.length} en cola</div></a>
       ${ytKpi}
       <a class="kpi" href="#/subir"><div class="k">Para subir</div><div class="v ${late ? "bad" : ""}">${toUpload.length}</div>
-        <div class="d">${late ? `${late} atrasado(s)` : toUpload.length ? "al día" : "nada pendiente"}${queue.length ? ` · ${queue.length} en cola` : ""}</div></a>
+        <div class="d">${late ? (late === 1 ? "1 atrasado" : `${late} atrasados`) : toUpload.length ? "al día" : "nada pendiente"}</div></a>
       <a class="kpi" href="#/gasto"><div class="k">Gasto de hoy</div><div class="v">${b.today.toFixed(2)} $</div>
         <div class="d">${b.limit ? "de " + b.limit.toFixed(2) + " $ de API" : "API, sin límite"}${b.proxyGbToday != null ? ` · proxy ${b.proxyGbToday.toFixed(2)} GB${b.proxyGbLimit ? ` de ${b.proxyGbLimit} GB` : ""} hoy` : yt && yt.proxy_gb ? ` · proxy ${yt.proxy_gb.toFixed(2)} GB/semana` : ""}</div>
         ${b.proxyGbLimit ? `<div class="bar ${(b.proxyGbToday || 0) / b.proxyGbLimit > 0.9 ? "bad" : ""}"><i style="--v:${Math.min(100, 100 * (b.proxyGbToday || 0) / b.proxyGbLimit)}%"></i></div>`

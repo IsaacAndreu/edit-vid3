@@ -91,6 +91,53 @@ def static_file(name: str) -> tuple[bytes, bytes, str, str, float] | None:
     return hit[1], hit[2], hit[3], STATIC_KINDS[path.suffix], hit[4]
 
 
+THUMB_WIDTHS = (320, 640)              # what the page may ask for (?w=): a fixed list, so nobody fills the disk
+_THUMBS_LOCK = threading.BoundedSemaphore(2)       # a page of new pictures never takes every core from the queue
+
+
+def small_image(root: Path, path: Path, width: int) -> Path:
+    """`path` scaled down to `width` (a jpg in cache/web_miniaturas, made once per version of the picture), or `path`
+    itself when it is already that small or does not read. The cards showed 1280x720 and 1920x1080 files at 200 px."""
+
+    if width not in THUMB_WIDTHS or path.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+        return path
+    try:
+        stat = path.stat()
+        name = hashlib.sha256(str(path.resolve().relative_to(root.resolve())).encode()).hexdigest()[:24]
+        target = root / "cache" / "web_miniaturas" / f"{name}-{width}.jpg"
+
+        def ready() -> bool:                   # it carries the date of its picture: another one (even older) is made again
+            try:
+                return target.stat().st_mtime_ns // 1000 == stat.st_mtime_ns // 1000
+            except OSError:
+                return False
+
+        if ready():
+            return target
+        with _THUMBS_LOCK:
+            if ready():
+                return target
+            import cv2
+            import numpy as np
+
+            image = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+            if image is None or image.dtype != np.uint8 or image.shape[1] <= width or (image.ndim == 3 and image.shape[2] == 4):
+                return path                    # small already, 16 bits, or with transparency: as it is
+            height = max(1, round(image.shape[0] * width / image.shape[1]))
+            done, packed = cv2.imencode(".jpg", cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA),
+                                        [cv2.IMWRITE_JPEG_QUALITY, 80])
+            if not done:
+                return path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            draft = target.with_name(f"{target.stem}.{threading.get_ident()}.tmp")
+            draft.write_bytes(packed.tobytes())
+            os.utime(draft, ns=(stat.st_mtime_ns, stat.st_mtime_ns))
+            draft.replace(target)
+            return target
+    except Exception:                          # no cv2, no room on the disk, a broken picture: the original
+        return path
+
+
 # --- what the pages show ----------------------------------------------------------------------------------------
 
 def _json(path: Path) -> Any:
@@ -394,6 +441,16 @@ def cached(key: str, seconds: float, make: Any) -> Any:
 # editor's saves) the next request waits for the new one, so a video just created is never missing.
 _LIVE: dict[str, dict[str, Any]] = {}
 _LIVE_LOCK = threading.Lock()
+# The request being answered got an old value while a new one is built: its answer says so (OLD_HEADER) and the page
+# asks again a moment later. So an old answer can go out however old it is, instead of a page waiting for the server.
+_ANSWER = threading.local()
+OLD_HEADER = "X-Estudio-Anterior"
+OLD_SECONDS = 20                       # younger than this it is not worth asking again
+ASKED_SECONDS = 90                     # after a POST only the pages somebody looked at this lately are built at once
+
+
+def _said_old() -> bool:
+    return bool(getattr(_ANSWER, "old", False))
 
 
 def _live_build(key: str, make: Any, done: threading.Event, signature: Any = None, rebuild: float = 0) -> None:
@@ -410,8 +467,11 @@ def _live_build(key: str, make: Any, done: threading.Event, signature: Any = Non
                         and time.monotonic() - entry.get("built", 0.0) < rebuild):
                     entry.update(at=time.monotonic(), dirty=False)        # none of its files changed: kept
                     return
+        _ANSWER.old = False
         value = make()
         with _LIVE_LOCK:
+            # `again`: built from a list that was itself being rebuilt (studio_videos): the next request builds it again
+            _LIVE[key].update(again=_said_old())
             _LIVE[key].update(at=time.monotonic(), built=time.monotonic(), value=value, ok=True, dirty=False, sig=sig)
     except Exception as e:                      # kept for the waiting request; the old answer stays for the rest
         with _LIVE_LOCK:
@@ -444,18 +504,24 @@ def live(key: str, fresh: float, stale: float, make: Any, wait_on_change: bool =
     with _LIVE_LOCK:
         entry = _LIVE.get(key)
         age = time.monotonic() - entry["at"] if entry and entry["ok"] else None
+        if entry:
+            entry["asked"] = time.monotonic()
         if age is not None and entry["dirty"] and not wait_on_change and age < stale:
             _live_start(key, make)
+            _ANSWER.old = True
             return entry["value"]
         if age is not None and not entry["dirty"]:
-            if age < fresh:
+            if age < fresh and not entry.get("again"):
                 return entry["value"]
             if age < stale:
                 _live_start(key, make)
+                _ANSWER.old = _said_old() or age >= OLD_SECONDS or bool(entry.get("again"))
                 return entry["value"]
         job = _live_start(key, make)
+        _LIVE[key]["asked"] = time.monotonic()
         first = age is None
-    job.wait(120 if first else wait)
+    if not job.wait(120 if first else wait):
+        _ANSWER.old = True
     with _LIVE_LOCK:
         entry = _LIVE[key]
         if not entry["ok"] and entry.get("error"):
@@ -464,12 +530,16 @@ def live(key: str, fresh: float, stale: float, make: Any, wait_on_change: bool =
 
 
 def live_changed() -> None:
-    """Something changed (a POST): every live page is rebuilt now, and the next request waits for it."""
+    """Something changed (a POST): every live page is out of date and the next request waits for its rebuild. The
+    ones on somebody's screen (asked for in the last ASKED_SECONDS) are rebuilt now; the rest when they are opened:
+    building them all at once made the one you were waiting for slower."""
 
     with _LIVE_LOCK:
         for key, entry in _LIVE.items():
-            if entry["ok"]:
-                entry["dirty"] = True
+            if not entry["ok"]:
+                continue
+            entry["dirty"] = True
+            if time.monotonic() - entry.get("asked", 0.0) < ASKED_SECONDS:
                 _live_start(key, entry["make"], entry.get("signature"), entry.get("rebuild") or 0)
 
 
@@ -483,6 +553,8 @@ def kept(key: str, make: Any, signature: Any, check: float, rebuild: float, wait
     with _LIVE_LOCK:
         entry = _LIVE.get(key)
         job = None
+        if entry:
+            entry["asked"] = time.monotonic()
         if entry and entry["ok"]:
             if entry["dirty"] or time.monotonic() - entry["at"] >= check:
                 job = _live_start(key, make, signature, rebuild)
@@ -490,8 +562,10 @@ def kept(key: str, make: Any, signature: Any, check: float, rebuild: float, wait
                 return entry["value"]
         else:
             job = _live_start(key, make, signature, rebuild)
+        _LIVE[key]["asked"] = time.monotonic()
         first = not (entry and entry["ok"])
-    job.wait(120 if first else wait)
+    if not job.wait(120 if first else wait):
+        _ANSWER.old = True
     with _LIVE_LOCK:
         entry = _LIVE[key]
         if not entry["ok"] and entry.get("error"):
@@ -1876,7 +1950,44 @@ def _bot_name(token: str) -> str:
 # «Canales» took 9-36 s with the queue running (21-12: a partner saw the page empty and gave up) and was kept 30 s:
 # now its last answer goes out at once for half an hour while a new one is built behind, also after a POST, and the
 # owner's is built when the studio starts
-CHANNELS_FRESH, CHANNELS_STALE = 60, 1800
+LIVE_STALE = 6 * 3600                  # how old an answer may go out while the new one is built (OLD_HEADER)
+CHANNELS_FRESH, CHANNELS_STALE = 60, LIVE_STALE
+
+
+def upload_live(root: Path) -> dict[str, Any]:
+    """«Para subir»: the finished videos and what could be compiled, of every channel (shared: read only)."""
+
+    from . import compilacion, organizar
+
+    def build() -> dict[str, Any]:
+        listed = studio_videos(root)
+        return {"videos": organizar.to_upload(root, listed), "compilations": compilacion.status(root, listed)}
+
+    return live(f"upload:{root}", 10, LIVE_STALE, build, wait=OVERVIEW_WAIT)
+
+
+def stats_live(root: Path) -> dict[str, Any]:
+    from . import estadisticas
+
+    return live(f"stats:{root}", 30, LIVE_STALE, lambda: estadisticas.report(root, False, listed=studio_videos(root)),
+                wait=OVERVIEW_WAIT)
+
+
+def scripts_live(root: Path, days: int) -> list[dict[str, Any]]:
+    from . import organizar
+
+    return live(f"scripts:{root}:{days}", 20, LIVE_STALE,
+                lambda: organizar.scripts_needed(root, days, studio_videos(root)), wait=OVERVIEW_WAIT)
+
+
+def gasto_live(root: Path, mine: list[str] | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """«Gasto»: (report, invoices), of a partner's channels or of all."""
+
+    from . import gasto
+
+    key = f"gasto:{root}" + (f":{','.join(mine)}" if mine is not None else "")
+    return live(key, 60, LIVE_STALE, lambda: (gasto.report(root) if mine is None else gasto.report(root, channels=set(mine)),
+                                              gasto.invoices(root)), wait=OVERVIEW_WAIT)
 
 
 def channels_live(root: Path, mine: list[str] | None = None) -> dict[str, Any]:
@@ -1887,7 +1998,7 @@ def channels_live(root: Path, mine: list[str] | None = None) -> dict[str, Any]:
 # Inicio (/api/overview): up to 30 s on the loaded server after every POST, since it waited for its rebuild (21-12).
 # Now it waits at most OVERVIEW_WAIT s (what you just did shows when the rebuild is quick; else the last answer goes
 # out and the page's next refresh brings it), and it is built as the studio starts
-OVERVIEW_FRESH, OVERVIEW_STALE, OVERVIEW_WAIT = 5, 600, 8
+OVERVIEW_FRESH, OVERVIEW_STALE, OVERVIEW_WAIT = 5, LIVE_STALE, 8
 
 
 def overview_live(root: Path) -> dict[str, Any]:
@@ -1899,7 +2010,7 @@ def warm_channels(root: Path) -> None:
     starts: their first visit does not wait for them."""
 
     def build() -> None:
-        for name, make in (("Inicio", overview_live), ("Canales", channels_live)):
+        for name, make in (("Inicio", overview_live), ("Canales", channels_live), ("Para subir", upload_live)):
             try:
                 make(root)
             except Exception as error:              # a page that fails to build never stops the studio
@@ -2007,7 +2118,7 @@ def partner_agenda(root: Path, mine: list[str]) -> dict[str, Any]:
 def partner_board(root: Path, mine: list[str]) -> dict[str, Any]:
     from . import agenda
 
-    columns = {k: [x for x in items if x.get("channel") in mine] for k, items in agenda.board(root).items()}
+    columns = {k: [x for x in items if x.get("channel") in mine] for k, items in agenda.board(root, studio_videos(root)).items()}
     return {"columns": columns, "channels": [c for c in agenda.channels(root) if c in mine],
             "kinds": {k: v for k, v in channel_kinds(root).items() if k in mine}}
 
@@ -2140,7 +2251,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
             self.send_response(code)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
-            headers = {"Cache-Control": "no-store", **(headers or {})}
+            headers = {"Cache-Control": "no-store", **({OLD_HEADER: "1"} if self.command == "GET" and _said_old() else {}),
+                       **(headers or {})}
             self.send_header("X-Content-Type-Options", "nosniff")
             for k, v in headers.items():
                 self.send_header(k, v)
@@ -2191,12 +2303,30 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
         def _file(self, path: Path) -> None:
             """A file, with Range support so the video plays and seeks in the browser."""
 
-            size = path.stat().st_size
             kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
             if kind.startswith("text/") or path.suffix in (".md", ".txt", ".log"):
                 kind = "text/plain; charset=utf-8"
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query, keep_blank_values=True)
+            if kind.startswith("image/") and "download" not in query and (query.get("w") or [""])[0].isdigit():
+                path = small_image(root, path, int(query["w"][0]))
+                kind = mimetypes.guess_type(path.name)[0] or kind
+            stat = path.stat()
+            size = stat.st_size
+            # the browser keeps it and asks if it changed (304): every visit downloaded every picture again. Pictures
+            # show at once from its copy while it asks (stale-while-revalidate)
+            etag = f'"{stat.st_mtime_ns:x}-{size:x}"'
+            kept = {"ETag": etag, "Cache-Control": "private, max-age=30, stale-while-revalidate=604800"
+                    if kind.startswith("image/") else "private, no-cache"}
+            if etag in (self.headers.get("If-None-Match") or "") and not self.headers.get("Range"):
+                self.send_response(304)
+                for k, v in kept.items():
+                    self.send_header(k, v)
+                return self.end_headers()
             start, end = 0, size - 1
-            ranged = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+            wanted = self.headers.get("Range") or ""
+            if self.headers.get("If-Range") not in (None, etag):         # the file changed since: whole again
+                wanted = ""
+            ranged = re.match(r"bytes=(\d*)-(\d*)", wanted)
             if ranged and (ranged.group(1) or ranged.group(2)):
                 if ranged.group(1):
                     start = int(ranged.group(1))
@@ -2206,6 +2336,9 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
             self.send_response(206 if ranged else 200)
             self.send_header("Content-Type", kind)
             self.send_header("Accept-Ranges", "bytes")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in kept.items():
+                self.send_header(k, v)
             self.send_header("Content-Length", str(end - start + 1))
             if ranged:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -2215,6 +2348,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                 self.send_header("Content-Disposition", f'attachment; filename="{ascii_name}"; '
                                                         f"filename*=UTF-8''{urllib.parse.quote(name)}")
             self.end_headers()
+            if self.command == "HEAD":
+                return
             with path.open("rb") as handle:
                 handle.seek(start)
                 left = end - start + 1
@@ -2254,6 +2389,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             self._started = time.monotonic()
+            _ANSWER.old = False
             url = urllib.parse.urlparse(self.path)
             path = url.path
             if path.startswith(("/api/", "/files/", "/editor/")) and unsafe_path(path):
@@ -2283,11 +2419,10 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     if path == "/api/overview":
                         return self._ok(partner_overview(root, who, mine))
                     if path == "/api/gasto":
-                        from . import gasto
-
+                        report, invoices = gasto_live(root, mine)
                         months = [{**m, "hours": None, "people": [p for p in m["people"] if p["who"] == who]}
-                                  for m in gasto.invoices(root)]
-                        return self._ok({**gasto.report(root, channels=set(mine)), "allChannels": mine, "partner": who,
+                                  for m in invoices]
+                        return self._ok({**report, "allChannels": mine, "partner": who,
                                          "invoices": months})
                     if path == "/api/search":
                         found = search_videos(root, (urllib.parse.parse_qs(url.query).get("q") or [""])[0][:20000])
@@ -2309,7 +2444,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     if path == "/api/stats":               # «Estadísticas» of their videos only
                         from . import estadisticas
 
-                        full = estadisticas.report(root, bool(urllib.parse.parse_qs(url.query).get("refresh")))
+                        full = (estadisticas.report(root, True) if urllib.parse.parse_qs(url.query).get("refresh")
+                                else stats_live(root))
                         rows = [r for r in full["videos"] if r.get("channel") in mine]
                         chans = [c for c in full["channels"] if c.get("channel") in mine]
                         totals = {k: (round(sum(c.get(k) or 0 for c in chans), 2) if k == "usd" else sum(c.get(k) or 0 for c in chans))
@@ -2318,11 +2454,9 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     if path == "/api/board":
                         return self._ok(partner_board(root, mine))
                     if path == "/api/scripts":
-                        from . import organizar
-
                         days = int((urllib.parse.parse_qs(url.query).get("days") or ["14"])[0])
                         rows = [{**e, "ideas": [i for i in e.get("ideas") or [] if i.get("channel") in mine]}
-                                for e in organizar.scripts_needed(root, days) if e.get("channel") in mine]
+                                for e in scripts_live(root, days) if e.get("channel") in mine]
                         return self._ok({"channels": rows, "days": days})
                     if path == "/api/cuenta":              # «Mi cuenta»: their caps, today, Telegram
                         from . import budget
@@ -2346,9 +2480,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                         dates = organizar.upload_dates(root, listed=studio_videos(root))
                         return self._ok({k: v for k, v in dates.items() if video_channel(root, k) in mine})
                     if path == "/api/upload":
-                        from . import organizar
-
-                        return self._ok({"videos": [v for v in organizar.to_upload(root) if video_channel(root, v["slug"]) in mine],
+                        return self._ok({"videos": [v for v in upload_live(root)["videos"] if v.get("channel") in mine],
                                          "compilations": [], "compilationJob": None})
                 except Exception as error:
                     return self._fail(500, f"{type(error).__name__}: {error}")
@@ -2362,7 +2494,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
 
                     if urllib.parse.parse_qs(url.query).get("refresh"):
                         return self._ok(estadisticas.report(root, True))
-                    return self._ok(live(f"stats:{root}", 30, 1800, lambda: estadisticas.report(root, False)))
+                    return self._ok(stats_live(root))
                 if path == "/api/spending":
                     return self._ok(spending(root))
                 if path == "/api/factura.csv":             # one person's month (a partner: only their own)
@@ -2377,11 +2509,10 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     return self._send(200, ("\ufeff" + gasto.invoice_csv(found, person)).encode(), "text/csv; charset=utf-8",
                                       {"Content-Disposition": f'attachment; filename="{name}"'})
                 if path == "/api/gasto":                   # «Gasto de API» (pipeline/gasto.py)
-                    from . import gasto
-
                     from .budget import settings as saved
 
-                    return self._ok({**gasto.report(root), "allChannels": channels(root), "invoices": gasto.invoices(root),
+                    report, invoices = gasto_live(root)
+                    return self._ok({**report, "allChannels": channels(root), "invoices": invoices,
                                      "serverUsdMonth": float(saved(root).get("server_usd_month") or 0)})
                 if path == "/api/doctor":                  # python main.py --doctor, every 10 min at most
                     from . import chequeo
@@ -2406,7 +2537,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/experimentos":            # «Experimentos» (pipeline/experimentos.py)
                     from . import experimentos
 
-                    return self._ok(experimentos.report(root))
+                    return self._ok(live(f"experimentos:{root}", 60, LIVE_STALE, lambda: experimentos.report(root, studio_videos(root)),
+                                         wait=OVERVIEW_WAIT))
                 if path == "/api/settings":
                     return self._ok(settings(root))
                 if path == "/api/canales":                 # «Canales»: the health of every channel (channels_live)
@@ -2482,21 +2614,18 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
 
                     return self._ok(youtube_upload.studio(root))
                 if path == "/api/upload":                  # «Para subir» (pipeline/organizar.py)
-                    from . import compilacion, organizar
-
                     theirs = partner_channels(root)
-                    return self._ok({"videos": [v for v in organizar.to_upload(root) if v.get("channel") not in theirs],
-                                     "compilations": compilacion.status(root),
+                    ready = upload_live(root)
+                    return self._ok({"videos": [v for v in ready["videos"] if v.get("channel") not in theirs],
+                                     "compilations": ready["compilations"],
                                      "compilationJob": job_state(root, "compilacion")})
                 if path == "/api/scripts":                 # «Guiones»: what each channel's calendar still needs
-                    from . import organizar
-
                     days = int((urllib.parse.parse_qs(url.query).get("days") or ["14"])[0])
-                    return self._ok({"channels": organizar.scripts_needed(root, days), "days": days})
+                    return self._ok({"channels": scripts_live(root, days), "days": days})
                 if path == "/api/board":
                     from . import agenda
 
-                    return self._ok({"columns": agenda.board(root), "channels": agenda.channels(root), "kinds": channel_kinds(root)})
+                    return self._ok({"columns": agenda.board(root, studio_videos(root)), "channels": agenda.channels(root), "kinds": channel_kinds(root)})
                 if path == "/api/notify":
                     from . import notify
 
@@ -2523,7 +2652,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     image = feedback.frame(root, urllib.parse.unquote(match.group(1)), match.group(2))
                     if image is None:
                         return self._fail(404, "Sin imagen")
-                    return self._send(200, image.read_bytes(), "image/jpeg", {"Cache-Control": "max-age=86400"})
+                    return self._file(image)
                 if match := re.fullmatch(r"/api/decisions/([^/]+)", path):
                     from . import decisions
 
@@ -2538,7 +2667,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                                             (query.get("key") or [""])[0])
                     if image is None:
                         return self._fail(404, "Sin imagen")
-                    return self._send(200, image.read_bytes(), "image/jpeg", {"Cache-Control": "max-age=86400"})
+                    return self._file(image)
                 if path == "/api/search":                  # ?q=…: «¿ya lo hice?» por título o guion
                     return self._ok(search_videos(root, (urllib.parse.parse_qs(url.query).get("q") or [""])[0][:20000]))
                 if match := re.fullmatch(r"/api/video/([^/]+)/repeticion", path):    # title, thumbnail and footage vs the channel

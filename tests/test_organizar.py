@@ -139,7 +139,7 @@ def test_winners_are_the_videos_that_beat_their_channel(tmp_path: Path, monkeypa
 
     report = {"videos": [row("a", "negocios", 1000, 1.0), row("b", "negocios", 9000, 3.2), row("c", "negocios", 500, 0.5),
                          row("solo", "gimnasia", 800, 1.0), row("x", "fails", 300, 1.0), row("y", "fails", 200, 0.7)]}
-    monkeypatch.setattr("pipeline.estadisticas.report", lambda root, refresh=False: report)
+    monkeypatch.setattr("pipeline.estadisticas.report", lambda root, refresh=False, listed=None: report)
     wins = organizar.winners(tmp_path)
     assert [w["slug"] for w in wins["negocios"]] == ["b"]           # only the one well above the channel's usual
     assert [w["slug"] for w in wins["fails"]] == ["x"]              # none stands out: the best one

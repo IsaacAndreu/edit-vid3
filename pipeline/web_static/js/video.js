@@ -714,7 +714,7 @@ async function videoPage(slug) {
     <div class="vlayout"><div class="vmain">
     ${v.hasVideo ? "" : doing}
     ${v.hasVideo ? `<video controls playsinline preload="metadata"
-        ${v.thumbnails.length ? `poster="${base + v.thumbnails[0]}"` : ""} src="${base}${v.preview ? "preview.mp4" : "video-final.mp4"}"></video>
+        ${v.thumbnails.length ? `poster="${small(base + v.thumbnails[0], 640)}"` : ""} src="${base}${v.preview ? "preview.mp4" : "video-final.mp4"}"></video>
       <div class="small muted mt-1">${v.preview ? `Copia ligera en 720p para verlo rápido (también en el móvil) · <a href="${base}video-final.mp4" target="_blank" rel="noopener">ver el original en 1080p</a>`
         : "Preparando una copia ligera para verlo sin cortes en el móvil (unos minutos); mientras tanto, el original pesa mucho y puede ir a trompicones."}</div>
       <div class="row mt-2"><a class="btn main" href="${base}video-final.mp4?download">${icon("download")} Descargar vídeo</a>

@@ -68,12 +68,88 @@ const field = (label, control, help = "", id = "") => `<div class="field"><label
 // nothing here yet: what it is, and the one thing to do about it
 const empty = (name, title, text = "", action = "") => `<div class="empty">${icon(name)}<b>${title}</b>${text ? `<p>${text}</p>` : ""}${action}</div>`;
 // a thumbnail that never makes the page jump: lazy, decoded off the main thread, its 16:9 box reserved
-const thumb = (src, cls = "shot", alt = "") => `<img class="${cls}" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" decoding="async" width="320" height="180">`;
+// The studio's own pictures come scaled down (?w=, web.small_image): a card of 200 px does not need the 1920x1080 file
+const small = (src, width = 320) => /^\/files\/[^?]+\.(jpe?g|png|webp)$/i.test(src) ? `${src}?w=${width}` : src;
+const thumb = (src, cls = "shot", alt = "") => `<img class="${cls}" src="${esc(small(src))}"${small(src) !== src ? ` srcset="${esc(small(src))} 320w, ${esc(small(src, 640))} 640w" sizes="auto, 240px"` : ""} alt="${esc(alt)}" loading="lazy" decoding="async" width="320" height="180">`;
 
 // GETs answered in the last few seconds are served from memory (coming back to a page is instant); the page then
 // refreshes itself from the network when its own timer fires
 const apiCache = new Map();
 const API_FRESH = 8000, API_STALE = 15 * 60 * 1000;
+const OLD_HEADER = "X-Estudio-Anterior";       // the server sent its last answer while it builds the new one (web.live)
+
+// The main pages are kept in this browser too: opening the studio paints what was there last time at once, says from
+// when it is, and changes to the new answer as it arrives. Each person has their own copy; it goes on logging out.
+const COPY = "estudio:copia:", COPY_PAGES = ["/api/overview", "/api/upload/dates", "/api/board", "/api/upload", "/api/youtube", "/api/canales", "/api/agenda"];
+const COPY_AGE = 24 * 3600 * 1000, copySaved = {};
+const copyKey = (path) => `${COPY}${window.partner || ""}:${path}`;
+function dropCopies(but = null) {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(COPY) && !(but && k.startsWith(but))) localStorage.removeItem(k); } catch (e) {}
+  for (const k of Object.keys(copySaved)) delete copySaved[k];
+}
+function saveCopy(path, body) {
+  if (!COPY_PAGES.includes(path) || Date.now() - (copySaved[path] || 0) < 60000) return;
+  copySaved[path] = Date.now();
+  // without the version of the code: an old one here would reload the tab as if the server had just been updated
+  const kept = body && body.service ? {...body, service: {...body.service, code: null}} : body;
+  const write = () => { if (!copySaved[path]) return; try { localStorage.setItem(copyKey(path), JSON.stringify({at: Date.now(), body: kept})); }
+    catch (e) { dropCopies(); } };             // no room: the studio works the same without them
+  window.requestIdleCallback ? requestIdleCallback(write, {timeout: 3000}) : setTimeout(write, 500);
+}
+function loadCopies() {
+  dropCopies(copyKey(""));                     // another person's
+  for (const path of COPY_PAGES) {
+    try {
+      const copy = JSON.parse(localStorage.getItem(copyKey(path)) || "null");
+      if (copy && copy.body && Date.now() - copy.at < COPY_AGE) apiCache.set(path, {at: copy.at, body: copy.body, copy: true});
+    } catch (e) {}
+  }
+}
+
+// «Actualizando…», in a corner, while what is on screen is not the latest
+const renewing = new Set();                           // the answers being asked again (two can be of the same path)
+let failed = "", failedTimer;                          // a request that got no answer: said for a while
+function sayFresh() {
+  const box = $("#fresh");
+  if (!box) return;
+  box.classList.toggle("on", renewing.size > 0 || !!failed);
+  box.classList.toggle("bad", !!failed);
+  if (failed || renewing.size) box.textContent = failed || "Actualizando…";
+}
+// Asks for `path` again behind the page and paints it again, quietly, if it changed. While the server still says the
+// answer is the old one it asks again, further apart each time.
+function renew(path, hit, wait = 0, tries = 5) {
+  if (hit.refreshing) return;
+  hit.refreshing = true;
+  const hash = location.hash;                  // not navId: a quiet repaint of the same page changes it
+  if (wait || hit.copy) { renewing.add(hit); sayFresh(); }
+  const here = () => hash === location.hash;
+  const end = (error) => {
+    renewing.delete(hit);
+    if (error && here()) {
+      failed = error;
+      clearTimeout(failedTimer);
+      failedTimer = setTimeout(() => { failed = ""; sayFresh(); }, 15000);
+    }
+    sayFresh();
+  };
+  setTimeout(() => {
+    if (apiCache.get(path) !== hit) return end();        // a POST, or the page's own refresh, came first
+    fetch(path, {credentials: "same-origin"})
+      .then((r) => (r.ok ? r.json().then((body) => ({body, old: r.headers.get(OLD_HEADER)})) : Promise.reject(new Error(r.statusText))))
+      .then(({body, old}) => {
+        if (apiCache.get(path) !== hit) return end();
+        const next = {at: Date.now(), body};
+        apiCache.set(path, next);
+        if (!old) saveCopy(path, body);
+        end();
+        if (here() && JSON.stringify(body) !== JSON.stringify(hit.body)) { quiet = true; route(); }
+        if (here() && old && tries > 1) renew(path, next, Math.max(2000, wait * 1.7), tries - 1);
+      })
+      .catch(() => { hit.refreshing = false;
+        end(hit.copy ? `Sin respuesta del servidor · datos de las ${new Date(hit.at).toLocaleTimeString("es-ES", {hour: "2-digit", minute: "2-digit"})}` : ""); });
+  }, wait);
+}
 async function api(path, options = {}) {
   const isGet = !options.method || options.method === "GET";
   const hit = isGet && apiCache.get(path);
@@ -81,18 +157,8 @@ async function api(path, options = {}) {
   // opening a page seen in the last minutes: its last answer at once (the server can take seconds to build some
   // pages), and the page is painted again, quietly, when the new answer arrives. Never on a page's own refresh
   // timer (`quiet`): that one waits for the network as before.
-  if (hit && !quiet && Date.now() - hit.at < API_STALE) {
-    if (!hit.refreshing) {
-      hit.refreshing = true;
-      const nav = navId, hash = location.hash;
-      fetch(path, {credentials: "same-origin"})
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
-        .then((body) => {
-          apiCache.set(path, {at: Date.now(), body});
-          if (nav === navId && hash === location.hash && JSON.stringify(body) !== JSON.stringify(hit.body)) { quiet = true; route(); }
-        })
-        .catch(() => { hit.refreshing = false; });
-    }
+  if (hit && !quiet && (hit.copy || Date.now() - hit.at < API_STALE)) {
+    renew(path, hit);
     return hit.body;
   }
   // a GET belongs to the page that asked for it: when another page is opened its answer never arrives (the promise
@@ -106,8 +172,11 @@ async function api(path, options = {}) {
   if (res.status === 401) { showLogin(); throw new Error("login"); }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || res.statusText);
-  if (isGet) apiCache.set(path, {at: Date.now(), body});
-  else apiCache.clear();              // something changed on the server: nothing cached is trusted any more
+  if (isGet) {
+    const got = {at: Date.now(), body};
+    apiCache.set(path, got);
+    if (res.headers.get(OLD_HEADER)) renew(path, got, 2000); else saveCopy(path, body);
+  } else { apiCache.clear(); dropCopies(); }     // something changed on the server: nothing cached is trusted any more
   return body;
 }
 const post = (path, body) => api(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});

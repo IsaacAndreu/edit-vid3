@@ -60,20 +60,27 @@ def _used(root: Path) -> dict[str, Any]:
         return {}
 
 
-def candidates(root: Path, channel: str) -> list[dict[str, Any]]:
-    """The channel's finished videos with their final file on disk, not in an earlier compilation, best first."""
+def _views(root: Path, listed: list[dict[str, Any]]) -> dict[str, int]:
+    try:
+        from .estadisticas import report
+
+        return {v["slug"]: (v.get("youtube") or {}).get("views") or 0 for v in report(root, listed=listed)["videos"]}
+    except Exception:
+        return {}
+
+
+def candidates(root: Path, channel: str, listed: list[dict[str, Any]] | None = None,
+               views: dict[str, int] | None = None) -> list[dict[str, Any]]:
+    """The channel's finished videos with their final file on disk, not in an earlier compilation, best first.
+    `listed` (agenda.videos) and `views` when they are already made: the same for every channel."""
 
     from . import agenda
 
     used = {s for c in _used(root).values() for s in (c.get("videos") or [])}
-    try:
-        from .estadisticas import report
-
-        views = {v["slug"]: (v.get("youtube") or {}).get("views") or 0 for v in report(root)["videos"]}
-    except Exception:
-        views = {}
+    listed = listed if listed is not None else agenda.videos(root)
+    views = views if views is not None else _views(root, listed)
     out = []
-    for video in agenda.videos(root):
+    for video in listed:
         final = root / "out" / video["slug"] / "video-final.mp4"
         if (video["channel"] != channel or video["status"] not in ("hecho", "subido") or not final.is_file()
                 or video["slug"] in used):
@@ -277,14 +284,18 @@ def build(root: Path, channel: str, slugs: list[str] | None = None, log: Any = p
     return slug
 
 
-def status(root: Path) -> list[dict[str, Any]]:
+def status(root: Path, listed: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Per channel: how many videos are ready for a compilation and how many minutes they make."""
 
+    from . import agenda
     from .radar import channels
 
+    # the list and the views once, not once per channel: «Para subir» took 10 s on an idle machine (400 videos, 38 channels)
+    listed = listed if listed is not None else agenda.videos(root)
+    views = _views(root, listed)
     out = []
     for name in channels(root):
-        pool = candidates(root, name)
+        pool = candidates(root, name, listed, views)
         if pool:
             out.append({"channel": name, "videos": len(pool), "titles": [v["title"] or v["slug"] for v in pool[:12]]})
     return out

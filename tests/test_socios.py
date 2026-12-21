@@ -295,7 +295,7 @@ def test_a_partners_channel_page_and_stats_are_theirs(studio, monkeypatch):
     from pipeline import estadisticas
 
     root, call, login = studio
-    monkeypatch.setattr(estadisticas, "report", lambda root, refresh=False: {
+    monkeypatch.setattr(estadisticas, "report", lambda root, refresh=False, listed=None: {
         "videos": [{"slug": "mio1", "channel": "aviacion"}, {"slug": "suyo1", "channel": "atletismo"}],
         "channels": [{"channel": "aviacion", "views": 900, "watchHours": 9, "published": 1, "made": 1, "usd": 1.0},
                      {"channel": "atletismo", "views": 100, "watchHours": 1, "published": 1, "made": 1, "usd": 0.2}],
