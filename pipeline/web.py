@@ -175,14 +175,38 @@ def formats(root: Path) -> list[str]:
     return sorted(p.stem for p in (root / "formatos").glob("*.yaml"))
 
 
+# `canal:` of each config.yaml, kept by the file's size and time: every page asks it for every video, and reading it
+# through load_config copied the whole parsed config each time (a third of «Canales» with 450 videos)
+_CANAL: dict[str, tuple[tuple[int, int], str]] = {}
+
+
+def _canal(path: Path) -> str:
+    try:
+        stat = path.stat()
+    except OSError:
+        return ""
+    key = (stat.st_mtime_ns, stat.st_size)
+    hit = _CANAL.get(str(path))
+    if hit and hit[0] == key:
+        return hit[1]
+    try:
+        value = str(load_config(path).get("canal") or "") if path.is_file() else ""
+    except Exception:                     # an unreadable config.yaml says nothing about the channel
+        value = ""
+    _CANAL[str(path)] = (key, value)
+    return value
+
+
 def _channel_of(root: Path, folder: Path) -> str:
     # the channel group above (materiales/<canal>/), never the materials folder itself
     above = [] if folder.parent.resolve() == (root / "materiales").resolve() else [folder.parent / "config.yaml"]
     for path in (folder / "config.yaml", *above):
-        cfg = _json_yaml(path)
-        if cfg.get("canal"):
-            return str(cfg["canal"])
-    return str(load_config(root / "config.yaml").get("canal") or "")
+        if canal := _canal(path):
+            return canal
+    main = root / "config.yaml"
+    if not main.is_file():
+        load_config(main)                 # says it is missing, as before
+    return _canal(main)
 
 
 _VERTICAL: dict[str, tuple[float, bool]] = {}

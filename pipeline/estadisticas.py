@@ -59,8 +59,45 @@ CATEGORY = {"youtube": "youtube", "wikimedia": "fotos", "openverse": "fotos", "p
             "web": "fotos", "generated": "generadas"}
 
 
-def production(root: Path, slug: str) -> dict[str, Any]:
-    work, out = root / "work" / slug, root / "out" / slug
+# What a finished video took is read from a dozen files, for every finished video, on every visit to «Estadísticas» and
+# «Canales» (1.2 of their 1.7 s with 450 videos, and the «Errores» labels were read again for each video): kept by each
+# file's size and time, so only a video whose files changed is read again
+_PRODUCTION: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
+_LABELS: dict[str, tuple[Any, dict[str, dict[str, int]]]] = {}
+
+
+def _stamp(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def _label_counts(root: Path) -> dict[str, dict[str, int]]:
+    """slug → how many of its shots you labelled correcta / incorrecta / dudosa in «Errores»."""
+
+    from .feedback import LABELS, labels as all_labels
+
+    stamp = _stamp(root / LABELS)
+    hit = _LABELS.get(str(root))
+    if hit and hit[0] == stamp:
+        return hit[1]
+    counts: dict[str, dict[str, int]] = {}
+    try:
+        entries = all_labels(root)
+    except Exception:
+        entries = {}
+    for key, entry in (entries.items() if isinstance(entries, dict) else []):
+        verdict = entry.get("verdict") if isinstance(entry, dict) else None
+        if "/" in str(key) and verdict in ("correcta", "incorrecta", "dudosa"):
+            slot = counts.setdefault(str(key).split("/", 1)[0], {"correcta": 0, "incorrecta": 0, "dudosa": 0})
+            slot[verdict] += 1
+    _LABELS[str(root)] = (stamp, counts)
+    return counts
+
+
+def _made(work: Path, out: Path) -> dict[str, Any]:
     costs = _read(work / "costs.json") or {}
     stages = sorted((work / ".stages").glob("*.json")) if (work / ".stages").is_dir() else []
     seconds = sum(float((_read(p) or {}).get("seconds") or 0) for p in stages)
@@ -72,19 +109,23 @@ def production(root: Path, slug: str) -> dict[str, Any]:
     for shot in manifest:
         kind = CATEGORY.get(str(shot.get("source") or ""), "gráficos" if not shot.get("media") else "otros")
         mix[kind] = mix.get(kind, 0) + 1
-    labels = {"correcta": 0, "incorrecta": 0, "dudosa": 0}
-    try:
-        from .feedback import labels as all_labels
-
-        for key, entry in all_labels(root).items():
-            if key.startswith(f"{slug}/") and entry.get("verdict") in labels:
-                labels[entry["verdict"]] += 1
-    except Exception:
-        pass
     shots = len(manifest) or len((timeline.get("shots") or []))
     return {"usd": round(float(costs.get("totalUsd") or 0), 2), "minutes": round(seconds / 60),
             "duration": round(duration), "shots": shots, "cutsPerMin": round(shots / (duration / 60), 1) if duration else 0,
-            "mix": mix, "labels": labels}
+            "mix": mix}
+
+
+def production(root: Path, slug: str) -> dict[str, Any]:
+    work, out = root / "work" / slug, root / "out" / slug
+    stages = sorted((work / ".stages").glob("*.json")) if (work / ".stages").is_dir() else []
+    key = (_stamp(work / "costs.json"), _stamp(work / "timeline.json"), _stamp(out / "manifest.json"),
+           tuple((p.name, _stamp(p)) for p in stages))
+    hit = _PRODUCTION.get(str(work))
+    if not hit or hit[0] != key:
+        hit = (key, _made(work, out))
+        _PRODUCTION[str(work)] = hit
+    labels = dict(_label_counts(root).get(slug) or {"correcta": 0, "incorrecta": 0, "dudosa": 0})
+    return {**hit[1], "mix": dict(hit[1]["mix"]), "labels": labels}
 
 
 def _age_days(published: str) -> float:
