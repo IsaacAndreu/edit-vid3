@@ -37,28 +37,70 @@ def youtube_quota(root: Path) -> dict[str, dict[str, Any]]:
 
     out: dict[str, dict[str, Any]] = {}
     for path in sorted((root / "cache" / "ytapi").glob("registro-*.jsonl")):
-        try:
-            lines = path.read_text("utf-8").splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if not row.get("units"):
-                continue
-            entry = out.setdefault(str(row.get("slug") or "?"), {"searches": 0, "units": 0, "estimated": False})
-            entry["units"] += int(row.get("units") or 0)
-            entry["searches"] += row.get("endpoint") == "search"
+        for slug, units in _journal(path).items():
+            entry = out.setdefault(slug, {"searches": 0, "units": 0, "estimated": False})
+            entry["units"] += units["units"]
+            entry["searches"] += units["searches"]
     for summary in (root / "work").glob("*/candidates/_summary.json"):
         slug = summary.parent.parent.name
         if slug in out:
             continue
-        searches = int(((_read(summary) or {}).get("youtubeRequests") or {}).get("search-api") or 0)
+        searches = _searches(summary)
         if searches:
             out[slug] = {"searches": searches, "units": searches * 101, "estimated": True}
     return out
+
+
+# The journal of the API is read whole on every visit to «Estadísticas» and «Canales» (30 days, megabytes): each day's
+# file is added up once and kept by its size and time, like _PROXY_CACHE below
+_QUOTA_CACHE: dict[str, tuple[tuple[int, int], Any]] = {}
+
+
+def _kept(path: Path, read: Any) -> Any:
+    try:
+        stat = path.stat()
+    except OSError:
+        return read(None)
+    key = (stat.st_size, stat.st_mtime_ns)
+    hit = _QUOTA_CACHE.get(str(path))
+    if hit and hit[0] == key:
+        return hit[1]
+    value = read(path)
+    _QUOTA_CACHE[str(path)] = (key, value)
+    return value
+
+
+def _journal(path: Path) -> dict[str, dict[str, int]]:
+    def read(path: Path | None) -> dict[str, dict[str, int]]:
+        found: dict[str, dict[str, int]] = {}
+        try:
+            lines = path.read_text("utf-8").splitlines() if path else []
+        except (OSError, UnicodeDecodeError):
+            return found
+        for line in lines:
+            try:
+                row = json.loads(line)
+                units = int(row.get("units") or 0)
+            except (ValueError, TypeError, AttributeError):
+                continue
+            if not units:
+                continue
+            entry = found.setdefault(str(row.get("slug") or "?"), {"searches": 0, "units": 0})
+            entry["units"] += units
+            entry["searches"] += row.get("endpoint") == "search"
+        return found
+
+    return _kept(path, read)
+
+
+def _searches(summary: Path) -> int:
+    def read(path: Path | None) -> int:
+        try:
+            return int((((_read(path) or {}) if path else {}).get("youtubeRequests") or {}).get("search-api") or 0)
+        except (ValueError, TypeError, AttributeError):
+            return 0
+
+    return _kept(summary, read)
 
 
 _PROXY_CACHE: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}

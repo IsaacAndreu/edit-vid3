@@ -1195,3 +1195,45 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
   (cambio local, no está en git); `watch.youtube_probe_minutes: 360` → 60; `sourcing.youtube.cookies: fallback` →
   false. Las historias de gimnasia/patinaje necesitan material propio o un guion sobre lo que sí se grabó.
 - Pendiente: el fallo de render de Remotion de gym29.
+
+## 21-12 · «Canales» lenta con la cola en marcha
+
+- `/api/canales` tardaba 9-36 s y se guardaba 30 s; un socio vio la pantalla vacía (el esqueleto gris del router).
+- Servidor: `web.channels_live` (60 s fresca, 30 min sirviendo la última mientras se rehace; tras un POST tampoco
+  espera, `live(wait_on_change=False)`); `warm_channels` la prepara al arrancar el estudio —
+  `tests/test_canales_rapido.py`.
+- Página: «Cargando los canales…» con la cabecera y las opciones visibles (desactivadas) desde el primer momento; los
+  filtros y el orden repintan la última respuesta sin pedirla otra vez; un refresco que falla deja lo que había; el
+  router no tapa con el esqueleto una página que ya pintó su propio «Cargando» — `tests/test_canales_cargando.py`.
+  Comprobado en Chromium con `/api/canales` retrasado 4 s (`tests/ui`, mock) y `behave.js` sin cambios.
+
+## 21-12 · Canales, Calendario, Inicio y fechas de «Para subir»: lentas por su cálculo
+
+- Datos del servidor: `/api/canales` 14-58 s, `/api/agenda` 41 s, `/api/overview` hasta 30 s y `/api/upload/dates`
+  hasta 7,6 s, también con la web priorizada (CPUWeight 800 frente a 60).
+- Medición: `scripts/vps/medir_paginas.py` (solo lee; YouTube solo desde la copia).
+  - Raíz sintética de 450 vídeos sin carga: `channels_health` 1,7 s.
+  - `estadisticas.production` × 325 vídeos se llevaba 1,2 s: leía las etiquetas de «Errores» una vez por vídeo.
+  - Le seguían `agenda.videos` (con el `config.yaml` copiado entero para cada vídeo) y el registro de la API leído
+    entero.
+- Cada archivo se lee una vez y otra solo si cambia:
+  - `production`, las etiquetas, cada día de `cache/ytapi/registro-*.jsonl`, el `canal:` de cada config.yaml y los
+    segundos de cada etapa (Inicio);
+  - resultado: `channels_health` 0,3 s — `tests/test_estadisticas_guardadas.py`, `tests/test_inicio_rapido.py`.
+- La lista de vídeos (`web.studio_videos`) se guarda hasta que cambia la firma de sus archivos:
+  - la firma es tamaño y hora de los archivos de cada vídeo, más qué ejecuciones siguen vivas;
+  - se vuelve a tomar cada 20 s en segundo plano y tras un POST; se rehace si cambió o cada 10 min;
+  - una petición solo espera la primera vez, y tras un POST como mucho 3 s;
+  - la usan el calendario, «Canales» y las fechas de «Para subir» (propietario y socio);
+  - el plan y la reserva se calculan en cada petición, porque dependen de la hora y de `_calendario.json` (un vídeo
+    fijado a un día se ve al momento) — `tests/test_lista_guardada.py`.
+- Inicio: tras un POST espera como mucho 8 s (`OVERVIEW_WAIT`); si la reconstrucción tarda más, sale la respuesta
+  anterior. Se prepara al arrancar el estudio.
+- Pantalla:
+  - el router dice «Cargando…» con palabras sobre el esqueleto, y a los 8 s «Sigue cargando… no hace falta
+    recargar»;
+  - el Calendario pinta al volver el último que tenía y lo mantiene si un refresco falla —
+    `tests/test_cargando_paginas.py`;
+  - Chromium: respuesta de 10 s en `#/calendario` y `#/`; `behave.js` igual que antes.
+- Pendiente de medir en la VPS: `cd /opt/video-app/edit-vid3 && .venv/bin/python scripts/vps/medir_paginas.py >
+  /tmp/medir.txt 2>&1`.

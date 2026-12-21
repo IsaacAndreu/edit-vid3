@@ -5,8 +5,39 @@ const chanState = (c) => !c.publishes ? ["no publica", ""] : c.late ? ["va tarde
   : c.reserve != null && c.reserve < c.buffer ? ["sin reserva", "warn"] : c.gaps ? [c.gaps === 1 ? "1 hueco" : `${c.gaps} huecos`, "warn"] : ["bien", "hecho"];
 const chanUrgency = (c) => (c.late * 100 + c.errors * 20 + c.gaps * 5 + Math.max(0, (c.buffer || 0) - (c.reserve || 0)) * 3) * (c.publishes ? 1 : 0.01);
 
+// the last answer, so a filter or the sort paints at once instead of asking the server again (9-36 s with the queue
+// running, 21-12); the page's own timer and «Reintentar» ask for a new one
+let chanData = null;
+
+function canalesHead(counts, disabled) {
+  return `<div class="hb"><div><h1>Canales</h1><div class="small muted">La salud de cada canal de un vistazo: reserva, próximas publicaciones, lo que está en marcha y cómo van sus vídeos.</div></div>
+      <div class="tools"><span class="seg">${CHAN_FILTERS.map(([k, n]) => `<button class="${chanFilter === k ? "on" : ""}" aria-pressed="${chanFilter === k}" ${disabled ? "disabled" : ""} onclick="chanFilter=${jsq(k)};canalesPaint()">${n} <span class="muted">${counts ? counts[k] : "…"}</span></button>`).join("")}</span>
+        <select class="w-auto" aria-label="Ordenar" ${disabled ? "disabled" : ""} onchange="chanSort=this.value;canalesPaint()">${[["urgente", "Lo urgente primero"], ["nombre", "Por nombre"], ["visitas", "Más visitas"]].map(([k, n]) => `<option value="${k}" ${chanSort === k ? "selected" : ""}>${n}</option>`).join("")}</select></div></div>`;
+}
+
 async function canalesPage() {
-  const r = await api("/api/canales");
+  if (chanData && !quiet) canalesPaint();               // back on the page: the last answer at once, then the new one
+  else if (!chanData && !apiCache.get("/api/canales")) {  // the first visit: say it is loading, never a blank page
+    show(`${canalesHead(null, true)}
+      <div class="notice" role="status" aria-live="polite">Cargando los canales… Con la cola en marcha puede tardar hasta un minuto; no hace falta recargar.</div>`);
+  }
+  try {
+    chanData = await api("/api/canales");
+  } catch (e) {
+    if (e.message === "login") throw e;
+    if (!chanData) {                                     // nothing to show: the error and a way to try again
+      show(`${canalesHead(null, true)}<div class="notice bad" role="alert">No se pudieron cargar los canales: ${esc(e.message)}
+        <button class="sm" onclick="canalesPage()">Reintentar</button></div>`);
+      return;
+    }
+  }
+  canalesPaint();
+  schedule(canalesPage, 60000);
+}
+
+function canalesPaint() {
+  const r = chanData;
+  if (!r) return canalesPage();
   const passes = (c, k = chanFilter) => k === "todos" || (k === "huecos" ? c.gaps > 0 : k === "reserva" ? c.publishes && c.reserve != null && c.reserve < c.buffer : c.errors > 0);
   const counts = Object.fromEntries(CHAN_FILTERS.map(([k]) => [k, r.channels.filter((c) => passes(c, k)).length]));
   const list = r.channels.filter((c) => (!studioChannel || c.channel === studioChannel) && passes(c))
@@ -34,12 +65,9 @@ async function canalesPage() {
         <a class="btn sm" href="#/canal" onclick="setStudioChannel(${jsq(c.channel)})">${icon("trend")} Mi canal</a></div>
     </article>`;
   };
-  show(`<div class="hb"><div><h1>Canales</h1><div class="small muted">La salud de cada canal de un vistazo: reserva, próximas publicaciones, lo que está en marcha y cómo van sus vídeos.</div></div>
-      <div class="tools"><span class="seg">${CHAN_FILTERS.map(([k, n]) => `<button class="${chanFilter === k ? "on" : ""}" aria-pressed="${chanFilter === k}" onclick="chanFilter=${jsq(k)};canalesPage()">${n} <span class="muted">${counts[k]}</span></button>`).join("")}</span>
-        <select class="w-auto" aria-label="Ordenar" onchange="chanSort=this.value;canalesPage()">${[["urgente", "Lo urgente primero"], ["nombre", "Por nombre"], ["visitas", "Más visitas"]].map(([k, n]) => `<option value="${k}" ${chanSort === k ? "selected" : ""}>${n}</option>`).join("")}</select></div></div>
+  show(`${canalesHead(counts, false)}
     ${studioChannel ? `<div class="notice small">Solo <b>${esc(studioChannel)}</b>, el canal elegido en el menú. <button class="sm" onclick="setStudioChannel('')">Ver todos</button></div>` : ""}
     ${list.length ? `<div class="cards chgrid">${list.map(card).join("")}</div>` : empty("check", "Ningún canal con esto", "Prueba con otro filtro.")}
     <div class="legend mt-4"><span class="strip14 key"><span class="ok"></span></span>listo o subido <span class="strip14 key"><span class="work"></span></span>en marcha
       <span class="strip14 key"><span class="gap"></span></span>hueco <span class="strip14 key"><span class="late"></span></span>ya vas tarde <span class="strip14 key"><span class="none"></span></span>no publica ese día</div>`);
-  schedule(canalesPage, 60000);
 }

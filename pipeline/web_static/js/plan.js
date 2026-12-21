@@ -84,7 +84,13 @@ const calKind = (s) => !s.video ? (s.past ? "none" : s.late ? "late" : "gap")
   : s.video.status === "subido" ? "up" : s.ok ? "ok" : s.late ? "late" : s.gap ? "need" : "work";
 const CAL_KINDS = {gap: "hueco", late: "ya vas tarde", need: "le falta guion o voz", work: "en marcha", ok: "listo", up: "subido", none: "sin vídeo"};
 async function calendarPage() {
-  calData = await api("/api/agenda");
+  if (calData && !quiet) drawCalendar();      // back on the page: the last calendar at once, then the new one
+  try {
+    calData = await api("/api/agenda");
+  } catch (e) {                               // a failed refresh keeps the calendar on screen
+    if (e.message === "login" || !calData) throw e;
+    return;
+  }
   drawCalendar();
 }
 window.calPick = (key) => { calPicked = calPicked === key ? "" : key; drawCalendar(); };
@@ -143,7 +149,7 @@ function drawCalendar() {
         ${a.weekdays.map((d, i) => `<td class="t-c"><input type="checkbox" aria-label="${esc(c)}: ${esc(d)}" ${r.days.includes(i) ? "checked" : ""} onchange="toggleDay(${jsq(c)}, ${i}, this.checked)"></td>`).join("")}
         <td><input type="time" class="sm w-auto" aria-label="${esc(c)}: hora" value="${esc(r.time)}" onchange="rule(${jsq(c)}, {time: this.value})"></td></tr>`).join("")}</tbody></table></div>`;
   window.agendaRules = st.schedule;
-  paint($("#app"), `<div class="hb"><div><h1>Calendario</h1>
+  show(`<div class="hb"><div><h1>Calendario</h1>
       <div class="small muted">Lo que sale cada día en cada canal, y los huecos que aún no tienen vídeo.</div></div>
       <div class="tools"><span class="seg"><button class="${calOnlyGaps ? "" : "on"}" aria-pressed="${!calOnlyGaps}" onclick="calOnlyGaps=false;drawCalendar()">Todos los canales</button><button
         class="${calOnlyGaps ? "on" : ""}" aria-pressed="${calOnlyGaps}" onclick="calOnlyGaps=true;drawCalendar()">Solo con huecos <span class="muted">${Object.keys(st.schedule).filter(missing).length}</span></button></span></div></div>

@@ -175,14 +175,38 @@ def formats(root: Path) -> list[str]:
     return sorted(p.stem for p in (root / "formatos").glob("*.yaml"))
 
 
+# `canal:` of each config.yaml, kept by the file's size and time: every page asks it for every video, and reading it
+# through load_config copied the whole parsed config each time (a third of «Canales» with 450 videos)
+_CANAL: dict[str, tuple[tuple[int, int], str]] = {}
+
+
+def _canal(path: Path) -> str:
+    try:
+        stat = path.stat()
+    except OSError:
+        return ""
+    key = (stat.st_mtime_ns, stat.st_size)
+    hit = _CANAL.get(str(path))
+    if hit and hit[0] == key:
+        return hit[1]
+    try:
+        value = str(load_config(path).get("canal") or "") if path.is_file() else ""
+    except Exception:                     # an unreadable config.yaml says nothing about the channel
+        value = ""
+    _CANAL[str(path)] = (key, value)
+    return value
+
+
 def _channel_of(root: Path, folder: Path) -> str:
     # the channel group above (materiales/<canal>/), never the materials folder itself
     above = [] if folder.parent.resolve() == (root / "materiales").resolve() else [folder.parent / "config.yaml"]
     for path in (folder / "config.yaml", *above):
-        cfg = _json_yaml(path)
-        if cfg.get("canal"):
-            return str(cfg["canal"])
-    return str(load_config(root / "config.yaml").get("canal") or "")
+        if canal := _canal(path):
+            return canal
+    main = root / "config.yaml"
+    if not main.is_file():
+        load_config(main)                 # says it is missing, as before
+    return _canal(main)
 
 
 _VERTICAL: dict[str, tuple[float, bool]] = {}
@@ -249,6 +273,28 @@ def _thumb(out: Path) -> str | None:
         if found:
             return found[0].relative_to(out).as_posix()
     return None
+
+
+# the seconds of each finished stage, kept by the file's size and time: Inicio read every stage file of every video
+# each time it was built (a third of it)
+_STAGE_SECONDS: dict[str, tuple[tuple[int, int], float]] = {}
+
+
+def _stage_seconds(path: Path) -> float:
+    try:
+        stat = path.stat()
+    except OSError:
+        return 0.0
+    key = (stat.st_mtime_ns, stat.st_size)
+    hit = _STAGE_SECONDS.get(str(path))
+    if hit and hit[0] == key:
+        return hit[1]
+    try:
+        value = float((_json(path) or {}).get("seconds") or 0)
+    except (TypeError, ValueError, AttributeError):         # a stage file that is not a map, or odd seconds
+        value = 0.0
+    _STAGE_SECONDS[str(path)] = (key, value)
+    return value
 
 
 def video_summary(root: Path, folder: Path, watch_state: dict[str, Any]) -> dict[str, Any]:
@@ -321,7 +367,7 @@ def video_summary(root: Path, folder: Path, watch_state: dict[str, Any]) -> dict
         "hasVideo": (out / "video-final.mp4").is_file(), "published": uploaded or None, "removed": removed,
         "thumb": _thumb(out),
         "title": _first_line(folder / "titulo.txt"),
-        "minutes": round(sum(float((_json(p) or {}).get("seconds") or 0) for p in stages) / 60),
+        "minutes": round(sum(_stage_seconds(p) for p in stages) / 60),
     }
 
 
@@ -350,11 +396,23 @@ _LIVE: dict[str, dict[str, Any]] = {}
 _LIVE_LOCK = threading.Lock()
 
 
-def _live_build(key: str, make: Any, done: threading.Event) -> None:
+def _live_build(key: str, make: Any, done: threading.Event, signature: Any = None, rebuild: float = 0) -> None:
     try:
+        sig = None
+        if signature is not None:
+            try:
+                sig = signature()
+            except Exception:                   # no signature: built again, as without one
+                sig = None
+            with _LIVE_LOCK:
+                entry = _LIVE[key]
+                if (sig is not None and entry["ok"] and entry.get("sig") == sig
+                        and time.monotonic() - entry.get("built", 0.0) < rebuild):
+                    entry.update(at=time.monotonic(), dirty=False)        # none of its files changed: kept
+                    return
         value = make()
         with _LIVE_LOCK:
-            _LIVE[key].update(at=time.monotonic(), value=value, ok=True, dirty=False)
+            _LIVE[key].update(at=time.monotonic(), built=time.monotonic(), value=value, ok=True, dirty=False, sig=sig)
     except Exception as e:                      # kept for the waiting request; the old answer stays for the rest
         with _LIVE_LOCK:
             _LIVE[key]["error"] = e
@@ -364,25 +422,31 @@ def _live_build(key: str, make: Any, done: threading.Event) -> None:
         done.set()
 
 
-def _live_start(key: str, make: Any) -> threading.Event:
+def _live_start(key: str, make: Any, signature: Any = None, rebuild: float = 0) -> threading.Event:
     """The build running for `key`, or a new one (called with _LIVE_LOCK held)."""
 
     entry = _LIVE.setdefault(key, {"at": 0.0, "value": None, "ok": False, "dirty": False, "job": None})
-    entry["make"] = make
+    entry.update(make=make, signature=signature, rebuild=rebuild)
     if entry["job"] is None:
         entry["error"] = None
         entry["job"] = threading.Event()
-        threading.Thread(target=_live_build, args=(key, make, entry["job"]), daemon=True).start()
+        threading.Thread(target=_live_build, args=(key, make, entry["job"], signature, rebuild), daemon=True).start()
     return entry["job"]
 
 
-def live(key: str, fresh: float, stale: float, make: Any) -> Any:
+def live(key: str, fresh: float, stale: float, make: Any, wait_on_change: bool = True, wait: float = 120) -> Any:
     """`make()`'s value: as is when younger than `fresh` s; the old one plus a rebuild in the background when younger
-    than `stale` s; else (never built, too old, or changed by a POST) waiting for the rebuild."""
+    than `stale` s; else (never built, too old, or changed by a POST) waiting for the rebuild. `wait_on_change=False`:
+    after a POST too the old answer goes out while the new one is built (a page that takes 9-36 s on a busy server and
+    shows nothing a POST of the same person needs to see at once: «Canales»). `wait`: at most that long, then the old
+    answer if there is one (Inicio: up to 30 s after every POST on the loaded server)."""
 
     with _LIVE_LOCK:
         entry = _LIVE.get(key)
         age = time.monotonic() - entry["at"] if entry and entry["ok"] else None
+        if age is not None and entry["dirty"] and not wait_on_change and age < stale:
+            _live_start(key, make)
+            return entry["value"]
         if age is not None and not entry["dirty"]:
             if age < fresh:
                 return entry["value"]
@@ -390,7 +454,8 @@ def live(key: str, fresh: float, stale: float, make: Any) -> Any:
                 _live_start(key, make)
                 return entry["value"]
         job = _live_start(key, make)
-    job.wait(120)
+        first = age is None
+    job.wait(120 if first else wait)
     with _LIVE_LOCK:
         entry = _LIVE[key]
         if not entry["ok"] and entry.get("error"):
@@ -405,7 +470,72 @@ def live_changed() -> None:
         for key, entry in _LIVE.items():
             if entry["ok"]:
                 entry["dirty"] = True
-                _live_start(key, entry["make"])
+                _live_start(key, entry["make"], entry.get("signature"), entry.get("rebuild") or 0)
+
+
+def kept(key: str, make: Any, signature: Any, check: float, rebuild: float, wait: float) -> Any:
+    """`make()`'s value kept until `signature()` (the size and time of the files it is built from) changes. Every
+    `check` s, and right after a POST, the signature is taken again in the background and the value rebuilt there
+    only if it changed (or once it is `rebuild` s old). A request never waits for it, except the first one, and
+    after a POST at most `wait` s (so what you just did shows when it is quick, and the old answer goes out when not).
+    """
+
+    with _LIVE_LOCK:
+        entry = _LIVE.get(key)
+        job = None
+        if entry and entry["ok"]:
+            if entry["dirty"] or time.monotonic() - entry["at"] >= check:
+                job = _live_start(key, make, signature, rebuild)
+            if not entry["dirty"]:
+                return entry["value"]
+        else:
+            job = _live_start(key, make, signature, rebuild)
+        first = not (entry and entry["ok"])
+    job.wait(120 if first else wait)
+    with _LIVE_LOCK:
+        entry = _LIVE[key]
+        if not entry["ok"] and entry.get("error"):
+            raise entry["error"]
+        return entry["value"]
+
+
+def _stamp(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def videos_signature(root: Path) -> tuple[Any, ...]:
+    """What agenda.videos is built from: size and time of each video's files, which runs are alive, the channel
+    profiles and voices, the watcher's failures. Seconds of stat() on a busy server, never of reading."""
+
+    from .context import VIDEO_FILES, video_folders
+
+    rows: list[Any] = [_stamp(root / n) for n in ("config.yaml", "config.local.yaml", "out/_vigilar.json", "out/_voces.json")]
+    rows += [(p.name, _stamp(p)) for p in sorted((root / "canales").glob("*.yaml"))]
+    for folder in video_folders(root):
+        slug, out, work = folder.name, root / "out" / folder.name, root / "work" / folder.name
+        current = work / "current.json"
+        rows.append((str(folder), _stamp(folder), _stamp(folder.parent / "config.yaml"),
+                     *(_stamp(folder / n) for n in (*VIDEO_FILES, "config.yaml", ".en-espera")),
+                     *(_stamp(out / n) for n in ("video-final.mp4", "publicado.json", "borrado.json", ".haciendo")),
+                     _stamp(current), bool(running(_json(current))) if current.is_file() else False))
+    return tuple(rows)
+
+
+# the videos and their state, shared by the calendar, «Canales» and «Para subir» (agenda.videos: up to 41 s on the
+# loaded server, 21-12): kept until one of their files changes, checked every 20 s in the background
+VIDEOS_CHECK, VIDEOS_REBUILD, VIDEOS_WAIT = 20, 600, 3
+
+
+def studio_videos(root: Path) -> list[dict[str, Any]]:
+    from . import agenda
+
+    listed = kept(f"videos:{root}", lambda: agenda.videos(root), lambda: videos_signature(root),
+                  VIDEOS_CHECK, VIDEOS_REBUILD, VIDEOS_WAIT)
+    return [dict(v) for v in listed or []]
 
 
 def _first_line(path: Path) -> str:
@@ -1744,6 +1874,41 @@ def _bot_name(token: str) -> str:
         return ""
 
 
+# «Canales» took 9-36 s with the queue running (21-12: a partner saw the page empty and gave up) and was kept 30 s:
+# now its last answer goes out at once for half an hour while a new one is built behind, also after a POST, and the
+# owner's is built when the studio starts
+CHANNELS_FRESH, CHANNELS_STALE = 60, 1800
+
+
+def channels_live(root: Path, mine: list[str] | None = None) -> dict[str, Any]:
+    key = f"canales:{root}" + (f":{','.join(mine)}" if mine is not None else "")
+    return live(key, CHANNELS_FRESH, CHANNELS_STALE, lambda: channels_health(root, mine), wait_on_change=False)
+
+
+# Inicio (/api/overview): up to 30 s on the loaded server after every POST, since it waited for its rebuild (21-12).
+# Now it waits at most OVERVIEW_WAIT s (what you just did shows when the rebuild is quick; else the last answer goes
+# out and the page's next refresh brings it), and it is built as the studio starts
+OVERVIEW_FRESH, OVERVIEW_STALE, OVERVIEW_WAIT = 5, 600, 8
+
+
+def overview_live(root: Path) -> dict[str, Any]:
+    return live(f"overview:{root}", OVERVIEW_FRESH, OVERVIEW_STALE, lambda: overview(root), wait=OVERVIEW_WAIT)
+
+
+def warm_channels(root: Path) -> None:
+    """Inicio and the owner's «Canales» (and with it the list of videos) built in the background as the studio
+    starts: their first visit does not wait for them."""
+
+    def build() -> None:
+        for name, make in (("Inicio", overview_live), ("Canales", channels_live)):
+            try:
+                make(root)
+            except Exception as error:              # a page that fails to build never stops the studio
+                print(f"({name} sin precalentar: {type(error).__name__}: {str(error)[:120]})")
+
+    threading.Thread(target=build, name="canales", daemon=True).start()
+
+
 def channels_health(root: Path, mine: list[str] | None = None) -> dict[str, Any]:
     """«Canales»: each channel at a glance — its cushion of finished videos, the next two weeks of its calendar, what
     is in the works or failed, and how its uploads did (YouTube views of the videos it published each of the last 8
@@ -1753,12 +1918,12 @@ def channels_health(root: Path, mine: list[str] | None = None) -> dict[str, Any]
 
     from . import agenda, estadisticas
 
-    listed = agenda.videos(root)
+    listed = studio_videos(root)
     cfg = agenda.settings(root)
     plan = agenda.plan(root, days=14, listed=listed)
     reserve = agenda.reserve(root, listed)
     try:
-        stats = estadisticas.report(root)
+        stats = estadisticas.report(root, listed=listed)
     except Exception:                                   # no YouTube data yet: the rest still says a lot
         stats = {"videos": [], "channels": []}
     kinds = channel_kinds(root)
@@ -1830,7 +1995,7 @@ def partner_agenda(root: Path, mine: list[str]) -> dict[str, Any]:
 
     from . import agenda
 
-    listed = [v for v in agenda.videos(root) if v.get("channel") in mine]
+    listed = [v for v in studio_videos(root) if v.get("channel") in mine]
     cfg = agenda.settings(root)
     cfg = {**cfg, "schedule": {c: r for c, r in cfg["schedule"].items() if c in mine},
            "assigned": {k: v for k, v in cfg["assigned"].items() if video_channel(root, k) in mine},
@@ -1877,7 +2042,7 @@ def partner_overview(root: Path, name: str, mine: list[str]) -> dict[str, Any]:
 
     from . import budget
 
-    data = live(f"overview:{root}", 5, 600, lambda: overview(root))      # shared with the owner: read only
+    data = overview_live(root)                                            # shared with the owner: read only
     videos = [v for v in data["videos"] if v.get("channel") in mine]
     today = datetime.now(timezone.utc).date().isoformat()
     spent = 0.0
@@ -2131,7 +2296,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     if path == "/api/agenda":
                         return self._ok(partner_agenda(root, mine))
                     if path == "/api/canales":
-                        return self._ok(cached(f"canales:{root}:{','.join(mine)}", 30, lambda: channels_health(root, mine)))
+                        return self._ok(channels_live(root, mine))
                     if path == "/api/punteria":
                         return self._ok(punteria(root, mine))
                     if path == "/api/radar":
@@ -2175,7 +2340,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     if path == "/api/upload/dates":
                         from . import organizar
 
-                        return self._ok({k: v for k, v in organizar.upload_dates(root).items() if video_channel(root, k) in mine})
+                        dates = organizar.upload_dates(root, listed=studio_videos(root))
+                        return self._ok({k: v for k, v in dates.items() if video_channel(root, k) in mine})
                     if path == "/api/upload":
                         from . import organizar
 
@@ -2185,7 +2351,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     return self._fail(500, f"{type(error).__name__}: {error}")
             try:
                 if path == "/api/overview":
-                    return self._ok(without_partners(root, live(f"overview:{root}", 5, 600, lambda: overview(root))))
+                    return self._ok(without_partners(root, overview_live(root)))
                 if path == "/api/users":                   # Ajustes → «Personas»: names and channels, no hashes
                     return self._ok({"users": usuarios.listing(root)})
                 if path == "/api/stats":                   # «Estadísticas» (pipeline/estadisticas.py)
@@ -2240,13 +2406,13 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     return self._ok(experimentos.report(root))
                 if path == "/api/settings":
                     return self._ok(settings(root))
-                if path == "/api/canales":                 # «Canales»: the health of every channel, 30 s in memory
-                    return self._ok(cached(f"canales:{root}", 30, lambda: channels_health(root)))
+                if path == "/api/canales":                 # «Canales»: the health of every channel (channels_live)
+                    return self._ok(channels_live(root))
                 if path == "/api/agenda":                  # the publishing calendar (pipeline/agenda.py)
                     from . import agenda
 
                     theirs = partner_channels(root)
-                    listed = [v for v in agenda.videos(root) if v.get("channel") not in theirs]
+                    listed = [v for v in studio_videos(root) if v.get("channel") not in theirs]
                     return self._ok({"settings": agenda.settings(root), "weekdays": agenda.WEEKDAYS,
                                      "plan": [s for s in agenda.plan(root, days=28, listed=listed) if s.get("channel") not in theirs],
                                      "reserve": agenda.reserve(root, listed), "videos": listed})
@@ -2307,7 +2473,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/upload/dates":            # Inicio: only the calendar day of each finished video
                     from . import organizar
 
-                    return self._ok(cached(f"dates:{root}", 60, lambda: organizar.upload_dates(root)))
+                    return self._ok(organizar.upload_dates(root, listed=studio_videos(root)))
                 if path == "/api/upload":                  # «Para subir» (pipeline/organizar.py)
                     from . import compilacion, organizar
 
@@ -3095,6 +3261,7 @@ def serve(port: int = 8080, host: str = "127.0.0.1", root: Path = PROJECT_ROOT, 
     if host not in ("127.0.0.1", "localhost", "::1") and not password:
         raise SystemExit("Para abrir el estudio fuera de este equipo pon WEB_PASSWORD=… en .env")
     server = ThreadingHTTPServer((host, port), make_handler(root, password))
+    warm_channels(root)
     if host in ("127.0.0.1", "localhost") and not sys.platform.startswith(("win", "darwin")) and not os.environ.get("DISPLAY") \
             and ctx.section("watch").get("git_pull", True):
         threading.Thread(target=_reload_on_new_code, args=(root,), daemon=True).start()

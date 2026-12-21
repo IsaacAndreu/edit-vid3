@@ -63,12 +63,13 @@ def _stills_later(folder: Path) -> None:
     threading.Thread(target=work, daemon=True).start()
 
 
-def upload_dates(root: Path) -> dict[str, dict[str, Any]]:
-    """{slug: {date, time}}: the calendar day of each finished video, without reading its files (Inicio)."""
+def upload_dates(root: Path, listed: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+    """{slug: {date, time}}: the calendar day of each finished video, without reading its files (Inicio). `listed`:
+    agenda.videos already made (the studio's kept copy, web.studio_videos)."""
 
     from . import agenda
 
-    listed = agenda.videos(root)
+    listed = listed if listed is not None else agenda.videos(root)
     return {s["video"]["slug"]: {"date": s.get("date"), "time": s.get("time")}
             for s in agenda.plan(root, days=60, listed=listed) if s["video"]}
 
