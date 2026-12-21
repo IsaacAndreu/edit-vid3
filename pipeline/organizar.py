@@ -233,6 +233,14 @@ Reglas de retención (todo el vídeo, no solo el arranque):
 - Las explicaciones largas (contexto, antecedentes, cifras de fondo) van en la segunda mitad, nunca en los 3 primeros
   minutos.
 - Ningún momento muerto: cada frase añade algo nuevo.
+- Una sola cosa concreta queda a medias en los primeros 30 segundos (lo que alguien dijo al oído, lo que había en una
+  carta, quién lo delató) y se resuelve en el último minuto. Una, no varias, y siempre resuelta.
+- Cada cifra importante se traduce enseguida a algo que se pueda sentir: en qué puesto quedaría, cuánto tarda una persona
+  normal, a cuánto equivale en algo de casa. Una cifra sin comparación no se recuerda.
+- Relevo: dos o tres veces la voz deja la frase a punto y la termina el protagonista con sus palabras reales, en su propio
+  párrafo y entre comillas («Cuando le preguntaron si dolía, contestó:» y la cita). Solo citas que existan; si no estás
+  seguro de las palabras exactas, [COMPROBAR].
+- Justo antes de la mayor revelación, una frase muy corta y sola en su párrafo.
 - Nunca anuncies el final («para terminar», «por último», «en resumen») salvo para crear expectación por el desenlace.
 """.strip()
 ABRUPT_END = "- Cierra en seco tras la resolución: una sola frase final que lleve al siguiente vídeo, sin resumen ni despedida."

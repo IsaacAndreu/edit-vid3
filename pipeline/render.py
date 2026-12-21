@@ -463,6 +463,30 @@ def music_volume_curve(speech: list[list[int]] | list[tuple[int, int]], fps: int
     return curve
 
 
+REVEAL_HIT = "golpe-revelacion"     # the sound of a reveal (timeline.cue_sounds)
+DROP_SECONDS, DROP_FADE, DROP_FLOOR = 1.4, 0.35, 0.05     # the music goes out this long before the hit…
+LIFT, LIFT_SECONDS = 1.6, 3.0                             # …and comes back this much louder, settling in 3 s
+
+
+def music_drops(sfx: list[dict[str, Any]], fps: int, total: int, rate: int = ENVELOPE_RATE) -> "np.ndarray | None":
+    """What multiplies the music around each reveal: silence before it, a lift after it (None without reveals). It is read
+    from the sounds themselves, so moving or deleting the hit in the editor moves or deletes its silence."""
+
+    import numpy as np
+
+    hits = [s["from"] / fps for s in sfx if REVEAL_HIT in Path(s["src"]).name]
+    if not hits:
+        return None
+    t = np.arange(int(math.ceil(total / fps * rate)) + 1, dtype=np.float64) / rate
+    gain = np.ones_like(t)
+    for hit in hits:
+        before = (t >= hit - DROP_SECONDS) & (t < hit)
+        gain[before] = np.maximum(DROP_FLOOR, 1 - (t[before] - (hit - DROP_SECONDS)) / DROP_FADE)
+        after = (t >= hit) & (t < hit + LIFT_SECONDS)
+        gain[after] = 1 + (LIFT - 1) * (1 - (t[after] - hit) / LIFT_SECONDS)
+    return gain
+
+
 def write_envelope(curve: "np.ndarray", path: Path, rate: int = ENVELOPE_RATE) -> None:
     """A mono 16-bit WAV whose samples are the gain (1.0 = full scale), multiplied into the music by ffmpeg."""
 
@@ -1083,12 +1107,14 @@ class Renderer:
         fade = float(self.cfg.get("music_crossfade", 4.0))
         length = media_seconds(track)
         copies = 1 if length <= 0 or length >= seconds else max(1, math.ceil((seconds - fade) / max(1.0, length - fade)) + 1)
-        out = self.dir / f"music-{_hash(_file_sig(track), copies, fade, MUSIC_LUFS)}.wav"
+        room = float(self.cfg.get("music_voice_room", 5))       # dB taken from the music where the voice is understood
+        out = self.dir / f"music-{_hash(_file_sig(track), copies, fade, MUSIC_LUFS, room)}.wav"
         if out.is_file():
             return out
         chain = "[0:a]anull[m0]" + "".join(
             f";[m{i - 1}][{i}:a]acrossfade=d={fade}:c1=tri:c2=tri[m{i}]" for i in range(1, copies))
-        chain += f";[m{copies - 1}]loudnorm=I={MUSIC_LUFS}:TP=-2:LRA=11[bed]"
+        chain += f";[m{copies - 1}]loudnorm=I={MUSIC_LUFS}:TP=-2:LRA=11"
+        chain += (f",equalizer=f=2200:t=o:w=1.8:g=-{room:g}" if room > 0 else "") + "[bed]"
         _run(["ffmpeg", "-y", "-v", "error", *[a for _ in range(copies) for a in ("-i", str(track))],
               "-filter_complex", chain, "-map", "[bed]", "-ar", "48000", "-ac", "2", str(out)],
              "el bucle de la música")
@@ -1125,7 +1151,12 @@ class Renderer:
             busy = sorted([*[tuple(s) for s in (audio.get("speech") or [])],
                            *[(c["from"], c["from"] + c["durationInFrames"]) for c in (audio.get("clips") or [])]])
             curve = music_volume_curve(busy, self.fps, total, audio["musicVolume"], audio["duckedVolume"])
-            envelope = self.dir / f"envelope-{_hash(busy, total, audio['musicVolume'], audio['duckedVolume'])}.wav"
+            drops = music_drops(audio.get("sfx") or [], self.fps, total)
+            marks = []
+            if drops is not None:
+                curve = (curve * drops).clip(max=1.0)
+                marks = [hashlib.sha1(drops.tobytes()).hexdigest()]
+            envelope = self.dir / f"envelope-{_hash(busy, total, audio['musicVolume'], audio['duckedVolume'], *marks)}.wav"
             if not envelope.is_file():
                 write_envelope(curve, envelope)
             gain = add(envelope)

@@ -530,6 +530,45 @@ def _all_audio(folder: Path, prefix: str) -> list[Path]:
     return sorted(p for p in folder.iterdir() if p.suffix.lower() in AUDIO_EXTENSIONS and p.name.lower().startswith(prefix))
 
 
+RISER_SECONDS = 1.6            # sfx_synth.riser: it ends exactly on the hit
+REVEAL_HIT = "golpe-revelacion"   # the hit of a reveal: the render drops the music before a sound with this name
+
+
+def event_sounds(ctx: RunContext, cfg: dict[str, Any], folder: Any, publish: Any) -> tuple[list[str], list[str], str | None, str | None]:
+    """(pops, impacts, riser, hit) published for the video. The channel's (or shared) pop*/impact* files, all of them; a
+    single file is heard at several pitches (`timeline.sfx_variety`), so it never sounds the same twice in a row."""
+
+    from . import sfx_synth
+
+    variety = bool(cfg.get("sfx_variety", True))
+
+    def several(prefix: str, steps: tuple[float, ...]) -> list[str]:
+        files = _all_audio(folder("sfx", prefix), prefix)
+        if not variety:
+            return [publish(files[0])] if files else []
+        if len(files) != 1:
+            return [publish(f) for f in files]
+        return [publish(sfx_synth.shifted(ctx.root, files[0], s)) for s in steps]
+
+    pops, impacts = several("pop", (0, 2, 4, 5, 7)), several("impact", (0, -2, 1))
+    own = {k: _first_audio(folder("sfx", k), k) for k in ("riser", REVEAL_HIT)}
+    return (pops, impacts, publish(own["riser"] or sfx_synth.path(ctx.root, "riser")),
+            publish(own[REVEAL_HIT] or sfx_synth.path(ctx.root, REVEAL_HIT)))
+
+
+def varied(whooshes: list[TimelineSfx], files: dict[str, Path], root: Path, publish: Any) -> list[TimelineSfx]:
+    """The main whoosh sounds almost every time: each one goes a little higher or lower than the one before."""
+
+    from . import sfx_synth
+
+    out = []
+    for i, x in enumerate(whooshes):
+        original = files.get(x.src)
+        step = (0, -1.5, 1, -0.7, 1.7)[i % 5]
+        out.append(x.model_copy(update={"src": publish(sfx_synth.shifted(root, original, step))}) if original and step else x)
+    return out
+
+
 MUSIC_USAGE = "music_usage.json"   # in cache/: which tracks each video used
 
 MOODS = {
@@ -595,10 +634,35 @@ def music_parts(ctx: RunContext, timeline: Timeline, tracks: dict[str, list[str]
         src = queue[mood][used[mood] % len(queue[mood])]
         used[mood] += 1
         parts.append({"src": src, "from": a, "durationInFrames": b - a, "mood": mood})
+    if ctx.section("timeline").get("music_relay", True):
+        from .render import media_seconds
+
+        parts = relay(parts, queue, {s: media_seconds(ctx.work_dir / s) for srcs in tracks.values() for s in srcs},
+                      [s.from_ for s in timeline.shots], timeline.fps)
     usage[ctx.slug] = sorted({Path(p["src"]).name for p in parts})
     registry.parent.mkdir(parents=True, exist_ok=True)
     registry.write_text(json.dumps(usage, ensure_ascii=False, indent=1), encoding="utf-8")
     return parts
+
+
+def relay(parts: list[dict], queue: dict[str, list[str]], seconds: dict[str, float], cuts: list[int], fps: int,
+          rest: float = 30.0) -> list[dict]:
+    """A part longer than its track goes on with the next track of the same mood instead of starting the same one again,
+    changing on the last cut before the track ends. Under `rest` seconds left, it stays as it was."""
+
+    out: list[dict] = []
+    for part in parts:
+        options = queue.get(part["mood"]) or [part["src"]]
+        start, end, src = part["from"], part["from"] + part["durationInFrames"], part["src"]
+        while len(options) > 1 and seconds.get(src, 0) > 2 * rest:
+            limit = start + round((seconds[src] - 5) * fps)
+            at = max((c for c in cuts if start + rest * fps < c <= limit), default=None)
+            if at is None or end - at < rest * fps or limit >= end:
+                break
+            out.append({**part, "src": src, "from": start, "durationInFrames": at - start})
+            start, src = at, options[(options.index(src) + 1) % len(options)]
+        out.append({**part, "src": src, "from": start, "durationInFrames": end - start})
+    return out
 
 
 def with_seconds(ctx: RunContext, media: dict[str, Any]) -> dict[str, Any]:
@@ -1911,20 +1975,94 @@ def with_endscreen(timeline: Timeline, frames: int) -> Timeline:
     })
 
 
-def key_cuts(timeline: Timeline, cuts: list[int], half: int = 6) -> list[TimelineTransition]:
-    """Visual transitions on the cuts that carry a whoosh: a zoom punch into chapter cards and
-    graphics, a whip pan elsewhere. Only on real shot boundaries, never over the first frames."""
+WHIPS = ("right", "left", "up")      # the whip pans take turns, never the same way twice in a row
+TRANSITION_HALF = {"zoom": 6, "whip": 6, "pull": 7, "punch": 5, "flash": 4, "black": 8}   # frames each side of the cut
+
+
+def key_cuts(timeline: Timeline, cuts: list[int], hook_seconds: float = 0.0) -> list[TimelineTransition]:
+    """Visual transitions on the cuts that carry a whoosh, each one because of what changes there: `zoom` into a chapter
+    card or a graphic, `pull` (the camera backs away) out of a graphic, `black` into a moment with its original sound,
+    `flash` into a photo, `whip` elsewhere, each time another way. In the fast opening the ordinary cuts are a `punch` (a
+    clean hard cut with a small push): the channels studied on 21-12 cut hard almost always. Only on real shot
+    boundaries, never over the first frames."""
 
     starts = {s.from_: s for s in timeline.shots}
-    zoom_at = {s.from_ for s in timeline.shots if s.type in ("chapter", "endscreen")}
-    zoom_at |= {g.from_ for g in timeline.groups if g.kind == "graphic"}
-    zoom_at |= {g.from_ + g.durationInFrames for g in timeline.groups if g.kind == "graphic"}
-    out = []
+    graphics = [g for g in timeline.groups if g.kind == "graphic" and (g.graphic or {}).get("type") != "quote"]
+    into = {s.from_ for s in timeline.shots if s.type in ("chapter", "endscreen")} | {g.from_ for g in graphics}
+    out_of = {g.from_ + g.durationInFrames for g in graphics}
+    before = {s.from_ + s.durationInFrames: s for s in timeline.shots}
+    hook_end = round(hook_seconds * timeline.fps) + timeline.audio.voiceFrom if hook_seconds else 0
+    out: list[TimelineTransition] = []
+    whips = 0
     for at in cuts:
-        if at in starts and half <= at <= timeline.durationInFrames - half:
-            out.append(TimelineTransition.model_validate({"kind": "zoom" if at in zoom_at else "whip",
-                                                          "from": at - half, "durationInFrames": 2 * half}))
+        shot = starts.get(at)
+        if shot is None:
+            continue
+        previous = before.get(at)
+        item: dict[str, Any] = {}
+        if at in into:
+            kind = "zoom"
+        elif at in out_of:
+            kind = "pull"
+        elif shot.coldOpen and not (previous and previous.coldOpen):
+            kind = "black"
+        elif shot.media and shot.media.kind == "image" and not (previous and previous.media and previous.media.kind == "image"):
+            kind = "flash"
+        elif at < hook_end:
+            kind = "punch"
+        else:
+            kind, item["dir"] = "whip", WHIPS[whips % len(WHIPS)]
+            whips += 1
+        half = TRANSITION_HALF[kind]
+        if half <= at <= timeline.durationInFrames - half:
+            out.append(TimelineTransition.model_validate({"kind": kind, "from": at - half, "durationInFrames": 2 * half, **item}))
     return out
+
+
+def reveals(cues: list[tuple[str, int]], groups: list[TimelineGroup], fps: int, count: int, gap: float,
+            start: float = 8.0) -> list[int]:
+    """The hits (frames) that deserve a build-up: at most `count`, `gap` seconds apart, none in the first `start` ones. The
+    big figures first (a stat, a kinetic phrase, the dots), then any other impact; among equals, spread over the video."""
+
+    big = {g.from_ for g in groups if g.kind == "stat" or (g.graphic or {}).get("type") in ("kinetic", "puntos", "scale")}
+    spans = sorted((g.from_, g.from_ + g.durationInFrames) for g in groups)
+    hits = [at for kind, at in cues if kind == "impact" and at >= start * fps]
+    if not hits or count <= 0:
+        return []
+    main = [at for at in hits if any(a in big and a <= at < b for a, b in spans)]
+    chosen: list[int] = []
+    for pool in (main, hits):
+        while len(chosen) < count:
+            free = [at for at in pool if all(abs(at - c) >= gap * fps for c in chosen)]
+            if not free:
+                break
+            # the last one of the video is the strongest (the script saves it for the end); then the farthest from the rest
+            chosen.append(max(free) if not chosen else max(free, key=lambda at: min(abs(at - c) for c in chosen)))
+    return sorted(chosen)
+
+
+def cue_sounds(cues: list[tuple[str, int]], pops: list[str], impacts: list[str], hits: list[int], hit: str | None,
+               riser: str | None, volumes: dict[str, float], riser_frames: int, run_gap: int = 24) -> list[TimelineSfx]:
+    """The sound of each cue. Pops that come one after another (bars, rows) climb in pitch and get quieter, so a chart of
+    twelve bars is not the same click twelve times; impacts take turns; a reveal has its own: `riser` ending on `hit`."""
+
+    out: list[dict[str, Any]] = []
+    run, last, n = 0, None, 0
+    for kind, at in cues:
+        if kind == "pop":
+            run = run + 1 if last is not None and at - last <= run_gap else 0
+            last = at
+            if pops:
+                out.append({"src": pops[min(run, len(pops) - 1)], "from": at,
+                            "volume": round(volumes["pop"] * max(0.55, 1 - 0.07 * run), 4)})
+        elif at in hits and hit:
+            if riser and at >= riser_frames:
+                out.append({"src": riser, "from": at - riser_frames, "volume": volumes["riser"]})
+            out.append({"src": hit, "from": at, "volume": volumes["reveal"]})
+        elif impacts:
+            out.append({"src": impacts[n % len(impacts)], "from": at, "volume": volumes["impact"]})
+            n += 1
+    return [TimelineSfx.model_validate(x) for x in out]
 
 
 def transition_sfx(timeline: Timeline, files: list[str], volume: float, min_gap: float = 4.0,
@@ -2261,10 +2399,10 @@ def run(ctx: RunContext) -> None:
     default = str(cfg.get("music_default", "intriga"))
     default = default if default in tracks else next(iter(tracks), "")
     music = tracks[default][0] if tracks else None
-    whooshes = [publish(p) for p in _all_audio(folder("sfx", "whoosh"), "whoosh")]
-    pop = publish(_first_audio(folder("sfx", "pop"), "pop"))
+    whoosh_files = _all_audio(folder("sfx", "whoosh"), "whoosh")
+    whooshes = [publish(p) for p in whoosh_files]
     sfx: list[TimelineSfx] = []
-    impact = publish(_first_audio(folder("sfx", "impact"), "impact"))
+    pops, impacts, riser, hit = event_sounds(ctx, cfg, folder, publish)
     # each graphic comes in with its channel's sound (brand.motion): a sports hit, typewriter keys, a digital bip
     motion = str(ctx.section("brand").get("motion", "clean"))
     entry = publish(_first_audio(folder("sfx", f"grafico-{motion}"), f"grafico-{motion}")) if motion != "clean" else None
@@ -2300,11 +2438,13 @@ def run(ctx: RunContext) -> None:
                     sfx.append(TimelineSfx.model_validate({"src": publish(sfx_synth.path(ctx.root, name)),
                                                            "from": group.from_ + at, "volume": min(1.0, volume * level)}))
         whooshes = []                    # their own swipes and whooshes, not the generic ones on every cut
-    for kind, at in animation_cues(groups):
-        src = pop if kind == "pop" else impact
-        if src:
-            sfx.append(TimelineSfx.model_validate({"src": src, "from": at, "volume": float(
-                cfg.get("pop_volume", 0.25) if kind == "pop" else cfg.get("impact_volume", 0.22))}))
+    cues = animation_cues(groups)
+    hits = [] if drawn_film or simulacion.active(ctx) or not impacts else reveals(cues, groups, fps, int(cfg.get("reveals", 4) or 0), float(cfg.get("reveal_gap", 60)))
+    sfx += cue_sounds(cues, pops, impacts, hits, hit, riser, {
+        "pop": float(cfg.get("pop_volume", 0.25)), "impact": float(cfg.get("impact_volume", 0.22)),
+        "reveal": float(cfg.get("reveal_volume", 0.3)), "riser": float(cfg.get("riser_volume", 0.12))}, round(RISER_SECONDS * fps))
+    if hits:
+        print(f"   Revelaciones con subida, silencio y golpe: {', '.join(f'{at / fps:.0f} s' for at in hits)}")
 
     if drawn_film:                       # the rules thriller's end card comes after the last word: the video holds it
         total_frames = max(total_frames, max((g.from_ + g.durationInFrames for g in groups), default=0))
@@ -2374,7 +2514,8 @@ def run(ctx: RunContext) -> None:
         print("   Música: " + " → ".join(f"{p['mood']} ({Path(p['src']).stem})" for p in parts))
     if cfg.get("shake", True):   # shake where the impacts ended up (after the cold open / moments moved them)
         timeline = timeline.model_copy(update={"shakes": [TimelineShake.model_validate({"from": x.from_})
-                                                          for x in timeline.audio.sfx if "impact" in Path(x.src).name]})
+                                                          for x in timeline.audio.sfx
+                                                          if "impact" in Path(x.src).name or REVEAL_HIT in Path(x.src).name]})
     if whooshes:
         extra = transition_sfx(timeline, whooshes, float(cfg.get("whoosh_volume", 0.22)), float(cfg.get("sfx_min_gap", 4.0)),
                                str(cfg.get("whoosh_main", "")), int(cfg.get("whoosh_other_every", 4)),
@@ -2384,10 +2525,17 @@ def run(ctx: RunContext) -> None:
             # whip on every line of one continuous simulation made it stutter (hora1)
             changes = [g.from_ for g in timeline.groups if (g.graphic or {}).get("type") == "sim" and g.graphic.get("enter")]
             extra = [x for x in extra if any(abs(x.from_ + 4 - c) <= 6 for c in changes)]
+        if cfg.get("transitions", True) and not simulacion.active(ctx):
+            cut_moves = key_cuts(timeline, [x.from_ + 4 for x in extra], float(cfg.get("hook_whoosh_seconds", 30) or 0))
+            timeline = timeline.model_copy(update={"transitions": cut_moves})
+            photos = {t.from_ + t.durationInFrames // 2 for t in cut_moves if t.kind == "flash"}
+            if cfg.get("sfx_variety", True):               # a photo comes in with a camera's shutter, not a whoosh
+                shutter = publish(sfx_synth.path(ctx.root, "shutter")) if photos else None
+                extra = [x.model_copy(update={"src": shutter, "from_": x.from_ + 4}) if x.from_ + 4 in photos else x for x in extra]
+        if cfg.get("sfx_variety", True):
+            extra = varied(extra, {publish(p): p for p in whoosh_files}, ctx.root, publish)
         timeline = timeline.model_copy(update={"audio": timeline.audio.model_copy(update={
             "sfx": sorted([*timeline.audio.sfx, *extra], key=lambda x: x.from_)})})
-        if cfg.get("transitions", True) and not simulacion.active(ctx):
-            timeline = timeline.model_copy(update={"transitions": key_cuts(timeline, [x.from_ + 4 for x in extra])})
         sfx = timeline.audio.sfx
     from . import editor
 

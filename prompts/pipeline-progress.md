@@ -1320,3 +1320,22 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
   un vídeo completo.
 - Activado por el dueño (21-12): `fluido` y `puntos` en `canales/gimnasia.yaml`; `radar.semanal: true` y
   `semanal_huecos: 6` en `config.yaml`.
+
+## 21-12 · Transiciones, sonido y música; estudio de canales sin cara con metraje ajeno
+
+- Estudio: 8 guiones enteros con sus tiempos (The Tri Files, Jumpman, Fight Films, IceFlix, CinemaStix, The Iron Historian
+  y otros dos) y el montaje y el sonido de 2 (primeros 3 min de `prwDzSGfdm8` y `Fi54FOWFHgI`). El resto del montaje no se
+  vio: NexLev llegó a su tope diario de «ver vídeo» y de fotogramas.
+- Lo que hacen: casi todo corte seco (~3 s por plano el primer minuto, 3-6 después); la voz se calla ante la narración
+  original; una sola cosa concreta a medias desde el segundo 15 hasta el final; cada cifra traducida a algo que se siente;
+  la voz deja la frase a punto y la termina el protagonista; golpe grave y silencio en la cifra clave.
+- Transiciones (`timeline.key_cuts`, `CutMotion.tsx`): cada corte por lo que cambia ahí (zoom, pull, black, flash, punch,
+  whip en tres direcciones con desenfoque solo en la dirección del movimiento). En el arranque, corte seco con un golpecito.
+- Sonido: `timeline.reveals` (4 por vídeo, 60 s entre dos): subida, 1,4 s de silencio de la música, golpe grave y la música
+  vuelve más alta. El silencio sale del propio golpe (`golpe-revelacion`): moverlo o borrarlo en el editor lo mueve o borra.
+  Pops que suben de tono en una fila, golpes y transiciones a distintos tonos, obturador en las fotos.
+- Música: un capítulo más largo que su canción sigue con otra del mismo tono (`music_relay`); 5 dB menos donde se entiende
+  la voz (`render.music_voice_room`).
+- Guion: 4 reglas más en `organizar.RETENTION` y el formato `dimension` («No entiendes lo rápido que es de verdad…»).
+- Pruebas: `tests/test_montaje_revelaciones.py`; fotogramas de las 7 transiciones y niveles de la mezcla mirados. Sin
+  probar: un vídeo completo del canal ni una escucha (el contenedor no puede oír).

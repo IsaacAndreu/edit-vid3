@@ -491,6 +491,17 @@ timeline:
   music_default: intriga           # tono si no hay otra cosa
   duck_db: 12                      # baja 12 dB más bajo la voz y el sonido original: ~23 dB por debajo de la voz
   whoosh_volume: 0.22              # transiciones: assets/sfx/whoosh*.mp3, se van alternando
+  # Transiciones (21-12): cada una por lo que cambia ahí. Entrar en un gráfico = empujón de zoom; salir = la cámara se aleja;
+  # sonido original = a negro; foto = destello y obturador; en el arranque, corte seco con un golpecito; el resto, barrido
+  # que alterna derecha, izquierda y arriba. transitions: false las quita
+  reveals: 4                       # las 4 cifras más fuertes: ruido que sube, la música calla 1,4 s, golpe grave y la música
+                                   # vuelve más arriba (0 = ninguna)
+  reveal_gap: 60                   # s mínimos entre dos
+  reveal_volume: 0.3
+  riser_volume: 0.12
+  sfx_variety: true                # pops que suben de tono en una fila de barras, golpes y transiciones un poco más graves o
+                                   # agudos cada vez (false: siempre el mismo sonido, como antes)
+  music_relay: true                # un capítulo más largo que su canción sigue con otra del mismo tono, en un corte
   sfx_min_gap: 4                   # nunca dos transiciones a menos de 4 s
   whoosh_main: espada              # el que suena casi siempre (parte del nombre del archivo)
   whoosh_other_every: 4            # 1 de cada 4 usa otro de assets/sfx para variar (0 = solo el principal)
@@ -654,6 +665,7 @@ qa:
 # imagen (se le devuelve el storyboard si se queda quieto más de 8 s, en vez de 12). Apagado. Se mide en el log
 # («Ritmo: un cambio cada X s (mediana), Y % entre 2,5 y 5,5 s, el tramo más largo Z s»).
 render:
+  music_voice_room: 5              # dB que se quitan a la música donde se entiende la voz (~2,2 kHz); 0 = nada
   # Híbrido: los planos que son solo vídeo + crédito se montan con ffmpeg (rápido); el resto
   # (paneles, cifras, capítulos, fotos con Ken Burns) lo dibuja Remotion en una sola pasada.
   hybrid: true

@@ -679,9 +679,10 @@ class ColdOpenFile(_Strict):
 
 
 class TimelineTransition(_Strict):
-    """A key cut: zoom punch or whip pan with motion blur, centred on the cut (from = cut - 6)."""
+    """A key cut, centred on the cut (from = cut - half): see timeline.key_cuts and remotion/components/CutMotion.tsx."""
 
-    kind: Literal["zoom", "whip", "black", "flash", "blur"]   # black / flash / blur: chosen in the editor
+    kind: Literal["zoom", "pull", "whip", "punch", "black", "flash", "blur"]
+    dir: Literal["left", "right", "up", "down"] | None = None      # whip only
     from_: int = Field(alias="from", ge=0)
     durationInFrames: int = Field(default=12, ge=2)
 

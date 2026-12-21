@@ -12,7 +12,7 @@ Changes, in the order they are applied:
 - scenes: reordered or deleted, narration included (the voice is re-cut by scene, see reorder()).
 - pieces and looks (the CapCut-style tools): a shot split in pieces at given frames (`splits`, each later piece
   starts `offset` frames into the same clip), effects per shot or piece (`fx`: colour, look, blur, vignette, grain,
-  camera move, speed) and the transition into a shot (`trans`: black, flash, blur, zoom, whip, or none to drop the
+  camera move, speed) and the transition into a shot (`trans`: black, flash, blur, zoom, whip, pull, punch, or none to drop the
   pipeline's own). Older edits.json files simply have none of them.
 
 Coordinates: every change is stored in the pipeline's own frames (before any scene reordering), so a
@@ -40,7 +40,7 @@ FX_RANGES = {"brightness": (0.2, 2), "contrast": (0.2, 2), "saturation": (0, 3),
              "vignette": (0, 1), "grain": (0, 1)}
 LOOKS = {"none", "bn", "sepia", "frio", "calido", "vintage", "dramatico"}
 MOVES = {"none", "in", "out", "left", "right"}
-TRANSITIONS = {"black", "flash", "blur", "zoom", "whip"}
+TRANSITIONS = {"black", "flash", "blur", "zoom", "whip", "pull", "punch"}
 
 
 def normalise(edits: dict[str, Any] | None) -> dict[str, Any]:
