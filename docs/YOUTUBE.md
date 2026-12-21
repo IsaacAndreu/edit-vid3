@@ -50,14 +50,24 @@ Permisos que se piden: `youtube.upload`, `youtube.readonly`, `youtube.force-ssl`
 
 ## 3. Calendario
 
-- `per_day: 1` vídeo normal al día por canal, a su `time` y `timezone` (por defecto 18:00 de Madrid).
-- `fill_ahead: true`: sube ya todos los terminados y programa cada uno en el siguiente día libre de su canal.
-  `max_days_ahead: 0` = sin límite.
-- `min_lead_hours: 2`: nunca con menos de dos horas de margen.
+Hay un solo calendario: el del estudio (Calendario → Días de publicación). Lo que ves allí y en «Para subir» es el
+día en que la subida programa cada vídeo.
+
+- Un vídeo normal sale en el **siguiente día de publicación libre de su canal, a la hora del canal**. Días y hora se
+  cambian en el estudio; si el canal no tiene nada guardado allí, valen los de su perfil
+  (`calendario: {days: [0, 2, 4], time: "18:00"}` en `canales/<canal>.yaml`, 0 = lunes) y, si tampoco, lunes,
+  miércoles y viernes a las 18:00. `glow-up` trae los siete días.
+- **Un vídeo fijado a un día** en el calendario sale ese día, sea o no día de publicación, y ese día queda guardado
+  para él: los demás lo saltan.
+- `per_day: 1` son los vídeos normales por día de publicación.
+- Un canal apagado en el calendario no tiene días propios: cualquier día, a su hora.
+- `timezone` es la zona de las horas del calendario. Tiene que ser la del servidor, que es la que usa el estudio.
+- `fill_ahead: true`: sube ya todos los terminados y programa cada uno en su día. `max_days_ahead: 0` = sin límite.
+- `min_lead_hours: 2`: nunca con menos de dos horas de margen; si ya es tarde para hoy, pasa al siguiente día.
 - **Tendencias** (lo que en AmazonMark eran las ofertas): un vídeo con `tendencia: true` en su
-  `materiales/<vídeo>/config.yaml` sale lo antes posible, además del normal del día. `trend_extra` son los de
-  tendencia que caben cada día (un número o `{canal: n}`), `max_per_day` el tope total y `gap_hours` la separación.
-  En la ronda van siempre los primeros.
+  `materiales/<vídeo>/config.yaml` sale lo antes posible, cualquier día de la semana, además del normal.
+  `trend_extra` son los de tendencia que caben cada día (un número o `{canal: n}`), `max_per_day` el tope total y
+  `gap_hours` la separación. En la ronda van siempre los primeros.
 
 ## 4. Cuota
 

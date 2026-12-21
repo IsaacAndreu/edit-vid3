@@ -61,13 +61,51 @@ def channels(root: Path) -> list[str]:
     return sorted(c for c in found if c)
 
 
+_PROFILE_RULES: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def profile_rule(root: Path, channel: str) -> dict[str, Any]:
+    """The channel's own default days and time: `calendario: {days: [0..6], time: "18:00"}` in canales/<canal>.yaml
+    (0 = Monday). What the studio saves for the channel (Calendario → Días de publicación) goes on top."""
+
+    path = root / "canales" / f"{channel}.yaml"
+    try:
+        stamp = path.stat().st_mtime
+    except OSError:
+        return {}
+    kept = _PROFILE_RULES.get(str(path))
+    if kept and kept[0] == stamp:
+        return kept[1]
+    rule: dict[str, Any] = {}
+    try:
+        import yaml
+
+        own = (yaml.safe_load(path.read_text("utf-8")) or {}).get("calendario") or {}
+        if isinstance(own.get("days"), list):
+            rule["days"] = sorted({int(d) for d in own["days"] if 0 <= int(d) <= 6})
+        if re.fullmatch(r"\d{1,2}:\d{2}", str(own.get("time") or "")):
+            rule["time"] = str(own["time"])
+    except Exception:              # a profile that does not read never stops the calendar
+        rule = {}
+    _PROFILE_RULES[str(path)] = (stamp, rule)
+    return rule
+
+
+def rule(root: Path, channel: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+    """{days, time, enabled} of one channel: the one calendar the studio shows, the queue follows and the YouTube
+    uploads are scheduled with (pipeline/youtube_upload.py)."""
+
+    saved = ((load(root) if data is None else data).get("schedule") or {}).get(channel) or {}
+    base = profile_rule(root, channel)
+    return {"days": list(saved.get("days", base.get("days", DEFAULT_DAYS))),
+            "time": str(saved.get("time", base.get("time", DEFAULT_TIME))),
+            "enabled": bool(saved.get("enabled", True))}
+
+
 def settings(root: Path) -> dict[str, Any]:
     data = load(root)
-    schedule = data.get("schedule") or {}
     return {
-        "schedule": {c: {"days": list((schedule.get(c) or {}).get("days", DEFAULT_DAYS)),
-                         "time": str((schedule.get(c) or {}).get("time", DEFAULT_TIME)),
-                         "enabled": bool((schedule.get(c) or {}).get("enabled", True))} for c in channels(root)},
+        "schedule": {c: rule(root, c, data) for c in channels(root)},
         "lead_hours": float(data.get("lead_hours", 36)),
         "buffer": int(data.get("buffer", 2)),
         "morning_hour": int(data.get("morning_hour", 9)),

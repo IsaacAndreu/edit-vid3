@@ -802,11 +802,12 @@ youtube_upload:
   category_id: "22"         # categoría de YouTube (22 Gente y blogs · 26 Consejos y estilo · 27 Educación · 28 Ciencia y tecnología · 17 Deportes)
   notify: true              # un Telegram por subida, con el enlace a YouTube Studio
   title_option: 1           # cuál de los 3 títulos de youtube.txt se usa
-  # Calendario: per_day vídeos normales al día por canal, a la hora de su público.
+  # Calendario: el del estudio (Calendario → Días de publicación; por defecto, `calendario: {days, time}` del perfil del
+  # canal y, si no, lunes, miércoles y viernes a las 18:00). Un vídeo sale en el siguiente día de publicación libre de
+  # su canal, a su hora, o el día al que lo fijaste. per_day: vídeos normales por día de publicación.
   schedule: true
   per_day: 1
-  time: "18:00"
-  timezone: Europe/Madrid
+  timezone: Europe/Madrid   # la zona de las horas del calendario: la del servidor
   min_lead_hours: 2         # nunca se programa con menos margen
   fill_ahead: true          # sube ya todos los terminados, cada uno en el siguiente día libre de su canal (false: de uno en uno)
   max_days_ahead: 0         # no programar más allá de tantos días (0 = sin límite)

@@ -68,7 +68,8 @@ def _root(tmp_path, extra="", review="review: {enabled: false}"):
     (tmp_path / "config.yaml").write_text(
         f"canal: a\nalign: {{language: es}}\nyoutube_upload:\n  notify: false\n  {review}\n{extra}", "utf-8")
     (tmp_path / "canales").mkdir()
-    (tmp_path / "canales" / "a.yaml").write_text("youtube_upload: {category_id: '26'}\n", "utf-8")
+    (tmp_path / "canales" / "a.yaml").write_text(
+        "youtube_upload: {category_id: '26'}\ncalendario: {days: [0, 1, 2, 3, 4, 5, 6], time: '18:00'}\n", "utf-8")
     (tmp_path / "canales" / "b.yaml").write_text("x: 1\n", "utf-8")
     auth = tmp_path / yt.FOLDER
     auth.mkdir(parents=True)
@@ -82,6 +83,7 @@ def _video(root, slug, *, channel="a", trend=False, titles=("Primer título", "S
     folder = root / "materiales" / slug
     folder.mkdir(parents=True)
     (folder / "config.yaml").write_text(f"canal: {channel}\n" + ("tendencia: true\n" if trend else ""), "utf-8")
+    (folder / "guion.txt").write_text("Texto del guion.", "utf-8")
     out = root / "out" / slug
     out.mkdir(parents=True)
     (out / "video-final.mp4").write_bytes(b"0" * 64)
@@ -318,3 +320,26 @@ def test_the_studio_routes_answer_and_refuse_a_partners_reach(tmp_path):
         server.shutdown()
         server.server_close()
     assert studio_web.partner_may(root, ["a"], "GET", "/api/youtube") and studio_web.partner_may(root, ["a"], "POST", "/api/youtube")
+
+
+def test_uploads_follow_the_studios_calendar(tmp_path):
+    from pipeline import agenda
+
+    root = _root(tmp_path)
+    for slug in ("v1", "v2", "v3", "fijo"):
+        _video(root, slug)
+    _video(root, "t1", trend=True)
+    assert agenda.rule(root, "a")["days"] == [0, 1, 2, 3, 4, 5, 6] and agenda.rule(root, "b")["days"] == [0, 2, 4]
+    agenda.save(root, {"schedule": {"a": {"days": [1, 3], "time": "20:30"}}, "assigned": {"fijo": "2026-12-24"}})
+    web = FakeYouTube()                                                              # NOW is Monday 21 December
+    assert yt.upload(root, "v1", http=web, now=NOW)["publishAt"] == "2026-12-22T19:30:00Z"     # Tuesday, 20:30 in Madrid
+    # Thursday 24 is kept for the video pinned to it: the next one goes a week later
+    assert yt.upload(root, "v2", http=web, now=NOW)["publishAt"] == "2026-12-29T19:30:00Z"
+    assert yt.upload(root, "fijo", http=web, now=NOW)["publishAt"] == "2026-12-24T19:30:00Z"
+    assert yt.upload(root, "t1", http=web, now=NOW)["publishAt"] == "2026-12-21T11:00:00Z"     # a trend: today, any weekday
+    agenda.update(root, {"assign": "v3", "date": "2026-12-26"})                      # a Saturday, pinned by hand
+    assert yt.upload(root, "v3", http=web, now=NOW)["publishAt"] == "2026-12-26T19:30:00Z"
+    plan = {s["date"]: s["video"]["slug"] for s in agenda.plan(root, days=10, now=datetime(2026, 12, 21, 10, 0)) if s["video"]}
+    assert plan == {"2026-12-21": "t1", "2026-12-22": "v1", "2026-12-24": "fijo", "2026-12-26": "v3", "2026-12-29": "v2"}
+    agenda.save(root, {"schedule": {"a": {"enabled": False}}})                       # no calendar: any day at its time
+    assert yt.status(root, now=NOW)[0]["nextSlot"] == "2026-12-21T17:00:00Z"                    # today only has the trend

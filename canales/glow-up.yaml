@@ -115,9 +115,11 @@ guion:
 
 youtube_upload:                    # docs/YOUTUBE.md · el primer canal que sube solo
   category_id: "26"                # Consejos y estilo (la de las referencias)
-  time: "18:00"
-  timezone: Europe/Madrid
   shorts: true
+
+calendario:                        # días de publicación por defecto (0 = lunes); el estudio puede cambiarlos
+  days: [0, 1, 2, 3, 4, 5, 6]      # un vídeo al día
+  time: "18:00"
 
 ideas:
   about: "un canal de YouTube en español, sin cara, de glow up y cuidado personal: hábitos cotidianos que te hacen

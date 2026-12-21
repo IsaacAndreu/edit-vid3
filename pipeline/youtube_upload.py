@@ -9,7 +9,8 @@ Setup, once per machine and channel (the Google Cloud OAuth client is a «Deskto
 
 Uploading: ``python main.py --upload SLUG`` sends ``out/<slug>/video-final.mp4`` with the title, description and tags
 of ``out/<slug>/youtube.txt`` and the thumbnail when there is one, always as **private** and scheduled (``publishAt``)
-for the channel's next free day at its time: ``per_day`` normal videos a day per channel, and the videos marked
+for its day in the studio's calendar (pipeline/agenda.py: the channel's publishing days and time, or the day the
+video is pinned to): ``per_day`` normal videos a publishing day per channel, and the videos marked
 ``tendencia: true`` in their config.yaml as soon as possible, on top of the day's normal one. With
 ``youtube_upload.auto: true`` the watcher's hourly round uploads every finished video by itself. The result goes to
 ``out/<slug>/published.json`` and Telegram; a scheduled video is also marked in ``publicado.json`` so the studio counts
@@ -50,7 +51,7 @@ CHUNK = 16 * 1024 * 1024
 THUMBNAIL_MAX = 2 * 1024 * 1024            # YouTube's limit for a custom thumbnail
 DEFAULTS: dict[str, Any] = {
     "auto": False, "dry_run": False, "category_id": "22", "notify": True, "title_option": 1,
-    "schedule": True, "per_day": 1, "time": "18:00", "timezone": "Europe/Madrid", "min_lead_hours": 2,
+    "schedule": True, "per_day": 1, "timezone": "Europe/Madrid", "min_lead_hours": 2,
     "fill_ahead": True, "max_days_ahead": 0, "backlog_all": False,
     "trends_asap": True, "trend_extra": 1, "max_per_day": 3, "gap_hours": 3,
     "uploads_per_day": 20, "fix_private": True,
@@ -300,18 +301,40 @@ def channel_times(root: Path, channel: str) -> list[tuple[datetime, bool]]:
     return times
 
 
-def publish_slot(root: Path, channel: str, cfg: dict[str, Any], *, trend: bool = False, now: datetime | None = None,
-                 times: list[tuple[datetime, bool]] | None = None) -> datetime | None:
-    """When this video should go public (UTC): at most ``daily_cap`` videos a day on the channel, ``gap_hours`` apart,
-    and only ``per_day`` normal ones: the other places of a day are for trend videos. Trend videos as soon as possible,
-    the others at the channel's time; a full day moves the video to the next one with room."""
+def calendar(root: Path, channel: str, slug: str | None = None) -> dict[str, Any]:
+    """The studio's calendar for this channel (pipeline/agenda.py): its publishing weekdays and time, the day this
+    video is pinned to (if any) and the days pinned to the channel's other videos still to go up."""
 
+    from . import agenda
+
+    data = agenda.load(root)
+    rule = agenda.rule(root, channel, data)
+    pinned, reserved = "", []
+    for name, day in (data.get("assigned") or {}).items():
+        if name == slug:
+            pinned = str(day)
+        elif not marker(root, name).get("youtubeId") and channel_of(root, name) == channel:
+            reserved.append(str(day))
+    # a channel switched off in the calendar has no publishing days of its own: any day, at its time
+    days = set(rule["days"]) if rule["enabled"] and rule["days"] else set(range(7))
+    return {"days": days, "time": rule["time"], "pinned": pinned, "reserved": reserved}
+
+
+def publish_slot(root: Path, channel: str, cfg: dict[str, Any], *, trend: bool = False, now: datetime | None = None,
+                 times: list[tuple[datetime, bool]] | None = None, slug: str | None = None) -> datetime | None:
+    """When this video should go public (UTC), by the studio's calendar: a normal video on the channel's next
+    publishing day with room, at the channel's time (``per_day`` normal ones a day), or on the day it is pinned to;
+    a day pinned to another video is kept for it. Trend videos as soon as possible, any day, on top of the normal
+    ones: at most ``daily_cap`` videos a day, ``gap_hours`` apart. A full day moves the video to the next one."""
+
+    from datetime import date as _date
     from zoneinfo import ZoneInfo
 
     if not cfg.get("schedule", True):
         return None
+    plan = calendar(root, channel, slug)
     zone = ZoneInfo(str(cfg.get("timezone") or "Europe/Madrid"))
-    hour, minute = (int(part) for part in str(cfg.get("time") or "18:00").split(":", 1))
+    hour, minute = (int(part) for part in plan["time"].split(":", 1))
     now = (now or _now()).astimezone(zone)
     earliest = (now + timedelta(hours=float(cfg.get("min_lead_hours", 2)))).replace(second=0, microsecond=0)
     gap = timedelta(hours=float(cfg.get("gap_hours", 3) or 0))
@@ -319,25 +342,40 @@ def publish_slot(root: Path, channel: str, cfg: dict[str, Any], *, trend: bool =
              (times if times is not None else channel_times(root, channel))]
     regular = max(1, int(cfg.get("per_day", 1) or 1))
     cap = daily_cap(cfg, channel)
-    day = now.date()
-    for _ in range(366):
+
+    def place(day: Any, kept_for_others: bool) -> datetime | None:
         same_day = sorted(moment for moment, _trend in taken if moment.date() == day)
         regulars = sum(1 for moment, is_trend_video in taken if moment.date() == day and not is_trend_video)
-        if len(same_day) < cap and (trend or regulars < regular):
-            base = datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone)
-            if trend and cfg.get("trends_asap", True) and day == now.date():
-                base = earliest
-            if not trend and base < earliest:
-                day += timedelta(days=1)       # a normal video keeps the channel's time: too late today, tomorrow
-                continue
-            candidate = max(base, earliest)
-            for _attempt in range(cap + 2):
-                close = [moment for moment in same_day if abs(moment - candidate) < gap]
-                if not close:
-                    break
-                candidate = max(close) + gap
-            if candidate.date() == day and not any(abs(moment - candidate) < gap for moment in same_day):
-                return candidate.astimezone(timezone.utc)
+        if kept_for_others:
+            regulars += plan["reserved"].count(day.isoformat())
+        if len(same_day) >= cap or not (trend or regulars < regular):
+            return None
+        base = datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone)
+        if trend and cfg.get("trends_asap", True) and day == now.date():
+            base = earliest
+        if not trend and base < earliest:
+            return None                        # a normal video keeps the channel's time: too late that day
+        candidate = max(base, earliest)
+        for _attempt in range(cap + 2):
+            close = [moment for moment in same_day if abs(moment - candidate) < gap]
+            if not close:
+                break
+            candidate = max(close) + gap
+        if candidate.date() == day and not any(abs(moment - candidate) < gap for moment in same_day):
+            return candidate.astimezone(timezone.utc)
+        return None
+
+    if plan["pinned"] and not trend:           # the day you pinned it to in the calendar, whatever weekday it is
+        try:
+            pinned = _date.fromisoformat(plan["pinned"])
+        except ValueError:
+            pinned = None
+        if pinned is not None and pinned >= now.date() and (found := place(pinned, False)):
+            return found
+    day = now.date()
+    for _ in range(366):
+        if (trend or day.weekday() in plan["days"]) and (found := place(day, True)):
+            return found
         day += timedelta(days=1)
     return None
 
@@ -531,7 +569,7 @@ def upload(root: Path, slug: str, *, http: Any = None, notify: Callable[[str], A
     body["snippet"]["categoryId"] = str(cfg.get("category_id") or "22")
     trend = is_trend(root, slug)
     held = hold_reason(root, channel, cfg)
-    slot = None if held else publish_slot(root, channel, cfg, trend=trend, now=now)
+    slot = None if held else publish_slot(root, channel, cfg, trend=trend, now=now, slug=slug)
     if slot is not None:
         body["status"]["publishAt"] = slot.strftime("%Y-%m-%dT%H:%M:%SZ")
     if cfg.get("dry_run"):
@@ -614,7 +652,7 @@ def schedule_on_youtube(root: Path, channel: str, video_id: str, stamp: str, *, 
 def _schedule(root: Path, slug: str, mark: dict[str, Any], *, http: Any = None, now: datetime | None = None) -> dict[str, Any]:
     channel = str(mark.get("channel") or "")
     cfg = settings(root, channel)
-    slot = publish_slot(root, channel, cfg, trend=bool(mark.get("trend")), now=now)
+    slot = publish_slot(root, channel, cfg, trend=bool(mark.get("trend")), now=now, slug=slug)
     if slot is None:
         raise UploadError(f"{slug}: no hay hueco (¿youtube_upload.schedule apagado?)")
     stamp = slot.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -720,7 +758,7 @@ def fill_days(root: Path, *, upload_fn: Callable[..., dict[str, Any]] | None = N
         cfg = settings(root, channel)
         ahead = float(cfg.get("max_days_ahead", 0) or 0)
         if ahead:
-            slot = publish_slot(root, channel, cfg, trend=is_trend(root, slug), now=now)
+            slot = publish_slot(root, channel, cfg, trend=is_trend(root, slug), now=now, slug=slug)
             if slot is not None and (slot - (now or _now())).days >= ahead:
                 full.add(channel)              # far enough ahead: the rest waits for a later round
                 continue
