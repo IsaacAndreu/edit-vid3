@@ -1,6 +1,8 @@
 """Original statements with subtitles: when the script quotes a real person ("Boeing es plenamente consciente del daño
 que nos ha causado", dijo Tim Clark), the video plays that person SAYING it — their interview or press conference,
-with their own voice, Spanish subtitles and their name and role — right after the narrator's sentence.
+with their own voice, their name and role and, when they speak another language than the video, subtitles in the video's —
+right after the narrator's sentence. With `quotes.testimonies` (on), a fact the script tells also brings the person who
+lived it telling it in an interview, so there are statements in the middle of the video and not only literal quotes.
 
 1. The LLM finds the quotes in the script that were most likely said on camera, with how they were probably said in
    the original language and a YouTube search for the video.
@@ -27,12 +29,17 @@ QUOTES_SYSTEM = """
 Eres documentalista. Te paso la narración en frases numeradas. Busca CITAS DIRECTAS de personas reales con nombre
 (directivos, políticos, deportistas, ingenieros…) que probablemente se dijeron ANTE UNA CÁMARA: entrevista, rueda de
 prensa, presentación, programa de televisión, conferencia. No cuentan lo que alguien escribió en un libro, un correo o un
-comunicado, ni frases sin autor. Máximo {count}. Devuelve SOLO JSON:
-{{"quotes": [{{"sentence": 12, "speaker": "Tim Clark", "role": "presidente de Emirates (como lo dice el guion, o null)",
+comunicado, ni frases sin autor.{testimonies} Máximo {count}, de más a menos valiosas. Devuelve SOLO JSON:
+{{"quotes": [{{"kind": "cita", "sentence": 12, "speaker": "Tim Clark", "role": "presidente de Emirates (como lo dice el guion, o null)",
   "said_es": "la cita tal como aparece en el guion", "language": "en",
   "said_original": "cómo lo dijo probablemente en su idioma original (traducción literal si el guion la traduce)",
   "search": "búsqueda de YouTube EN EL IDIOMA ORIGINAL para encontrar ESE vídeo: persona + tema + año/evento"}}]}}
 """.strip()
+
+TESTIMONIES = """ Si hay menos citas directas que el máximo, completa con TESTIMONIOS ("kind": "testimonio"): un hecho
+que el guion cuenta y del que su protagonista, o quien lo vivió de cerca, habló en una entrevista. Ahí "sentence" es la
+frase del guion que lo cuenta, "said_es" y "said_original" van vacíos y "about" dice en una frase qué tiene que estar
+contando esa persona. REPÁRTELAS por todo el vídeo: alguna en la parte central, no todas al principio ni al final."""
 
 TRANSLATE_SYSTEM = """
 Traduce al {lang} esta transcripción de lo que dice una persona en un vídeo, para subtítulos: fiel, natural y breve.
@@ -124,11 +131,45 @@ def best_match(words: list[tuple[str, float, float]], quote: str,
     return words[a][1], words[b - 1][2], ratio, " ".join(w for w, _, _ in words[a:b])
 
 
+def testimonies(ctx: RunContext) -> bool:
+    return bool(ctx.section("quotes").get("testimonies", True))
+
+
+def in_order(quotes: list[dict[str, Any]], total: float) -> list[dict[str, Any]]:
+    """The order they are looked for: first the best one of the middle third, so the statements are not all at the
+    start or the end; then the model's own order."""
+
+    middle = next((q for q in quotes if total / 3 <= q["after"] <= 2 * total / 3), None)
+    return [middle, *[q for q in quotes if q is not middle]] if middle else list(quotes)
+
+
+def spoken_language(youtube: Any, video_id: str, expected: str | None) -> str | None:
+    """What is spoken in the video according to YouTube, else what we expected to hear."""
+
+    try:
+        said = str((youtube.info(video_id) or {}).get("language") or "")[:2].lower()
+    except Exception:
+        said = ""
+    return said or expected
+
+
+def timed_subtitles(ctx: RunContext, words: list[tuple[str, float, float]], start: float, end: float) -> list[dict[str, Any]]:
+    """What is said between `start` and `end`, in the video's language, each line at the moment it is said."""
+
+    from .apertura import lines_of, subtitles_of, translate
+
+    lines = lines_of([w for w in words if w[2] > start and w[1] < end], 8)
+    done = translate(ctx, lines)
+    if lines and all(l["text"] == l["original"] for l in done):      # the model failed (or it was already translated)
+        done = translate(ctx, lines)
+    return subtitles_of(done, start, end)
+
+
 def find_quotes(ctx: RunContext, sents: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
     listing = "\n".join(f"[{s['n']}] ({s['start']:.0f}s) {s['text']}" for s in sents)
     try:
         found = complete_json(ctx, stage="coldopen", section="planner", max_tokens=1500, user=listing[:60000],
-                              system=QUOTES_SYSTEM.format(count=count)
+                              system=QUOTES_SYSTEM.format(count=count, testimonies=TESTIMONIES if testimonies(ctx) else "")
                               + (f"\n{ctx.section('quotes')['hint']}" if ctx.section("quotes").get("hint") else "")
                               ).get("quotes", [])
     except Exception as error:  # quotes are a bonus
@@ -141,7 +182,8 @@ def find_quotes(ctx: RunContext, sents: list[dict[str, Any]], count: int) -> lis
             sent = sents[n]
         except (KeyError, IndexError, TypeError, ValueError):
             continue
-        if not q.get("speaker") or not q.get("said_original") or not q.get("search"):
+        told = q.get("kind") == "testimonio" and q.get("about") and testimonies(ctx)
+        if not q.get("speaker") or not q.get("search") or not (q.get("said_original") or told):
             continue
         out.append({**q, "after": sent["end"], "sentence_text": sent["text"]})
     return out
@@ -223,8 +265,15 @@ def pick_quotes(ctx: RunContext, youtube: Any, out_dir: Path) -> list[dict[str, 
         return []
     sents = sentences(ctx.read_json("words.json")["words"])
     longest = float(cfg.get("max_seconds", 12))
-    found = []
-    for q in find_quotes(ctx, sents, count):
+    own = str(ctx.section("align").get("language", "es"))[:2]
+    apart = float(cfg.get("min_gap", 30))
+    found: list[dict[str, Any]] = []
+    spare = 2 if testimonies(ctx) else 0             # two more to try: not every one is found on YouTube
+    for q in in_order(find_quotes(ctx, sents, count + spare), sents[-1]["end"] if sents else 0):
+        if len(found) >= count:
+            break
+        if any(abs(q["after"] - f["afterSeconds"]) < apart for f in found):
+            continue
         surname = tokens(q["speaker"].split()[-1])
         language = str(q.get("language") or "en")[:2]
         done = False
@@ -237,12 +286,23 @@ def pick_quotes(ctx: RunContext, youtube: Any, out_dir: Path) -> list[dict[str, 
             if not surname <= tokens(title) or (entry.get("duration") or 0) > 60 * float(cfg.get("max_video_minutes", 40)):
                 continue
             words = transcript(ctx, youtube, entry["id"], language, float(cfg.get("whisper_minutes", 12)))
-            match = best_match(words, str(q["said_original"]))
-            if not match or match[2] < float(cfg.get("min_match", 0.55)):
+            match = best_match(words, str(q["said_original"])) if q.get("said_original") else None
+            if match and match[2] >= float(cfg.get("min_match", 0.55)):
+                start, end, score, _ = match
+                start, end = max(0.0, start - 0.3), min(end + 0.5, start + longest)
+            elif words and q.get("kind") == "testimonio":
+                from .apertura import _pick
+
+                stretch = _pick(ctx, words, f"{q['speaker']} contando con su propia voz, en primera persona (no el presentador "
+                                            f"ni un narrador): {q['about']}", longest)
+                if not stretch or stretch["end"] - stretch["start"] < 2:
+                    continue
+                start, end, score = max(0.0, stretch["start"] - 0.2), stretch["end"] + 0.2, None
+                end = min(end, start + longest)
+            else:
                 continue
-            start, end, score, original = match
-            start, end = max(0.0, start - 0.3), min(end + 0.5, start + longest)
             channel = entry.get("channel") or entry.get("uploader") or "YouTube"
+            spoken = spoken_language(youtube, entry["id"], language)
             target = out_dir / f"q{len(found) + 1:02d}-{entry['id']}-{start:.1f}.mp4"
             info = fetch(youtube, entry["id"], start, end - start, target)
             if not info:
@@ -253,8 +313,11 @@ def pick_quotes(ctx: RunContext, youtube: Any, out_dir: Path) -> list[dict[str, 
                           "durationSeconds": round(info["duration"], 3), "width": info["width"], "height": info["height"],
                           "credit": f"Fuente: {channel}", "attribution": f"\"{entry.get('title')}\" — {channel}",
                           "afterSeconds": round(q["after"], 3), "speaker": q["speaker"], "role": q.get("role"),
-                          "match": round(score, 2), "subtitles": subtitles(ctx, original, info["duration"], 0.3)})
-            print(f"   Declaración de {q['speaker']}: {entry['id']} {start:.1f}-{end:.1f} s (parecido {score:.2f})")
+                          "language": spoken, "match": None if score is None else round(score, 2),
+                          "subtitles": timed_subtitles(ctx, words, start, start + info["duration"])})
+            print(f"   Declaración de {q['speaker']} en el {q['after']:.0f} s: {entry['id']} {start:.1f}-{end:.1f} s ("
+                  + (f"parecido {score:.2f}" if score is not None else "testimonio")
+                  + (f", habla en {spoken}: con subtítulos)" if spoken != own else ", en el idioma del vídeo: sin subtítulos)"))
             done = True
         if not done:
             print(f"   Declaración de {q['speaker']}: no se encontró el vídeo donde lo dice")
@@ -329,6 +392,7 @@ def pick_passages(ctx: RunContext, youtube: Any, out_dir: Path) -> list[dict[str
                       "credit": sel.credit or f"Fuente: {channel}", "attribution": f"\"{sel.title}\" — {channel}",
                       "afterSeconds": round(float(shot.end), 3), "speaker": cover.name or "Sonido original",
                       "role": PASSAGE_LABEL.get(cover.role, "sonido original"), "match": None,
-                      "subtitles": subtitles(ctx, said, info["duration"], 0.2) if said.strip() else []})
+                      "language": spoken_language(youtube, video_id, None),
+                      "subtitles": subtitles(ctx, said, info["duration"], 0.2, ctx.language) if said.strip() else []})
         print(f"   Pasaje con sonido original ({cover.role}): {sel.candidateId} {start:.1f} s, {info['duration']:.1f} s")
     return found

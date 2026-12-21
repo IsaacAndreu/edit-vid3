@@ -297,6 +297,10 @@ apertura:                          # clip de apertura con su sonido, antes de la
 
 quotes:                            # declaraciones originales con subtítulos (pipeline/quotes.py)
   count: 2                         # cuántas citas del guion buscar dichas por su autor, con su voz y subtítulos (0 = ninguna)
+  # testimonies: true              # de serie: si faltan citas literales, quien vivió lo que cuenta el guion contándolo en
+  #                                  una entrevista; siempre se busca primero una para la parte central del vídeo
+  # subtitles: auto                # auto: solo si habla en otro idioma que el del vídeo · always: siempre
+  # min_gap: 30                    # s mínimos entre dos declaraciones
   max_seconds: 12                  # duración máxima de cada declaración
   min_match: 0.55                  # parecido mínimo entre lo que dice el vídeo y la cita del guion
   videos_per_quote: 4              # resultados de YouTube que se revisan por cita

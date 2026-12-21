@@ -1339,3 +1339,16 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
 - Guion: 4 reglas más en `organizar.RETENTION` y el formato `dimension` («No entiendes lo rápido que es de verdad…»).
 - Pruebas: `tests/test_montaje_revelaciones.py`; fotogramas de las 7 transiciones y niveles de la mezcla mirados. Sin
   probar: un vídeo completo del canal ni una escucha (el contenedor no puede oír).
+
+## 21-12 · Declaraciones reales: 4 en gimnasia, también en mitad del vídeo, subtítulos solo si hacen falta
+
+- `canales/gimnasia.yaml`: `quotes.count: 4` (los demás canales, igual que antes).
+- `quotes.testimonies` (de serie): si faltan citas literales, quien vivió lo que cuenta el guion contándolo en una
+  entrevista. Se busca primero una para el tercio central; 30 s mínimos entre dos (`min_gap`).
+- Subtítulos solo cuando habla en otro idioma que el del vídeo (`quotes.subtitles: auto`; idioma según YouTube, si lo da),
+  cada línea a su tiempo. Cada doblaje lo decide para el suyo. Si no se sabe el idioma, con subtítulos.
+- Fallo arreglado (`timeline.with_moments`): con un momento de sonido original más adelante, la declaración salía varios
+  segundos tarde y `voiceGaps` quedaba desordenado (voz descolocada). Con un panel en pantalla, espera a la frase siguiente
+  (hasta 12 s) en vez de perderse.
+- Sin probar con YouTube ni con el modelo de verdad. Un testimonio se elige por la transcripción, que no dice quién habla:
+  conviene mirar los primeros.

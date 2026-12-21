@@ -658,6 +658,7 @@ class QuoteClip(_Strict):
     afterSeconds: float                                      # the narration pauses after this voice second
     speaker: str
     role: str | None = None
+    language: str | None = None                              # what they speak ("en"); None: not known
     match: float | None = None                               # how closely the transcript matched the quote (0-1)
     subtitles: list[QuoteSubtitle] = Field(default_factory=list)
 

@@ -1983,6 +1983,7 @@ class YouTubeSource:
                 "wholeMbV": WHOLE_ESTIMATE_VERSION,
                 "liveStatus": data.get("live_status"),
                 "fetchedAt": time.time(),
+                "language": data.get("language"),            # what is spoken, when YouTube says it
                 "storyboard": None if board is None else {
                     "urls": [frag["url"] for frag in board["fragments"]],
                     "columns": board.get("columns") or 1,

@@ -189,22 +189,32 @@ def question_groups(words: WordsFile, shots: list[TimelineShot], groups: list[Ti
 
 
 def with_moments(timeline: Timeline, moments: list[tuple[str, float, float, str, int, int]], fps: int,
-                 volume: float = 1.0, longest: float = MAX_THIRD_PARTY_SECONDS) -> Timeline:
+                 volume: float = 1.0, longest: float = MAX_THIRD_PARTY_SECONDS,
+                 later: dict[str, list[float]] | None = None) -> Timeline:
     """Pause the narration after peak sentences: (src, voice seconds, clip seconds, credit, w, h).
 
     Called before the cold open, when frames still equal voice frames. The pause goes at the shot
     boundary nearest the end of the sentence (within 1.5 s) that does not cut a panel or label;
-    everything after it moves by the clip's length and the voice gets a gap there.
+    everything after it moves by the clip's length and the voice gets a gap there. With `later` (src → other
+    voice seconds), a clip with no free boundary at its own sentence, or glued to another pause, tries those.
     """
 
+    def free(seconds: float, alone: bool) -> int | None:
+        """The shot boundary (timeline frame) for a pause after voice second `seconds`, or None."""
+
+        target = voice_frame(timeline, seconds)
+        options = [s.from_ for s, before in zip(timeline.shots[1:], timeline.shots) if abs(s.from_ - target) <= 1.5 * fps
+                   and not any(a < s.from_ < b for a, b in overlays) and not (alone and (s.coldOpen or before.coldOpen))]
+        return min(options, key=lambda f: abs(f - target)) if options else None
+
     for src, after, seconds, credit, width, height in sorted(moments, key=lambda m: m[1]):
-        target = round(after * fps) + sum(b for _, b in timeline.audio.voiceGaps)
         overlays = [(g.from_, g.from_ + g.durationInFrames) for g in [*timeline.groups, *timeline.labels]]
-        options = [s.from_ for s in timeline.shots[1:] if abs(s.from_ - target) <= 1.5 * fps
-                   and not any(a < s.from_ < b for a, b in overlays)]
-        if not options:
+        times = [after, *(later or {}).get(src, [])]
+        at = next((f for f in (free(t, len(times) > 1) for t in times) if f is not None), None)
+        if at is None:
+            at = free(after, False)
+        if at is None:
             continue
-        at = min(options, key=lambda f: abs(f - target))
         frames = max(1, min(round(seconds * fps), int(longest * fps)))
         n = len(timeline.audio.voiceGaps) + 1
 
@@ -226,12 +236,13 @@ def with_moments(timeline: Timeline, moments: list[tuple[str, float, float, str,
                 speech.append((a + frames, b + frames))
             else:
                 speech += [(a, at), (at + frames, b + frames)]
-        voice_at = at - sum(b for _, b in timeline.audio.voiceGaps)
+        # only the pauses already BEFORE this point: the quotes come after the moments and may go between two of them
+        voice_at = at - sum(s.durationInFrames for s in timeline.shots if s.coldOpen and s.from_ < at)
         audio = timeline.audio.model_copy(update={
             "clips": [*[moved(c) for c in timeline.audio.clips],
                       TimelineClipAudio.model_validate({"src": src, "from": at, "durationInFrames": frames, "volume": volume})],
             "speech": speech, "sfx": [moved(x) for x in timeline.audio.sfx],
-            "voiceGaps": [*timeline.audio.voiceGaps, (voice_at, frames)],
+            "voiceGaps": sorted([*timeline.audio.voiceGaps, (voice_at, frames)], key=lambda g: g[0]),
         })
         shots = [*timeline.shots[:index], pause, *[moved(s) for s in timeline.shots[index:]]]
         timeline = Timeline.model_validate({
@@ -245,21 +256,36 @@ def with_moments(timeline: Timeline, moments: list[tuple[str, float, float, str,
     return timeline
 
 
+QUOTE_LATER = 12.0             # seconds a statement can wait for a free cut
+
+
 def with_quotes(timeline: Timeline, quotes: list[Any], ctx: RunContext, fps: int, volume: float = 1.0) -> Timeline:
-    """Real statements: the narration pauses after the sentence that quotes someone and their own clip plays, with
-    Spanish subtitles and their name and role (graphic "quote", drawn over the clip)."""
+    """Real statements: the narration pauses after the sentence that quotes someone (or, when a panel is on screen
+    there, after one of the next ones) and their own clip plays, with their name and role (graphic "quote", drawn over
+    the clip) and, when they speak another language than the video, subtitles in the video's."""
 
     clips = [(str((ctx.root / q.path).relative_to(ctx.work_dir)), q.afterSeconds, q.durationSeconds, q.credit, q.width,
               q.height) for q in quotes]
-    timeline = with_moments(timeline, clips, fps, volume, longest=15.0)
+    ends = []
+    if (ctx.work_dir / "words.json").is_file():
+        from .shorts import sentences
+
+        ends = [s["end"] for s in sentences(ctx.read_json("words.json")["words"])]
+    timeline = with_moments(timeline, clips, fps, volume, longest=15.0,
+                            later={c[0]: [e for e in ends if c[1] + 0.05 < e <= c[1] + QUOTE_LATER] for c in clips})
+    own = str(ctx.section("align").get("language", "es"))[:2]
+    always = str(ctx.section("quotes").get("subtitles", "auto")) == "always"
     groups = list(timeline.groups)
     for n, (q, (src, *_)) in enumerate(zip(quotes, clips), 1):
         shot = next((s for s in timeline.shots if s.coldOpen and s.media and s.media.src == src), None)
-        if shot is None:
-            continue                                      # no shot boundary near that sentence: no pause was made
+        if shot is None:                                  # no shot boundary near that sentence: no pause was made
+            print(f"   Declaración de {q.speaker}: sin un corte libre donde meterla, se queda fuera")
+            continue
+        spoken = getattr(q, "language", None)
         groups.append(TimelineGroup.model_validate({
             "id": f"quote-{n}", "kind": "graphic", "from": shot.from_, "durationInFrames": shot.durationInFrames,
-            "graphic": {"type": "quote", "speaker": q.speaker, "role": q.role,
+            "graphic": {"type": "quote", "speaker": q.speaker, "role": q.role, "voiceLanguage": spoken,
+                        "subtitled": always or spoken != own,      # the lines stay: a dubbed version may need them
                         "lines": [{"text": l.text, "from": round(l.from_ * fps), "to": round(l.to * fps)} for l in q.subtitles]},
         }))
     return timeline.model_copy(update={"groups": sorted(groups, key=lambda g: g.from_)})

@@ -105,7 +105,9 @@ export interface QuoteGraphic {
   type: 'quote';
   speaker: string;
   role?: string | null;
-  lines: { text: string; from: number; to: number }[]; // Spanish subtitles, frames from the start of the clip
+  lines: { text: string; from: number; to: number }[]; // subtitles in the video's language, frames from the clip's start
+  subtitled?: boolean; // false: they already speak the video's language, only the name card is drawn
+  voiceLanguage?: string | null; // what they speak ("en")
 }
 
 export interface SatelliteGraphic {

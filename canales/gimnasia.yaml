@@ -11,6 +11,9 @@ brand:
 graphics:                          # los de config.yaml y además «puntos» (412 de 500, 9 de cada 10, 83 %)
   types: [map, compare, chart, timeline, specs, kinetic, score, press, rule, split, strobe, replay, standings, podium, race, card, scale, receipt, puntos]
 
+quotes:
+  count: 4                         # declaraciones reales por vídeo (21-12; los demás canales, 2)
+
 ideas:
   about: 'un canal de YouTube en español de documentales deportivos (historias de atletas: gimnasia,
     atletismo, patinaje artístico…) con el formato "historia de un atleta de ~10 min"'
