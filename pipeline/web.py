@@ -374,11 +374,23 @@ _LIVE: dict[str, dict[str, Any]] = {}
 _LIVE_LOCK = threading.Lock()
 
 
-def _live_build(key: str, make: Any, done: threading.Event) -> None:
+def _live_build(key: str, make: Any, done: threading.Event, signature: Any = None, rebuild: float = 0) -> None:
     try:
+        sig = None
+        if signature is not None:
+            try:
+                sig = signature()
+            except Exception:                   # no signature: built again, as without one
+                sig = None
+            with _LIVE_LOCK:
+                entry = _LIVE[key]
+                if (sig is not None and entry["ok"] and entry.get("sig") == sig
+                        and time.monotonic() - entry.get("built", 0.0) < rebuild):
+                    entry.update(at=time.monotonic(), dirty=False)        # none of its files changed: kept
+                    return
         value = make()
         with _LIVE_LOCK:
-            _LIVE[key].update(at=time.monotonic(), value=value, ok=True, dirty=False)
+            _LIVE[key].update(at=time.monotonic(), built=time.monotonic(), value=value, ok=True, dirty=False, sig=sig)
     except Exception as e:                      # kept for the waiting request; the old answer stays for the rest
         with _LIVE_LOCK:
             _LIVE[key]["error"] = e
@@ -388,15 +400,15 @@ def _live_build(key: str, make: Any, done: threading.Event) -> None:
         done.set()
 
 
-def _live_start(key: str, make: Any) -> threading.Event:
+def _live_start(key: str, make: Any, signature: Any = None, rebuild: float = 0) -> threading.Event:
     """The build running for `key`, or a new one (called with _LIVE_LOCK held)."""
 
     entry = _LIVE.setdefault(key, {"at": 0.0, "value": None, "ok": False, "dirty": False, "job": None})
-    entry["make"] = make
+    entry.update(make=make, signature=signature, rebuild=rebuild)
     if entry["job"] is None:
         entry["error"] = None
         entry["job"] = threading.Event()
-        threading.Thread(target=_live_build, args=(key, make, entry["job"]), daemon=True).start()
+        threading.Thread(target=_live_build, args=(key, make, entry["job"], signature, rebuild), daemon=True).start()
     return entry["job"]
 
 
@@ -434,7 +446,72 @@ def live_changed() -> None:
         for key, entry in _LIVE.items():
             if entry["ok"]:
                 entry["dirty"] = True
-                _live_start(key, entry["make"])
+                _live_start(key, entry["make"], entry.get("signature"), entry.get("rebuild") or 0)
+
+
+def kept(key: str, make: Any, signature: Any, check: float, rebuild: float, wait: float) -> Any:
+    """`make()`'s value kept until `signature()` (the size and time of the files it is built from) changes. Every
+    `check` s, and right after a POST, the signature is taken again in the background and the value rebuilt there
+    only if it changed (or once it is `rebuild` s old). A request never waits for it, except the first one, and
+    after a POST at most `wait` s (so what you just did shows when it is quick, and the old answer goes out when not).
+    """
+
+    with _LIVE_LOCK:
+        entry = _LIVE.get(key)
+        job = None
+        if entry and entry["ok"]:
+            if entry["dirty"] or time.monotonic() - entry["at"] >= check:
+                job = _live_start(key, make, signature, rebuild)
+            if not entry["dirty"]:
+                return entry["value"]
+        else:
+            job = _live_start(key, make, signature, rebuild)
+        first = not (entry and entry["ok"])
+    job.wait(120 if first else wait)
+    with _LIVE_LOCK:
+        entry = _LIVE[key]
+        if not entry["ok"] and entry.get("error"):
+            raise entry["error"]
+        return entry["value"]
+
+
+def _stamp(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def videos_signature(root: Path) -> tuple[Any, ...]:
+    """What agenda.videos is built from: size and time of each video's files, which runs are alive, the channel
+    profiles and voices, the watcher's failures. Seconds of stat() on a busy server, never of reading."""
+
+    from .context import VIDEO_FILES, video_folders
+
+    rows: list[Any] = [_stamp(root / n) for n in ("config.yaml", "config.local.yaml", "out/_vigilar.json", "out/_voces.json")]
+    rows += [(p.name, _stamp(p)) for p in sorted((root / "canales").glob("*.yaml"))]
+    for folder in video_folders(root):
+        slug, out, work = folder.name, root / "out" / folder.name, root / "work" / folder.name
+        current = work / "current.json"
+        rows.append((str(folder), _stamp(folder), _stamp(folder.parent / "config.yaml"),
+                     *(_stamp(folder / n) for n in (*VIDEO_FILES, "config.yaml", ".en-espera")),
+                     *(_stamp(out / n) for n in ("video-final.mp4", "publicado.json", "borrado.json", ".haciendo")),
+                     _stamp(current), bool(running(_json(current))) if current.is_file() else False))
+    return tuple(rows)
+
+
+# the videos and their state, shared by the calendar, «Canales» and «Para subir» (agenda.videos: up to 41 s on the
+# loaded server, 21-12): kept until one of their files changes, checked every 20 s in the background
+VIDEOS_CHECK, VIDEOS_REBUILD, VIDEOS_WAIT = 20, 600, 3
+
+
+def studio_videos(root: Path) -> list[dict[str, Any]]:
+    from . import agenda
+
+    listed = kept(f"videos:{root}", lambda: agenda.videos(root), lambda: videos_signature(root),
+                  VIDEOS_CHECK, VIDEOS_REBUILD, VIDEOS_WAIT)
+    return [dict(v) for v in listed or []]
 
 
 def _first_line(path: Path) -> str:
@@ -1805,12 +1882,12 @@ def channels_health(root: Path, mine: list[str] | None = None) -> dict[str, Any]
 
     from . import agenda, estadisticas
 
-    listed = agenda.videos(root)
+    listed = studio_videos(root)
     cfg = agenda.settings(root)
     plan = agenda.plan(root, days=14, listed=listed)
     reserve = agenda.reserve(root, listed)
     try:
-        stats = estadisticas.report(root)
+        stats = estadisticas.report(root, listed=listed)
     except Exception:                                   # no YouTube data yet: the rest still says a lot
         stats = {"videos": [], "channels": []}
     kinds = channel_kinds(root)
@@ -1882,7 +1959,7 @@ def partner_agenda(root: Path, mine: list[str]) -> dict[str, Any]:
 
     from . import agenda
 
-    listed = [v for v in agenda.videos(root) if v.get("channel") in mine]
+    listed = [v for v in studio_videos(root) if v.get("channel") in mine]
     cfg = agenda.settings(root)
     cfg = {**cfg, "schedule": {c: r for c, r in cfg["schedule"].items() if c in mine},
            "assigned": {k: v for k, v in cfg["assigned"].items() if video_channel(root, k) in mine},
@@ -2227,7 +2304,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     if path == "/api/upload/dates":
                         from . import organizar
 
-                        return self._ok({k: v for k, v in organizar.upload_dates(root).items() if video_channel(root, k) in mine})
+                        dates = organizar.upload_dates(root, listed=studio_videos(root))
+                        return self._ok({k: v for k, v in dates.items() if video_channel(root, k) in mine})
                     if path == "/api/upload":
                         from . import organizar
 
@@ -2298,7 +2376,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     from . import agenda
 
                     theirs = partner_channels(root)
-                    listed = [v for v in agenda.videos(root) if v.get("channel") not in theirs]
+                    listed = [v for v in studio_videos(root) if v.get("channel") not in theirs]
                     return self._ok({"settings": agenda.settings(root), "weekdays": agenda.WEEKDAYS,
                                      "plan": [s for s in agenda.plan(root, days=28, listed=listed) if s.get("channel") not in theirs],
                                      "reserve": agenda.reserve(root, listed), "videos": listed})
@@ -2359,7 +2437,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/upload/dates":            # Inicio: only the calendar day of each finished video
                     from . import organizar
 
-                    return self._ok(cached(f"dates:{root}", 60, lambda: organizar.upload_dates(root)))
+                    return self._ok(organizar.upload_dates(root, listed=studio_videos(root)))
                 if path == "/api/upload":                  # «Para subir» (pipeline/organizar.py)
                     from . import compilacion, organizar
 

@@ -135,10 +135,10 @@ def _age_days(published: str) -> float:
         return 0.0
 
 
-def report(root: Path, refresh: bool = False) -> dict[str, Any]:
+def report(root: Path, refresh: bool = False, listed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     from . import agenda
 
-    listed = agenda.videos(root)
+    listed = listed if listed is not None else agenda.videos(root)
     history = (agenda.load(root).get("views") or {})
     ids = {v["slug"]: agenda._video_id(v["url"]) for v in listed if v["status"] == "subido" and v["url"]}
     stats = _youtube(root, sorted({i for i in ids.values() if i}), refresh)
