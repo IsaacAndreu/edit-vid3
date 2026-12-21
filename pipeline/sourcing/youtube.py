@@ -197,6 +197,9 @@ def error_cause(message: str) -> str:
     return kind if low.strip() else "sin-texto"
 
 
+BOT_TEXT = re.compile(r"no eres un bot|not a bot|sign in to confirm", re.I)
+
+
 class Refused(RuntimeError):
     """A video this machine already refused (bot through several IPs, no HLS and too big, VPN, region): nothing was
     asked, so it is not a failed request in the log — the next candidate, at once."""
@@ -3239,10 +3242,26 @@ class YouTubeSource:
 
     def prefetch_sections(self, video_id: str) -> bool:
         """The whole video at 360p (a few MB), when several windows of it will be analysed: one download instead
-        of one request per window; download_section then cuts them from it. False when it was not possible."""
+        of one request per window; download_section then cuts them from it. False when it was not possible.
+
+        Refused when the extraction itself does not pass («no eres un bot», refused, gone): the video is dropped,
+        not analysed window by window — pati1_4 spent 8 h in 635 windows of videos whose extraction had failed,
+        each window asking again (21-12)."""
+
+        from ..budget import BudgetReached
 
         try:
             info_path = self._fresh_full_info(video_id)
+        except (SourceUnavailable, BudgetReached, Refused):
+            raise
+        except Exception as error:
+            text = str(error)
+            if BOT_TEXT.search(text) and self.refused_why(video_id) is None:
+                self._refuse(video_id)           # the per-window path would ask again for each of its windows
+            print(f"   yt:{video_id}: la extracción no pasó ({type(error).__name__}: {text[:100]}); "
+                  "se descarta el vídeo, sin ir por tramos")
+            raise Refused(f"{video_id}: la extracción no pasó ({text[:160]}); se descarta") from error
+        try:
             if self.residential and self.refused_why(video_id) in self._blocking_refusals():
                 return False
             if self.hd_unreachable(video_id, info_path):

@@ -35,7 +35,7 @@ from ..schemas import Candidate, Option, OptionScores, Shot, ShotCandidates, Sho
 from ..sourcing import needs_footage, youtube_source
 from ..budget import ApiSearchesShort, BudgetReached
 from ..sourcing.common import SourceUnavailable, key, tokens
-from ..sourcing.youtube import YouTubeSource
+from ..sourcing.youtube import Refused, YouTubeSource
 from . import detectors as det
 from .clip import ClipScorer
 
@@ -729,6 +729,10 @@ def analyse(ctx: RunContext, only: set[str] | None = None, *, shots: list[Shot] 
             if len(its) >= whole_from and not watch.out_of_time():
                 try:
                     youtube.prefetch_sections(video.removeprefix("yt:"))
+                except (ApiSearchesShort, BudgetReached):
+                    raise
+                except Refused as error:        # its extraction did not pass: the video is dropped, no windows
+                    return [(job, error) for job in its]
                 except Exception as error:      # its windows go one by one, as without prefetch
                     print(f"   {video}: sin vídeo entero a 360p ({type(error).__name__}: {str(error)[:100]})")
             out: list[tuple[tuple[str, float, float], Path | Exception]] = []
