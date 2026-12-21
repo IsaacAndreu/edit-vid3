@@ -994,3 +994,107 @@ def status(root: Path, *, now: datetime | None = None) -> list[dict[str, Any]]:
                      "held": sum(1 for m in marks if m.get("held")), "uploaded": len(marks),
                      "nextSlot": slot.strftime("%Y-%m-%dT%H:%M:%SZ") if slot else ""})
     return rows
+
+
+# --- the studio («Para subir») ---------------------------------------------------------------------------------------
+
+_PENDING: dict[str, str] = {}              # channel → PKCE verifier, between «Conectar» and the pasted address
+JOBS: dict[str, dict[str, Any]] = {}       # slug → {state: subiendo | error, error, at}: uploads started from the studio
+
+
+def _allowed(channel: str, channels: list[str] | None) -> None:
+    if channels is not None and channel not in channels:
+        raise ValueError("Ese canal no es tuyo")
+
+
+def studio(root: Path, channels: list[str] | None = None, *, now: datetime | None = None) -> dict[str, Any]:
+    """What «Para subir» shows, without asking YouTube. ``channels``: a partner's own (None = every channel)."""
+
+    from .web import channels as profiles
+
+    now = now or _now()
+    authorized = set(authorized_channels(root))
+    known = {row["channel"]: row for row in status(root, now=now)}
+    rows = []
+    for channel in sorted(set(profiles(root)) | authorized):
+        if channels is not None and channel not in channels:
+            continue
+        row = known.get(channel) or {"channel": channel}
+        rows.append({**row, "authorized": channel in authorized})
+    videos = {}
+    for slug, mark in uploaded(root):
+        if channels is not None and mark.get("channel") not in channels:
+            continue
+        if mark.get("held") or mark.get("rejected"):
+            videos[slug] = {"channel": mark.get("channel"), "held": bool(mark.get("held")), "rejected": bool(mark.get("rejected")),
+                            "reason": mark.get("heldReason") or mark.get("rejectedReason") or "", "title": mark.get("title") or "",
+                            "studio": f"https://studio.youtube.com/video/{mark['youtubeId']}/edit"}
+    base = settings(root)
+    return {"client": (root / FOLDER / CLIENT_FILE).is_file(), "channels": rows, "videos": videos,
+            "jobs": {slug: job for slug, job in JOBS.items() if channels is None or job.get("channel") in channels},
+            "uploadsToday": uploads_today(root, now), "uploadsPerDay": int(base.get("uploads_per_day", 20)),
+            "dryRun": bool(base.get("dry_run"))}
+
+
+def _upload_job(root: Path, slug: str, channel: str) -> None:
+    try:
+        value = upload(root, slug)
+        JOBS[slug] = ({"state": "prueba", "channel": channel, "at": _stamp(), "result": value} if value.get("dryRun")
+                      else {"state": "hecho", "channel": channel, "at": _stamp()})
+    except Exception as error:
+        JOBS[slug] = {"state": "error", "channel": channel, "at": _stamp(), "error": str(error)[:300]}
+
+
+def studio_action(root: Path, body: dict[str, Any], channels: list[str] | None = None, *, http: Any = None,
+                  background: bool = True) -> dict[str, Any]:
+    """{action: connect | code | upload | approve | reject, …} from the studio. A partner only on their own channels.
+    Errors come back as ValueError (the studio shows them as they are)."""
+
+    action = str(body.get("action") or "")
+    try:
+        if action in ("connect", "code"):
+            channel = str(body.get("channel") or "")
+            _allowed(channel, channels)
+            from .web import channels as profiles
+
+            if channel not in profiles(root):
+                raise ValueError("Canal desconocido")
+            if action == "connect":
+                link, _PENDING[channel] = authorization_link(root)
+                return {"link": link}
+            if channel not in _PENDING:
+                raise ValueError("Pulsa primero «Conectar con YouTube» y abre el enlace")
+            saved = authorize(root, channel, str(body.get("pasted") or ""), _PENDING[channel], http=http)
+            _PENDING.pop(channel, None)
+            return {"channel": channel, "youtube": saved["youtubeChannelTitle"] or saved["youtubeChannelId"]}
+        slug = str(body.get("slug") or "")
+        from .context import safe_name
+
+        safe_name(slug)
+        channel = channel_of(root, slug)
+        _allowed(channel, channels)
+        if action == "upload":
+            if channel not in authorized_channels(root):
+                raise ValueError(f"El canal {channel} no está conectado con YouTube")
+            if (JOBS.get(slug) or {}).get("state") == "subiendo":
+                raise ValueError("Ya se está subiendo")
+            if marker(root, slug).get("youtubeId"):
+                raise ValueError("Ese vídeo ya está en YouTube")
+            if uploads_today(root) >= int(settings(root).get("uploads_per_day", 20)):
+                raise ValueError("Tope de subidas de hoy (youtube_upload.uploads_per_day)")
+            JOBS[slug] = {"state": "subiendo", "channel": channel, "at": _stamp()}
+            if background:
+                import threading
+
+                threading.Thread(target=_upload_job, args=(root, slug, channel), name=f"youtube-{slug}", daemon=True).start()
+            else:
+                _upload_job(root, slug, channel)
+            return {"slug": slug, **JOBS[slug]}
+        if action == "approve":
+            return {"slug": slug, "publishAt": approve(root, slug, http=http)["publishAt"]}
+        if action == "reject":
+            reject(root, slug, str(body.get("reason") or ""))
+            return {"slug": slug, "rejected": True}
+    except UploadError as error:
+        raise ValueError(str(error)) from error
+    raise ValueError("Acción desconocida")

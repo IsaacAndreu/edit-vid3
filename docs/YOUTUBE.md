@@ -26,7 +26,9 @@ en `config.yaml` y, por canal, en `canales/<canal>.yaml`.
 
    Abres el enlace, eliges la cuenta o el canal de marca, pulsas «Permitir» y la página `http://localhost:8765/?…`
    no carga, que es lo normal. Copias esa dirección y la pegas. El token queda en `data/youtube-auth/<canal>.json`.
-4. Si caduca («La autorización de X ya no vale»), se repite el paso 3 con ese canal.
+   Desde el estudio es lo mismo: «Para subir» → «Canales de YouTube» → elige el canal → «Conectar con YouTube» y
+   pega la dirección. Un socio solo puede conectar sus propios canales.
+4. Si caduca («La autorización de X ya no vale»), se repite el paso 3 con ese canal («Volver a conectar»).
 
 Permisos que se piden: `youtube.upload`, `youtube.readonly`, `youtube.force-ssl` y `yt-analytics.readonly`.
 
@@ -39,7 +41,8 @@ Permisos que se piden: `youtube.upload`, `youtube.readonly`, `youtube.force-ssl`
 - El resultado queda en `out/<vídeo>/published.json` (`youtubeId`, `publishAt`, `uploadedAt`) y llega un Telegram con
   el enlace a YouTube Studio. Un vídeo programado se marca además en `publicado.json`, así el estudio lo cuenta como
   subido el día que sale.
-- A mano: `python main.py --upload <vídeo>`.
+- A mano: `python main.py --upload <vídeo>`, o el botón «Subir a YouTube» de cada vídeo en «Para subir» (sube en
+  segundo plano; la página dice si falló y por qué).
 - Automático: con `youtube_upload.auto: true` (en la VPS, en `config.local.yaml`), el vigilante (`--vigilar`) hace
   una ronda cada hora y sube cada vídeo terminado de los canales autorizados.
 - **Solo se suben solos los vídeos terminados después de autorizar el canal.** Los anteriores, uno a uno con
@@ -79,6 +82,8 @@ para entonces ya no se suben.
 Con `review.enabled: true` (por defecto) algunas subidas quedan en privado **sin fecha**: la primera de cada canal
 (`first`) y 1 de cada `every` (10). Llega el Telegram con el enlace.
 
+En «Para subir», el vídeo retenido lleva «Verlo en YouTube Studio», «Aprobar» y «Rechazar con motivo». Por consola:
+
 ```bash
 python main.py --youtube-approve <vídeo>                 # se programa en el siguiente hueco
 python main.py --youtube-reject <vídeo> --motivo "…"     # se queda privado; se borra a mano en YouTube
@@ -96,6 +101,6 @@ python main.py --youtube-reject <vídeo> --motivo "…"     # se queda privado; 
 
 ## Lo que no se ha portado de AmazonMark
 
-Botones en el estudio («Conectar con YouTube», «Subir», «Aprobar»), comentario con enlace, playlists, enlaces a los
+Comentario con enlace, playlists, enlaces a los
 más vistos en la descripción, `--youtube-reschedule compact`, la retención de vídeos con avisos de QA, la caducidad de
 la revisión (`expire_hours`), la alarma de silencio, `autopilot.match_uploads` y las estadísticas por dispositivo.

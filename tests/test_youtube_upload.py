@@ -251,3 +251,70 @@ def test_authorizing_keeps_the_refresh_token_out_of_sight(tmp_path):
         yt.code_from("http://localhost:8765/?state=1")
     with pytest.raises(ValueError):
         yt.token_path(root, "../fuera")
+
+
+def test_the_studio_connects_uploads_and_approves_only_on_your_own_channels(tmp_path):
+    root = _root(tmp_path, review="review: {enabled: true, first: true, every: 0}")
+    _video(root, "v1")
+    _video(root, "otro", channel="b")
+    web = FakeYouTube()
+    page = yt.studio(root, now=NOW)
+    assert page["client"] and [(c["channel"], c["authorized"]) for c in page["channels"]] == [("a", True), ("b", False)]
+    assert page["channels"][0]["waiting"] == 1 and yt.studio(root, ["b"], now=NOW)["channels"][0]["channel"] == "b"
+    with pytest.raises(ValueError, match="no es tuyo"):
+        yt.studio_action(root, {"action": "connect", "channel": "a"}, ["b"])
+    with pytest.raises(ValueError, match="no es tuyo"):
+        yt.studio_action(root, {"action": "upload", "slug": "v1"}, ["b"])
+    with pytest.raises(ValueError, match="Pulsa primero"):
+        yt.studio_action(root, {"action": "code", "channel": "b", "pasted": "x"}, ["b"])
+    assert "accounts.google.com" in yt.studio_action(root, {"action": "connect", "channel": "b"}, ["b"])["link"]
+    done = yt.studio_action(root, {"action": "code", "channel": "b", "pasted": "http://localhost:8765/?code=abc"}, ["b"], http=web)
+    assert done["youtube"] == "Canal A" and "b" in yt.authorized_channels(root)
+    with pytest.raises(ValueError, match="desconocida"):
+        yt.studio_action(root, {"action": "publicar", "slug": "v1"})
+    with pytest.raises(ValueError):
+        yt.studio_action(root, {"action": "upload", "slug": "../x"})
+    yt.upload(root, "v1", http=web, now=NOW)                                          # the first one: held
+    held = yt.studio(root, now=NOW)["videos"]["v1"]
+    assert held["held"] and held["studio"].endswith("/VID1/edit") and yt.studio(root, ["b"], now=NOW)["videos"] == {}
+    with pytest.raises(ValueError, match="ya está en YouTube"):
+        yt.studio_action(root, {"action": "upload", "slug": "v1"})
+    assert yt.studio_action(root, {"action": "approve", "slug": "v1"}, ["a"], http=web)["publishAt"]
+    assert yt.studio(root, now=NOW)["videos"] == {} and web.videos["VID1"]["privacyStatus"] == "private"
+
+
+def test_an_upload_from_the_studio_reports_its_error(tmp_path, monkeypatch):
+    root = _root(tmp_path)
+    _video(root, "v1")
+    monkeypatch.setattr(yt, "upload", lambda r, s: (_ for _ in ()).throw(yt.UploadError("YouTube no aceptó la subida")))
+    yt.JOBS.clear()
+    assert yt.studio_action(root, {"action": "upload", "slug": "v1"}, background=False)["state"] == "error"
+    assert "no aceptó" in yt.studio(root, now=NOW)["jobs"]["v1"]["error"]
+    yt.JOBS.clear()
+
+
+def test_the_studio_routes_answer_and_refuse_a_partners_reach(tmp_path):
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from pipeline import web as studio_web
+
+    root = _root(tmp_path)
+    _video(root, "v1")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), studio_web.make_handler(root, ""))   # no password: local access
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        page = json.loads(urllib.request.urlopen(f"{base}/api/youtube", timeout=10).read())
+        assert page["channels"][0]["authorized"] and page["uploadsPerDay"] == 20
+        request = urllib.request.Request(f"{base}/api/youtube", data=json.dumps({"action": "reject", "slug": "v1"}).encode(),
+                                         headers={"Content-Type": "application/json", "X-Estudio": "1"})
+        with pytest.raises(urllib.error.HTTPError) as refused:                         # not uploaded: said as it is
+            urllib.request.urlopen(request, timeout=10)
+        assert refused.value.code == 400 and "no consta como subido" in refused.value.read().decode()
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert studio_web.partner_may(root, ["a"], "GET", "/api/youtube") and studio_web.partner_may(root, ["a"], "POST", "/api/youtube")
