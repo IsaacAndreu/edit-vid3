@@ -29,7 +29,7 @@ from .sourcing.common import tokens
 STAGE = "timeline"
 GEO_CACHE = "geo.json"
 TYPES = ("map", "satellite", "compare", "chart", "timeline", "specs", "rank", "kinetic", "score", "press", "article", "rule", "split",
-         "strobe", "replay", "standings", "podium", "race", "card", "plazo", "cambio", "scale", "receipt", "tier", "iceberg", "cita",
+         "strobe", "replay", "standings", "podium", "race", "card", "plazo", "puntos", "cambio", "scale", "receipt", "tier", "iceberg", "cita",
          "calendar",
          "search", "marker", "lens", "scroll", "news", "poster", "board", "post", "wanted", "phone", "gps",
          "ficha", "prueba", "afirmacion", "lista", "hora", "documento", "frase")
@@ -141,6 +141,10 @@ vídeo, repartidos por el vídeo (nunca en los primeros 20 s, separados al menos
   pasó algo: «un minuto para reclamar… a los 47 segundos… un minuto y cuatro segundos»; «12 milésimas»). Un cronómetro
   que corre, con la línea del límite y cada momento marcado. data: {{"title": "qué se mide, máx. 6 palabras del guion",
   "limit": segundos del límite (60), "marks": [{{"seconds": 47, "label": "máx. 5 palabras del guion"}}] (1-3)}}
+- "puntos": una PARTE de un total contada una a una («412 de las 500 plazas», «9 de cada 10», «el 83 %»): un punto por
+  cada cosa, que se van encendiendo con un contador. Solo si se dicen las dos cifras (o un porcentaje). data:
+  {{"title": "de qué va, máx. 6 palabras del guion, o null", "value": 412, "total": 500 (100 si es un porcentaje),
+  "percent": true | false, "label": "qué se cuenta, máx. 5 palabras del guion, o null"}}
 - "cambio": una nota o un puesto que CAMBIA (una reclamación, una revisión, una descalificación: «13,666… quinta…
   nueva nota 13,766… tercera»). data: {{"name": "persona o equipo", "before": "nota o puesto de antes como se dice",
   "after": "nota o puesto de después", "from_place": "puesto antes (quinta) o null", "to_place": "puesto después o null",
@@ -575,6 +579,19 @@ def clean(kind: str, data: dict[str, Any], text: str, ctx: RunContext, countries
                 "limit": limit, "marks": [{"seconds": _num(m["seconds"]),
                                            "label": str(m["label"]) if m.get("label") and len(str(m["label"]).split()) <= 6
                                            and said_words(m["label"], text, 0.6) else None} for m in sorted(marks, key=lambda m: _num(m["seconds"]))]}
+    if kind == "puntos":
+        value, total, percent = _num(data.get("value")), _num(data.get("total")), data.get("percent") is True
+        if percent:
+            total = 100.0
+        if value is None or total is None or value != int(value) or total != int(total) or not 0 < value <= total or total < 3:
+            return None
+        if not said_number(int(value), text) or (not percent and not said_number(int(total), text)) \
+                or (percent and not re.search(r"%|\b(?:por ?ciento|per ?cent|por cento|pour cent|per cento|prozent)\b", text, re.I)):
+            return None
+        phrase = lambda key, most: (str(data[key]) if data.get(key) and len(str(data[key]).split()) <= most    # noqa: E731
+                                    and said(data[key], text) and said_words(data[key], text, 0.6) else None)
+        return {"type": "puntos", "title": phrase("title", 7), "value": int(value), "total": int(total), "percent": percent,
+                "label": phrase("label", 6), "locale": str(ctx.section("align").get("language", "es")) if ctx else "es"}
     if kind == "cambio":
         name, before, after = str(data.get("name") or ""), str(data.get("before") or ""), str(data.get("after") or "")
         if not name or not before or not after or before == after or not said_words(name, text, 0.5) \

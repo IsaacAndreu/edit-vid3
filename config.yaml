@@ -402,7 +402,9 @@ brand:                             # kit de marca del canal: colores de TODAS la
   land: "#1d142b"
   border: "#35274d"
   motion: sport                    # paquete de movimiento: sport (barridos diagonales, letra condensada en cursiva) |
-                                   # editorial (fundidos, filetes de revista, títulos con serifa) | tech (glitch, corchetes, mono) | clean
+                                   # editorial (fundidos, filetes de revista, títulos con serifa) | tech (glitch, corchetes, mono) | clean |
+                                   # fluido (vídeo de producto: círculos que se abren, letras que salen del desenfoque, subrayado
+                                   # a mano, bandas de color al salir, fondo liso)
   # finish: cine                   # acabado de película en TODO el vídeo: grano que se mueve, viñeta, un leve parpadeo y
                                    # alguna mota o raya; las frases cinéticas se escriben palabra a palabra con serifa y la
                                    # palabra clave (*así* en el guion de gráficos) en `keyword` (rojo por defecto). none = sin acabado
@@ -422,6 +424,8 @@ graphics:                          # gráficos animados elegidos del guion (mapa
   min_seconds: 4
   max_seconds: 12
   types: [map, compare, chart, timeline, specs, kinetic, score, press, rule, split, strobe, replay, standings, podium, race, card, scale, receipt]
+  # «puntos» no va en la lista: añádelo (types: [..., puntos]) para las partes de un total que dice el guion («412 de las 500
+  # plazas», «el 83 %»): un punto por cada cosa, que se encienden con un contador.
   # extra_types: además, en todos los canales, los gráficos «de papel»: search (buscador), marker (subrayado sobre
   # periódico), lens (lupa), scroll (pergamino), news (noticia con la persona), poster (sol rojo), board (tablón de
   # corcho con fotos y hilo rojo), post (publicación en redes, solo si el guion dice que se publicó); [] = ninguno.
@@ -716,6 +720,8 @@ radar:                             # radar de competencia diario (estudio → Co
   semanal: false                   # radar SEMANAL (pipeline/radar_semanal.py): canales nuevos en inglés que funcionan,
                                    # vigilados cada semana y agrupados en nichos-fórmula (tema + patrón de título).
                                    # Estudio → Radar semanal; a mano: python main.py --radar-semanal
+  # semanal_huecos: 6              # los 6 mejores de la semana se miden también en ESPAÑOL (~400 unidades cada uno) y salen
+                                   # ordenados por oportunidad (0-10): probado en inglés y aún abierto en español
   # semanal_dia: 0                 # 0 = lunes … 6 = domingo (o «lunes»…); empieza ese día a partir de…
   # semanal_hora: 2                # …esta hora (tu zona); si la cuota no llega, sigue las noches siguientes
   # semanal_units: 20000           # unidades de API a la semana como mucho (nunca por debajo de keep_for_queue)

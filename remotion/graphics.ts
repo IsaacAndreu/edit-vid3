@@ -486,6 +486,17 @@ export interface PlazoGraphic {
   marks: { seconds: number; label?: string | null }[];
 }
 
+/** N of M (412 of 500 seats, 83 %): one dot per thing, filling up with a counter. */
+export interface PuntosGraphic {
+  type: 'puntos';
+  title?: string | null;
+  value: number;
+  total: number; // 100 with `percent`
+  percent?: boolean;
+  label?: string | null; // what is counted, ≤ 5 words of the script
+  locale?: string; // how thousands are written (the video's language)
+}
+
 export interface CambioGraphic {
   type: 'cambio';
   name: string;
@@ -602,6 +613,7 @@ export type Graphic =
   | ClipGraphic
   | AtlasGraphic
   | PlazoGraphic
+  | PuntosGraphic
   | CalendarGraphic
   | LineupGraphic
   | CambioGraphic

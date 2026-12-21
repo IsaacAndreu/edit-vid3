@@ -1976,6 +1976,7 @@ STAT_LANDS = 18   # frame the Stat counter reaches its figure (remotion/componen
 SCORE_LANDS = 40       # Score.tsx: the total
 PLAZO_START = 14        # Plazo.tsx: the clock starts running…
 PLAZO_RUN = 120         # …and takes this many frames to reach the end of its dial
+PUNTOS_START, PUNTOS_RUN = 18, 78   # Puntos.tsx: the dots start filling up… and take this many frames
 CAMBIO_SWAP = 34        # Cambio.tsx: the old score is struck out and the new one lands
 PRESS_STEP = 16        # Press.tsx: one clipping every 16 frames
 ARTICLE_CIRCLE, ARTICLE_STEP = 34, 16      # remotion/components/graphics/Article.tsx
@@ -2041,6 +2042,8 @@ def graphic_cues(graphic: dict[str, Any], frames: int) -> list[tuple[str, int]]:
         span = max([float(graphic.get("limit") or 0)] + [float(m["seconds"]) for m in graphic.get("marks") or []]) * 1.08
         at = lambda sec: round(PLAZO_START + (float(sec) / max(1.0, span)) * PLAZO_RUN)   # noqa: E731
         return [("pop", at(m["seconds"])) for m in graphic.get("marks") or []] + [("impact", at(graphic.get("limit") or 0))]
+    if kind == "puntos":          # a pop as the first dot lights up, a hit when the counter lands
+        return [("pop", PUNTOS_START), ("impact", PUNTOS_START + max(20, min(PUNTOS_RUN, frames - PUNTOS_START - 24)))]
     if kind == "cambio":
         return [("pop", 6), ("impact", CAMBIO_SWAP)]
     if kind == "podium":
@@ -2265,6 +2268,8 @@ def run(ctx: RunContext) -> None:
     # each graphic comes in with its channel's sound (brand.motion): a sports hit, typewriter keys, a digital bip
     motion = str(ctx.section("brand").get("motion", "clean"))
     entry = publish(_first_audio(folder("sfx", f"grafico-{motion}"), f"grafico-{motion}")) if motion != "clean" else None
+    if entry is None and motion == "fluido":              # no sound of its own: the soft slide
+        entry = publish(_first_audio(folder("sfx", "whoosh-4"), "whoosh-4"))
     if entry:
         for group in groups:
             if group.kind == "graphic" and group.graphic and not group.graphic.get("board") and group.graphic.get("type") not in ("quote", "sim"):

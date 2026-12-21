@@ -24,10 +24,14 @@ const Chalkboard: FC = () => (
 );
 
 /** The channel canvas behind framed cards: near-black, a fine grid and a warm glow at the bottom
- * (or the chalkboard, with graphicsStyle 'pizarra'). */
+ * (or the chalkboard, with graphicsStyle 'pizarra'; a plain soft light, with motion 'fluido'). */
 export const GridBackground: FC = () =>
   theme.graphicsStyle === 'pizarra' ? (
     <Chalkboard />
+  ) : theme.motion === 'fluido' ? (
+    <AbsoluteFill
+      style={{ background: `radial-gradient(ellipse 75% 80% at 50% 50%, ${theme.panelRaised} 0%, ${theme.canvas} 100%)` }}
+    />
   ) : (
     <AbsoluteFill style={{ backgroundColor: theme.canvas }}>
       <AbsoluteFill

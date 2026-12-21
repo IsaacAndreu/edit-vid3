@@ -1741,6 +1741,7 @@ def weekly_radar(root: Path) -> dict[str, Any]:
     out["settings"] = {"on": bool(cfg.get("semanal", False)), "day": cfg.get("semanal_dia", 0),
                        "hour": cfg.get("semanal_hora", 2), "units": int(cfg.get("semanal_units", 20_000)),
                        "minMedian": int(cfg.get("semanal_min_mediana", 50_000)), "months": cfg.get("semanal_meses", 18),
+                       "gaps": int(cfg.get("semanal_huecos", 0) or 0),
                        "minLong": cfg.get("semanal_min_largos", 5), "minMinutes": cfg.get("semanal_min_minutos", 7),
                        "maxSubs": int(cfg.get("semanal_max_subs", 300_000))}
     return out

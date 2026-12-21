@@ -24,6 +24,7 @@ import { Strobe } from './Strobe';
 import { PlayerCard } from './PlayerCard';
 import { Podium } from './Podium';
 import { Plazo } from './Plazo';
+import { Puntos } from './Puntos';
 import { Calendar } from './Calendar';
 import { Lineup } from './Lineup';
 import { Cambio } from './Cambio';
@@ -94,7 +95,7 @@ export const GraphicScene: FC<{ graphic: Graphic; durationInFrames: number; seed
       <GraphicBody graphic={graphic} durationInFrames={durationInFrames} />
     </Fade>
   ) : (
-    <GraphicFrame durationInFrames={durationInFrames} seed={seed || graphic.type}>
+    <GraphicFrame durationInFrames={durationInFrames} seed={seed || graphic.type} over={graphic.type === 'kinetic' && !graphic.board}>
       <GraphicBody graphic={graphic} durationInFrames={durationInFrames} />
       {/* a little film grain on every graphic: flat vector screens read as cheap next to the footage */}
       <Grain opacity={0.07} id={`grain-${seed || graphic.type}`} />
@@ -185,6 +186,8 @@ const GraphicBody: FC<{ graphic: Graphic; durationInFrames: number }> = ({ graph
       return <Podium graphic={graphic} durationInFrames={durationInFrames} />;
     case 'plazo':
       return <Plazo graphic={graphic} durationInFrames={durationInFrames} />;
+    case 'puntos':
+      return <Puntos graphic={graphic} durationInFrames={durationInFrames} />;
     case 'calendar':
       return <Calendar graphic={graphic} durationInFrames={durationInFrames} />;
     case 'lineup':

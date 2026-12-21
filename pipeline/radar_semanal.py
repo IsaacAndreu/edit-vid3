@@ -1,7 +1,10 @@
 """Weekly radar, step 1: what is going viral in English, from WATCHED channels, grouped into niche-formulas.
 
-(prompts: «radar semanal de nichos virales en inglés y huecos por idioma». Steps 0, 2-5 — the ceiling of each
-language, the gap per language, the opportunity score — come after the owner has seen a real week of this list.)
+(prompts: «radar semanal de nichos virales en inglés y huecos por idioma».)
+
+Which ones to copy: with `radar.semanal_huecos: N`, the N best niches of the week are also measured in Spanish
+(pipeline/huecos.py: demand, videos of the last month, small channels winning; ~400 units each) and get an OPPORTUNITY of
+0-10: what works in English and is still open in Spanish goes first. The other languages are still to come.
 
 Not by searches (100 units each) but by a watch list of small or new English channels: every week their latest
 uploads (playlistItems, 1 unit) and their figures (videos, 1 unit per 50). 500 channels ≈ 1 000 units a week.
@@ -33,6 +36,7 @@ Result: out/_radar/semanal/<año>-W<semana>.json; the list: out/_radar/vigilados
 from __future__ import annotations
 
 import json
+import math
 import re
 import statistics
 import time
@@ -49,7 +53,8 @@ STAGE = "radar"
 SEEDS = ["what would happen if", "why you'd never want to", "how long would you survive", "what did ancient people",
          "the untold story of", "the rise and fall of", "deep sea creatures", "prehistoric animals",
          "bodycam police", "abandoned", "how it was built", "the most dangerous", "history explained",
-         "engineering disaster", "remote tribe", "true crime documentary", "what happened to", "inside the"]
+         "engineering disaster", "how it actually works 3d animation", "is not what you think river",
+         "what if all", "why did the plane have", "explained with maps", "remote tribe", "true crime documentary", "what happened to", "inside the"]
 
 GROUP_SYSTEM = """
 Eres analista de nichos de YouTube. Te paso canales NUEVOS en inglés que funcionan (mediana alta de visitas en vídeos
@@ -438,6 +443,53 @@ def rank(niches: list[dict[str, Any]]) -> list[dict[str, Any]]:
                                          -n["figures"]["median"]))
 
 
+GAP_UNITS = 420                  # one topic measured by huecos.py: 4 searches and the lookups
+GAP_KEYS = ("name", "query_es", "score", "verdict", "demand", "recent", "bigShare", "smallWins", "englishGap", "fit", "ideas",
+            "date")
+
+
+def opportunity(niche: dict[str, Any]) -> float:
+    """0-10: 60 % how open the topic is in Spanish (huecos.score), 40 % how proven the formula is in English (its
+    median, its number of new channels, its trend). «saturado» or «sin demanda» never passes 4."""
+
+    f, gap = niche["figures"], niche["gap"]
+    proof = min(6.0, max(0.0, (math.log10(max(1, f["median"])) - 4.5) * 4)) + min(3.0, float(f["channelCount"]))
+    proof += {"sube": 1.0, "baja": -2.0}.get(niche["trend"]["label"], 0.0)
+    value = 0.6 * float(gap["score"]) + 0.4 * max(0.0, min(10.0, proof))
+    return round(min(value, 4.0) if gap.get("verdict") in ("saturado", "sin demanda") else value, 1)
+
+
+def gaps(root: Path, api: Any, state: dict[str, Any], cfg: dict[str, Any], purse: "Purse", kept: list[dict[str, Any]],
+         measure: Callable[..., dict[str, Any]] | None = None) -> int:
+    """Spanish gap of the week's best niches. `kept`: those of an earlier pass of the same week (not paid twice).
+    Returns how many are still to measure (no quota today)."""
+
+    wanted = int(cfg.get("semanal_huecos", 0) or 0)
+    if wanted <= 0:
+        return 0
+    if measure is None:
+        from .huecos import evaluate as measure
+    waiting = 0
+    for niche in [n for n in state["niches"] if not n.get("ungrouped") and n.get("topic")][:wanted]:
+        old = next((o for o in kept if o.get("gap") and set(o["channels"]) & set(niche["channels"])
+                    and o.get("topic") == niche["topic"]), None)
+        if old:
+            niche["gap"] = old["gap"]
+        elif not purse.can(GAP_UNITS):
+            waiting += 1
+            continue
+        else:
+            try:
+                found = measure(root, niche["topic"], api)
+            except Exception as error:
+                print(f"   Radar semanal: no se midió «{niche['name']}» en español ({str(error)[:120]})")
+                continue
+            niche["gap"] = {k: found.get(k) for k in GAP_KEYS}
+        niche["opportunity"] = opportunity(niche)
+    state["niches"].sort(key=lambda n: -n.get("opportunity", -1.0))        # stable: the unmeasured keep their order
+    return waiting
+
+
 def previous(root: Path, week: str) -> dict[str, Any] | None:
     for path in sorted((root / FOLDER).glob("*-W*.json"), reverse=True):
         if path.stem < week:
@@ -474,7 +526,7 @@ def build(ctx: Any, root: Path, watch: dict[str, Any], week: str, cfg: dict[str,
 # --- the pass ------------------------------------------------------------------------------------------------------
 
 def run(root: Path, *, api: Any = None, ask: Callable[..., dict[str, Any]] | None = None,
-        now: datetime | None = None) -> dict[str, Any]:
+        now: datetime | None = None, measure: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
     """This week's pass, as far as the quota goes: grow the list once, measure what is due, and when nothing is due
     any more, group and rank. The week's file says where it stands (done or not, units spent)."""
 
@@ -500,14 +552,22 @@ def run(root: Path, *, api: Any = None, ask: Callable[..., dict[str, Any]] | Non
     resolve_pending(api, watch, purse, now)
     left = refresh(api, cfg, watch, week, purse, now)
     _write(root / WATCH, watch)
-    purse.close()
     state.update(left=left, watched=len(watch["channels"]), updated=now.isoformat(timespec="seconds"))
     # grouped with what is measured so far, every pass: a week the quota never finishes still shows its list
+    kept = state.get("niches") or []
     state.update(build(ctx, root, watch, week, cfg, ask), done=not left)
+    if not left:                             # the gaps only once every channel is measured: the order is final
+        state["gapsLeft"] = gaps(root, api, state, cfg, purse, kept, measure)
+        state["done"] = not state["gapsLeft"]
+    else:                                    # what an earlier pass measured is not lost
+        state["gapsLeft"] = 0
+    purse.close()
+    if state["gapsLeft"]:
+        print(f"   Radar semanal: quedan {state['gapsLeft']} nichos por medir en español (sigue en la próxima pasada)")
     if left:
         print(f"   Radar semanal: quedan {left} canales por medir esta semana (sigue en la próxima pasada) · "
               f"{state['units']} unidades gastadas")
-    else:
+    elif state["done"]:
         state["finished"] = now.isoformat(timespec="seconds")
     _write(path, state)
     strong = [n for n in state["niches"] if n["figures"]["strong"]]
@@ -531,7 +591,7 @@ def report(root: Path) -> dict[str, Any]:
     summary: dict[str, int] = {}
     for c in watch["channels"].values():
         summary[c.get("status", "nuevo")] = summary.get(c.get("status", "nuevo"), 0) + 1
-    return {"current": {k: current.get(k) for k in ("week", "done", "left", "units", "watched", "updated", "grown")},
+    return {"current": {k: current.get(k) for k in ("week", "done", "left", "gapsLeft", "units", "watched", "updated", "grown")},
             "week": done, "weeks": weeks, "watch": summary, "pending": len(watch["pending"])}
 
 

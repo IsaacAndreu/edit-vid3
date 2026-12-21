@@ -1304,3 +1304,17 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
 - Pruebas: `tests/test_opus_creativo.py`. Sin probar con la API real (el contenedor no tiene `ANTHROPIC_API_KEY`).
 - Volver atrás: `creativo: {model: claude-haiku-5-5, effort: none}` y `guion: {model: claude-sonnet-5-5,
   retencion: false}` en `config.local.yaml`. Ojo: si ese archivo ya fija `guion.model`, manda sobre este cambio.
+
+## 21-12 · Movimiento «fluido», gráfico «puntos» y oportunidad en el radar semanal
+
+- `brand.motion: fluido` (apagado; por canal): los gráficos entran por un círculo que se abre con los dos colores de la
+  marca y salen con dos bandas diagonales; la cámara no se para; fondo liso, sin cuadrícula. Las frases cinéticas salen
+  letra a letra de un desenfoque, con un subrayado a mano bajo la palabra clave (`*así*`). Referencia: un vídeo de
+  producto del dueño (se copian las técnicas, no la marca).
+- Gráfico `puntos` (apagado: añadir a `graphics.types`): N de M o un porcentaje, un punto por cosa y un contador. Hasta
+  24, en línea; más, un graderío; por encima de 500, cada punto vale por varios. Las cifras tienen que decirse en el guion.
+- `radar.semanal_huecos: N` (apagado): los N mejores nichos de la semana se miden también en español (`huecos.py`, ~400
+  unidades cada uno) y salen ordenados por «oportunidad» (60 % hueco en español, 40 % probado en inglés; saturado o sin
+  demanda nunca pasa de 4). Si no llega la cuota, sigue la noche siguiente. Cinco semillas nuevas.
+- Pruebas: `tests/test_graficos_puntos.py`. Sin probar con la API real de YouTube (el contenedor no tiene clave) ni en
+  un vídeo completo.

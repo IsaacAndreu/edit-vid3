@@ -789,10 +789,12 @@ async function radarSemanalPage() {
       · ${ch.long ?? "—"} vídeos largos · mediana <b>${k(ch.median)}</b>${ch.perWeek ? ` · ${ch.perWeek}/semana` : ""}${ch.minutes ? ` · ${ch.minutes} min` : ""}</span>
       <ul class="small m-0">${(ch.top || []).slice(0, 3).map((t) => `<li><a href="https://www.youtube.com/watch?v=${esc(t.id)}" target="_blank" rel="noopener">${esc(t.title)}</a> · ${k(t.views)}</li>`).join("")}</ul></li>`;
   const niches = (w.niches || []).map((n) => { const f = n.figures || {};
-    return `<details class="card mt-2"><summary><b>${f.strong ? "★ " : ""}${esc(n.name)}</b> ${trend(n.trend)}
+    return `<details class="card mt-2"><summary><b>${f.strong ? "★ " : ""}${esc(n.name)}</b> ${trend(n.trend)}${n.opportunity != null ? ` <span class="pill ${n.opportunity >= 6 ? "ok" : ""}">oportunidad ${n.opportunity}/10</span>` : ""}
         <div class="small">${f.channelCount} canal${f.channelCount === 1 ? "" : "es"} · ${f.videos} vídeos largos · mediana <b>${k(f.median)}</b>
           (el mejor canal ${k(f.best)})${f.minutes ? ` · ${f.minutes} min` : ""}${f.perWeek ? ` · ${f.perWeek} vídeos/semana` : ""}</div>
+        ${n.gap ? `<div class="small">En español: <b>${esc(n.gap.verdict)}</b> · los más vistos del año, mediana ${k(n.gap.demand)} · ${n.gap.recent} vídeos en 30 días · ${n.gap.smallWins} de canales pequeños que ganan · en inglés ×${n.gap.englishGap} · buscado como «${esc(n.gap.query_es)}»</div>` : ""}
         ${n.pattern || n.topic ? `<div class="small muted">Según el modelo: ${n.topic ? esc(n.topic) : ""}${n.pattern ? ` · fórmula «${esc(n.pattern)}»` : ""}${n.faceless ? ` · sin cara: ${esc(n.faceless)}` : ""}</div>` : ""}</summary>
+      ${((n.gap || {}).ideas || []).length ? `<div class="small mt-2"><b>Para probar:</b><ul class="m-0">${n.gap.ideas.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
       <ul class="mt-2">${n.channels.map((id) => channelRow(chan(id))).join("")}</ul></details>`; }).join("");
   const singles = (w.singles || []).map((x) => `<li><a href="https://www.youtube.com/channel/${esc(x.id)}" target="_blank" rel="noopener">${esc(x.title || x.id)}</a>
       <span class="small"> · ${x.long ?? 0} vídeo${x.long === 1 ? "" : "s"} largo${x.long === 1 ? "" : "s"} · el mejor ${k(x.max)}${(x.top || [])[0] ? ` · «${esc(x.top[0].title)}»` : ""}</span></li>`).join("");
@@ -800,11 +802,12 @@ async function radarSemanalPage() {
   show(`<h1>Radar semanal</h1>
     <div class="small muted">Canales nuevos en inglés que funcionan (nacidos hace menos de ${esc(String(s.months))} meses, ${esc(String(s.minLong))}+ vídeos de ${esc(String(s.minMinutes))}+ min,
       mediana de ${k(s.minMedian)}+ visitas, menos de ${k(s.maxSubs)} suscriptores), agrupados en nichos-fórmula. Los números salen de la API de YouTube;
-      los nombres, el tema, la fórmula y «sin cara» los pone un modelo. ★ = tres canales nuevos o más, o uno muy fuerte.</div>
+      los nombres, el tema, la fórmula y «sin cara» los pone un modelo. ★ = tres canales nuevos o más, o uno muy fuerte.
+      ${s.gaps ? "Oportunidad = 60 % lo abierto que está en español + 40 % lo probado que está en inglés." : "Con <code>radar.semanal_huecos: 6</code> los mejores se miden también en español y salen ordenados por oportunidad."}</div>
     <div class="card mt-2 small">
       ${s.on ? `Corre solo cada ${DAY[+s.day] || esc(String(s.day))} desde las ${esc(String(s.hour))}:00, y sigue las noches siguientes si la cuota no llega.`
         : `Apagado: actívalo con <code>radar.semanal: true</code> en config.yaml, o haz una pasada a mano.`}
-      ${c.week ? `<div>Semana ${esc(c.week)}: ${c.done ? "terminada" : `a medias, quedan <b>${c.left}</b> canales por medir`} · ${c.units ?? 0} de ${s.units} unidades de la semana
+      ${c.week ? `<div>Semana ${esc(c.week)}: ${c.done ? "terminada" : `a medias, quedan <b>${c.left}</b> canales${c.gapsLeft ? ` y <b>${c.gapsLeft}</b> nichos` : ""} por medir`} · ${c.units ?? 0} de ${s.units} unidades de la semana
         · ${c.watched ?? 0} canales vigilados</div>` : "<div>Aún no ha corrido ninguna semana.</div>"}
       ${counts ? `<div class="muted">Lista de vigilancia: ${counts}${r.pending ? ` · ${r.pending} @canales por buscar` : ""}</div>` : ""}
       <div class="row mt-2"><button id="rsGo" onclick="post('/api/radar-semanal/ahora').then(()=>radarSemanalPage())" ${job.running ? "disabled" : ""}>${icon("refresh")} Pasada ahora</button>
