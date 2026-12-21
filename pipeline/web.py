@@ -275,6 +275,28 @@ def _thumb(out: Path) -> str | None:
     return None
 
 
+# the seconds of each finished stage, kept by the file's size and time: Inicio read every stage file of every video
+# each time it was built (a third of it)
+_STAGE_SECONDS: dict[str, tuple[tuple[int, int], float]] = {}
+
+
+def _stage_seconds(path: Path) -> float:
+    try:
+        stat = path.stat()
+    except OSError:
+        return 0.0
+    key = (stat.st_mtime_ns, stat.st_size)
+    hit = _STAGE_SECONDS.get(str(path))
+    if hit and hit[0] == key:
+        return hit[1]
+    try:
+        value = float((_json(path) or {}).get("seconds") or 0)
+    except (TypeError, ValueError, AttributeError):         # a stage file that is not a map, or odd seconds
+        value = 0.0
+    _STAGE_SECONDS[str(path)] = (key, value)
+    return value
+
+
 def video_summary(root: Path, folder: Path, watch_state: dict[str, Any]) -> dict[str, Any]:
     slug = folder.name
     out, work = root / "out" / slug, root / "work" / slug
@@ -345,7 +367,7 @@ def video_summary(root: Path, folder: Path, watch_state: dict[str, Any]) -> dict
         "hasVideo": (out / "video-final.mp4").is_file(), "published": uploaded or None, "removed": removed,
         "thumb": _thumb(out),
         "title": _first_line(folder / "titulo.txt"),
-        "minutes": round(sum(float((_json(p) or {}).get("seconds") or 0) for p in stages) / 60),
+        "minutes": round(sum(_stage_seconds(p) for p in stages) / 60),
     }
 
 
@@ -412,11 +434,12 @@ def _live_start(key: str, make: Any, signature: Any = None, rebuild: float = 0) 
     return entry["job"]
 
 
-def live(key: str, fresh: float, stale: float, make: Any, wait_on_change: bool = True) -> Any:
+def live(key: str, fresh: float, stale: float, make: Any, wait_on_change: bool = True, wait: float = 120) -> Any:
     """`make()`'s value: as is when younger than `fresh` s; the old one plus a rebuild in the background when younger
     than `stale` s; else (never built, too old, or changed by a POST) waiting for the rebuild. `wait_on_change=False`:
     after a POST too the old answer goes out while the new one is built (a page that takes 9-36 s on a busy server and
-    shows nothing a POST of the same person needs to see at once: «Canales»)."""
+    shows nothing a POST of the same person needs to see at once: «Canales»). `wait`: at most that long, then the old
+    answer if there is one (Inicio: up to 30 s after every POST on the loaded server)."""
 
     with _LIVE_LOCK:
         entry = _LIVE.get(key)
@@ -431,7 +454,8 @@ def live(key: str, fresh: float, stale: float, make: Any, wait_on_change: bool =
                 _live_start(key, make)
                 return entry["value"]
         job = _live_start(key, make)
-    job.wait(120)
+        first = age is None
+    job.wait(120 if first else wait)
     with _LIVE_LOCK:
         entry = _LIVE[key]
         if not entry["ok"] and entry.get("error"):
@@ -1861,14 +1885,26 @@ def channels_live(root: Path, mine: list[str] | None = None) -> dict[str, Any]:
     return live(key, CHANNELS_FRESH, CHANNELS_STALE, lambda: channels_health(root, mine), wait_on_change=False)
 
 
+# Inicio (/api/overview): up to 30 s on the loaded server after every POST, since it waited for its rebuild (21-12).
+# Now it waits at most OVERVIEW_WAIT s (what you just did shows when the rebuild is quick; else the last answer goes
+# out and the page's next refresh brings it), and it is built as the studio starts
+OVERVIEW_FRESH, OVERVIEW_STALE, OVERVIEW_WAIT = 5, 600, 8
+
+
+def overview_live(root: Path) -> dict[str, Any]:
+    return live(f"overview:{root}", OVERVIEW_FRESH, OVERVIEW_STALE, lambda: overview(root), wait=OVERVIEW_WAIT)
+
+
 def warm_channels(root: Path) -> None:
-    """The owner's «Canales» built in the background as the studio starts: its first visit does not wait for it."""
+    """Inicio and the owner's «Canales» (and with it the list of videos) built in the background as the studio
+    starts: their first visit does not wait for them."""
 
     def build() -> None:
-        try:
-            channels_live(root)
-        except Exception as error:                  # a page that fails to build never stops the studio
-            print(f"(Canales sin precalentar: {type(error).__name__}: {str(error)[:120]})")
+        for name, make in (("Inicio", overview_live), ("Canales", channels_live)):
+            try:
+                make(root)
+            except Exception as error:              # a page that fails to build never stops the studio
+                print(f"({name} sin precalentar: {type(error).__name__}: {str(error)[:120]})")
 
     threading.Thread(target=build, name="canales", daemon=True).start()
 
@@ -2006,7 +2042,7 @@ def partner_overview(root: Path, name: str, mine: list[str]) -> dict[str, Any]:
 
     from . import budget
 
-    data = live(f"overview:{root}", 5, 600, lambda: overview(root))      # shared with the owner: read only
+    data = overview_live(root)                                            # shared with the owner: read only
     videos = [v for v in data["videos"] if v.get("channel") in mine]
     today = datetime.now(timezone.utc).date().isoformat()
     spent = 0.0
@@ -2315,7 +2351,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     return self._fail(500, f"{type(error).__name__}: {error}")
             try:
                 if path == "/api/overview":
-                    return self._ok(without_partners(root, live(f"overview:{root}", 5, 600, lambda: overview(root))))
+                    return self._ok(without_partners(root, overview_live(root)))
                 if path == "/api/users":                   # Ajustes → «Personas»: names and channels, no hashes
                     return self._ok({"users": usuarios.listing(root)})
                 if path == "/api/stats":                   # «Estadísticas» (pipeline/estadisticas.py)
