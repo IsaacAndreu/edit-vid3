@@ -35,7 +35,7 @@ from ..schemas import Candidate, Option, OptionScores, Shot, ShotCandidates, Sho
 from ..sourcing import needs_footage, youtube_source
 from ..budget import ApiSearchesShort, BudgetReached
 from ..sourcing.common import SourceUnavailable, key, tokens
-from ..sourcing.youtube import YouTubeSource
+from ..sourcing.youtube import Refused, YouTubeSource
 from . import detectors as det
 from .clip import ClipScorer
 
@@ -628,6 +628,7 @@ def analyse(ctx: RunContext, only: set[str] | None = None, *, shots: list[Shot] 
     # proxies the analysis used 3 of 6 and waited on the 360p windows (mega5: 1.081 windows, 54 min)
     ways = max(1, len(getattr(youtube, "_pacers", None) or [None]))
     workers = max(int(yt_cfg.get("concurrency", 3)), getattr(youtube, "concurrency", 0)) * ways
+    watch = WindowWatch(int(cfg.get("give_up_windows", 100) or 0), float(cfg.get("fine_max_minutes", 120) or 0), started)
 
     # 4. Assemble a shot's result: as soon as all its windows are in (a restart then goes on from there instead of
     # starting the whole fine pass again: patilong lost 1.2 h three times to a restart in the middle).
@@ -725,13 +726,20 @@ def analyse(ctx: RunContext, only: set[str] | None = None, *, shots: list[Shot] 
                     except Exception as error:
                         out.append((job, error))
                 return out
-            if len(its) >= whole_from:
+            if len(its) >= whole_from and not watch.out_of_time():
                 try:
                     youtube.prefetch_sections(video.removeprefix("yt:"))
+                except (ApiSearchesShort, BudgetReached):
+                    raise
+                except Refused as error:        # its extraction did not pass: the video is dropped, no windows
+                    return [(job, error) for job in its]
                 except Exception as error:      # its windows go one by one, as without prefetch
                     print(f"   {video}: sin vídeo entero a 360p ({type(error).__name__}: {str(error)[:100]})")
             out: list[tuple[tuple[str, float, float], Path | Exception]] = []
             for job in its:
+                if watch.out_of_time():
+                    out.append((job, _Skipped("sin tiempo")))
+                    continue
                 try:
                     if job in hd_jobs:
                         # analysis.hd_windows_top: this window in the clip's final quality (and 1 s more, ingest's
@@ -754,6 +762,10 @@ def analyse(ctx: RunContext, only: set[str] | None = None, *, shots: list[Shot] 
             arrived = ((job, result) for future in as_completed(futures) for job, result in future.result())
             for job, result in arrived:
                 done += 1
+                watch.arrived(result)
+                if isinstance(result, _Skipped):
+                    finished(job)
+                    continue
                 if isinstance(result, Exception):
                     for sid in jobs[job]:
                         notes[sid].append(f"{job[0]} {job[1]}-{job[2]}: {str(result)[:120]}")
@@ -776,7 +788,8 @@ def analyse(ctx: RunContext, only: set[str] | None = None, *, shots: list[Shot] 
                     ]
                 finished(job)
                 if done % 50 == 0:
-                    print(f"   ventanas: {done}/{total} ({time.monotonic() - started:.0f} s) · {len(written)} planos guardados")
+                    print(f"   ventanas: {done}/{total} ({time.monotonic() - started:.0f} s) · {watch.line()} · "
+                          f"{len(written)} planos guardados")
 
     # analysis.said_windows (true): for shots with a narrated moment, a window where the source's subtitles SAY it,
     # in its best `said_videos` videos (their subtitles were already read for the scores: no new searches)
@@ -925,7 +938,7 @@ def analyse(ctx: RunContext, only: set[str] | None = None, *, shots: list[Shot] 
                         return True
             return False
 
-        for shot in todo:
+        for shot in ([] if watch.out_of_time() else todo):     # out of time: no second round
             if len(picked[shot.id]) < limit_for[shot.id] and not usable(shot):
                 added = plan(shot, limit_for[shot.id])
                 second_shots += bool(added)
@@ -947,6 +960,60 @@ def analyse(ctx: RunContext, only: set[str] | None = None, *, shots: list[Shot] 
     if own:
         _write_summary(ctx, shots)
     print(f"   Análisis completo en {time.monotonic() - started:.0f} s")
+
+
+class WindowWatch:
+    """The fine pass's limits (21-12: pati1_4 spent 8 h in analysis, windows 350/635 and «0 planos guardados», after
+    YouTube refused the whole video at 360p with «no eres un bot» and every window went alone; the watchdog's limit
+    for that video was higher still).
+
+    - analysis.give_up_windows (100): after that many windows with not one downloaded, the stage gives up — as
+      YouTubeBlocked when the errors are YouTube refusing (the queue waits for YouTube, it is not a failure of the
+      video), else as an error with the last reason.
+    - analysis.fine_max_minutes (120): past that, no more windows are asked; each shot is assembled with what came
+      (the coarse options and the windows already in), and the second round is skipped. Only a stage that would have
+      taken longer sees a difference. 0 turns either off."""
+
+    BLOCKED = re.compile(r"bot|sign in|429|too many|bloque", re.I)
+
+    def __init__(self, give_up: int, max_minutes: float, started: float) -> None:
+        self.give_up, self.max_seconds, self.started = give_up, 60 * max_minutes, started
+        self.ok = self.failed = 0
+        self.last_error = ""
+        self.blocked = 0
+        self.over = False
+
+    def arrived(self, result: Any) -> None:
+        if isinstance(result, Exception):
+            if isinstance(result, _Skipped):
+                return
+            self.failed += 1
+            self.last_error = str(result)[:200]
+            self.blocked += bool(self.BLOCKED.search(self.last_error))
+        else:
+            self.ok += 1
+        if self.give_up and not self.ok and self.failed >= self.give_up:
+            message = (f"El análisis se rinde: {self.failed} ventanas a 360p y ninguna se pudo bajar "
+                       f"(última: {self.last_error[:160]}).")
+            if self.blocked > self.failed / 2:
+                from ..ytpause import YouTubeBlocked
+
+                raise YouTubeBlocked(message + " YouTube ha bloqueado las descargas: el vídeo espera a que vuelva.")
+            raise RuntimeError(message)
+
+    def out_of_time(self, now: float | None = None) -> bool:
+        if not self.over and self.max_seconds and (now if now is not None else time.monotonic()) - self.started > self.max_seconds:
+            self.over = True
+            print(f"   Pasada fina: más de {self.max_seconds / 60:.0f} min (analysis.fine_max_minutes); no pido más ventanas "
+                  f"y sigo con lo que hay ({self.ok} bajadas, {self.failed} fallidas)")
+        return self.over
+
+    def line(self) -> str:
+        return f"{self.ok} bajadas, {self.failed} fallidas"
+
+
+class _Skipped(Exception):
+    """A window not asked for: the fine pass ran out of time."""
 
 
 def _write_summary(ctx: RunContext, shots: list[Shot]) -> None:

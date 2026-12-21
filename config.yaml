@@ -194,6 +194,10 @@ analysis:
   # said_more: false              # también en ideas literales (lo que tiene que verse) y en planos sobre alguien con
   #                                # nombre (donde la fuente lo nombra): más ventanas que bajar, sin búsquedas nuevas
   fine_windows: 2                  # ventanas por plano que se descargan a 360p (pasada fina)
+  give_up_windows: 100             # tras tantas ventanas sin bajar ninguna, la etapa se rinde (con «no eres un bot»:
+                                   # la cola espera a YouTube). 0: nunca
+  fine_max_minutes: 120            # tope de la pasada fina: no pide más ventanas y monta cada plano con lo que hay
+                                   # (pati1_4 pasó 8 h aquí, 21-12). 0: sin tope
   extra_windows_with_entities: 1   # +1 si el plano nombra un lugar/persona/marca concreta
   window_padding: 2.0              # s alrededor del momento elegido
   fine_sample_seconds: 1.0         # un fotograma por segundo dentro de la ventana
@@ -645,6 +649,9 @@ render:
   # (paneles, cifras, capítulos, fotos con Ken Burns) lo dibuja Remotion en una sola pasada.
   hybrid: true
   concurrency: 0                   # pestañas de Chrome para Remotion (0 = núcleos de la máquina)
+  # remotion_timeout_minutes: 360    # tope de cada pasada de Remotion
+  # remotion_stall_minutes: 20       # se corta si pasa tanto sin un fotograma más (gym1.2: 6 h sin decir nada, 21-12)
+  # remotion_progress_minutes: 5     # una línea «Remotion …: N/M fotogramas (P %) · X min» en el registro
   browser_executable: auto         # auto = Chromium preinstalado si existe; si no, Remotion descarga el suyo
   crf: 18
   preset: veryfast
@@ -762,6 +769,9 @@ compilations:                      # compilaciones largas (python main.py --comp
   min_videos: 3
   keep_finals: true                # el vídeo final de los ya subidos se guarda para una compilación…
   keep_days: 30                    # …hasta 30 días, hasta que entra en una o hasta que falta disco (cleanup.min_free_gb)
+
+preview:                           # copia ligera en 720p para verlo en el estudio (pipeline/previa.py)
+  recent_days: 3                   # la hace el vigilante al terminar cada vídeo; los más viejos, al abrir su ficha
 
 watch:
   # retry_now: 2                   # un vídeo que falla se reintenta casi enseguida (retry_minutes) sus primeras 2 veces seguidas;

@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -493,6 +494,83 @@ _SIG_CACHE: dict[str, tuple[tuple[int, int], str]] = {}     # remotion/ file →
 RUN_TIMEOUT = 4 * 3600      # one ffmpeg pass of the whole film at most: a hung ffmpeg never holds the render for ever
 
 
+# Remotion's own progress (non-TTY with --log=info: «Rendered 120/8620, time remaining: …», then «Encoded …»)
+REMOTION_PROGRESS = re.compile(r"\b(Rendered|Encoded)\s+(\d+)/(\d+)")
+
+
+def _stop_tree(process: subprocess.Popen) -> None:
+    """npx → node → Chrome: the whole group goes (a Chrome left behind keeps its cores)."""
+
+    try:
+        if hasattr(os, "killpg"):
+            os.killpg(process.pid, 15)
+        else:
+            process.terminate()
+        process.wait(timeout=30)
+    except Exception:
+        try:
+            if hasattr(os, "killpg"):
+                os.killpg(process.pid, 9)
+            else:
+                process.kill()
+        except Exception:
+            pass
+
+
+def run_remotion(cmd: list[str], cwd: str, what: str, limit_seconds: float, stall_seconds: float,
+                 every_seconds: float = 300, log: Any = print) -> None:
+    """A Remotion render with its progress read as it goes (21-12: gym1.2 rendered 6 h, 8.620 frames, and its log
+    said nothing after minute 9: --log=error printed no progress). Every `every_seconds` a line «Remotion …: N/M
+    fotogramas (P %) · X min» goes to the log (the parallel queue's watchdog hears it too). Stopped, with what it
+    reached, when it runs past `limit_seconds` or stays `stall_seconds` without one frame more (0: no such limit)."""
+
+    process = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                               errors="replace", bufsize=1, start_new_session=hasattr(os, "killpg"))
+    tail: deque[str] = deque(maxlen=200)
+    state = {"phase": "", "frames": 0, "total": 0, "moved": time.monotonic()}
+
+    def read() -> None:
+        for line in process.stdout or []:
+            tail.append(line.rstrip())
+            found = REMOTION_PROGRESS.search(line)
+            if found and (found.group(1), int(found.group(2))) != (state["phase"], state["frames"]):
+                state.update(phase=found.group(1), frames=int(found.group(2)), total=int(found.group(3)),
+                             moved=time.monotonic())
+
+    reader = threading.Thread(target=read, name="remotion-progreso", daemon=True)
+    reader.start()
+    started = last_line = time.monotonic()
+
+    def reached() -> str:
+        if not state["total"]:
+            return "sin empezar los fotogramas"
+        verb = "codificados" if state["phase"] == "Encoded" else "fotogramas"
+        return f"{state['frames']}/{state['total']} {verb} ({100 * state['frames'] / state['total']:.0f} %)"
+
+    tick = min(2.0, max(0.2, every_seconds / 2)) if every_seconds else 2.0
+    while True:
+        try:
+            process.wait(timeout=tick)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        now = time.monotonic()
+        if limit_seconds and now - started > limit_seconds:
+            _stop_tree(process)
+            raise RuntimeError(f"Falló el render de Remotion ({what}): más de {limit_seconds / 60:.0f} min sin terminar "
+                               f"(iba por {reached()})")
+        if stall_seconds and now - state["moved"] > stall_seconds:
+            _stop_tree(process)
+            raise RuntimeError(f"Falló el render de Remotion ({what}): {stall_seconds / 60:.0f} min sin avanzar "
+                               f"(parado en {reached()})")
+        if every_seconds and now - last_line >= every_seconds:
+            last_line = now
+            log(f"   Remotion {what}: {reached()} · {(now - started) / 60:.0f} min")
+    reader.join(10)
+    if process.returncode != 0:
+        raise RuntimeError(f"Falló el render de Remotion ({what}):\n" + "\n".join(tail)[-1500:])
+
+
 def _run(cmd: list[str], what: str, timeout: float = RUN_TIMEOUT) -> subprocess.CompletedProcess:
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -644,22 +722,19 @@ class Renderer:
         bundle_dir = self._job_bundle(public, composition)
         try:
             cmd = [npx, "remotion", "render", str(bundle_dir), composition, str(output), f"--props={props_file}",
-                   "--log=error", *self.video_cache(), *extra]
+                   "--log=info", *self.video_cache(), *extra]          # info: its «Rendered N/M» lines (run_remotion)
             text = props_file.read_text("utf-8")
             if '"earth": {' in text or '"three": true' in text:   # the globe and 3D bars are WebGL: a GL that works headless
                 cmd.append(f"--gl={self.cfg.get('gl', 'swangle')}")
             browser = _browser(self.cfg)
             if browser:
                 cmd.append(f"--browser-executable={browser}")
-            # render.remotion_timeout_minutes (360): a Chrome that hangs never holds the render (and its CPU turn)
-            limit = 60 * float(self.cfg.get("remotion_timeout_minutes", 360))
-            try:
-                result = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=limit)
-            except subprocess.TimeoutExpired:
-                raise RuntimeError(f"Falló el render de Remotion ({composition}): más de {limit / 60:.0f} min sin "
-                                   "terminar") from None
-            if result.returncode != 0:
-                raise RuntimeError(f"Falló el render de Remotion ({composition}):\n{(result.stderr or result.stdout)[-1500:]}")
+            # render.remotion_timeout_minutes (360): a Chrome that hangs never holds the render (and its CPU turn);
+            # render.remotion_stall_minutes (20): nor one that stays that long without one frame more;
+            # render.remotion_progress_minutes (5): a line with the frames done that often
+            run_remotion(cmd, root, composition, 60 * float(self.cfg.get("remotion_timeout_minutes", 360)),
+                         60 * float(self.cfg.get("remotion_stall_minutes", 20)),
+                         60 * float(self.cfg.get("remotion_progress_minutes", 5)))
         finally:
             shutil.rmtree(bundle_dir, ignore_errors=True)
             props_file.unlink(missing_ok=True)
