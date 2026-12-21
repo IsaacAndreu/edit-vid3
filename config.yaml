@@ -194,6 +194,10 @@ analysis:
   # said_more: false              # también en ideas literales (lo que tiene que verse) y en planos sobre alguien con
   #                                # nombre (donde la fuente lo nombra): más ventanas que bajar, sin búsquedas nuevas
   fine_windows: 2                  # ventanas por plano que se descargan a 360p (pasada fina)
+  give_up_windows: 100             # tras tantas ventanas sin bajar ninguna, la etapa se rinde (con «no eres un bot»:
+                                   # la cola espera a YouTube). 0: nunca
+  fine_max_minutes: 120            # tope de la pasada fina: no pide más ventanas y monta cada plano con lo que hay
+                                   # (pati1_4 pasó 8 h aquí, 21-12). 0: sin tope
   extra_windows_with_entities: 1   # +1 si el plano nombra un lugar/persona/marca concreta
   window_padding: 2.0              # s alrededor del momento elegido
   fine_sample_seconds: 1.0         # un fotograma por segundo dentro de la ventana
