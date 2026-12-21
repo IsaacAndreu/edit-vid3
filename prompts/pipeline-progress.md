@@ -1258,3 +1258,26 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
   - `pipeline/previa.py`: las hace el vigilante una a una, con nice e ionice, para los vídeos terminados en los
     últimos 3 días y para las que se pidieron.
   - El estudio solo las pide; si no hay vigilante, las hace él una a una — `tests/test_previa_cola.py`.
+
+## 21-12 · Extracciones de YouTube: vídeo descartado, recuento y banco de «no eres un bot»
+
+- **Punto 5**: si la extracción de un vídeo fuente no pasa, el vídeo se descarta y no se va por tramos.
+  - `prefetch_sections` lanza `Refused`; si fue «no eres un bot», además lo apunta en `.rechazados.json`.
+  - El análisis da por fallidas todas sus ventanas sin pedir ninguna.
+  - Si la extracción fue bien y solo falló el archivo entero, sigue por tramos, como antes.
+  - `ProxyDown` y el presupuesto paran la etapa, como antes — `tests/test_extraccion_descarta.py`.
+- **Puntos 1, 2 y 4**: `scripts/vps/extracciones.py` (solo lee) dice:
+  - cuántas veces se extrae cada vídeo fuente por vídeo hecho;
+  - por qué se volvió a extraer uno que ya tenía una buena: otra sesión, otra vía, otra etapa;
+  - qué pesa una extracción por destino (página, portada, API, reproductor);
+  - si existen archivos de cookies, solo por su nombre — `tests/test_extracciones_vps.py`.
+- **Cookies `fallback`, por código**: la reserva solo salta con «necesita cuenta» (`auth`).
+  - Con «no eres un bot» hace falta `cookies_on_bot`, apagado.
+  - Por el proxy residencial, el «bot» rota la sesión y descarta el vídeo antes de llegar a la reserva.
+  - Por eso 0 de 1.029: no es un fallo, es el diseño. No se recomienda usar cuentas de Google.
+- **Punto 3**: `python -m pipeline.sonda_bots` (banco, solo metadata) compara el % de «no eres un bot» por cliente:
+  - sesión nueva frente a usada;
+  - usada tras un bot frente a usada tras un ok;
+  - usada sin la página del vídeo, con el `visitor_data` de la propia sesión.
+  - Usa sesiones propias, sin rechazos ni sesiones de la cola — `tests/test_sonda_bots.py`.
+  - Cuesta unos 0,15 GB de proxy: pendiente de aprobación.
