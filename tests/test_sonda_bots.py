@@ -55,3 +55,16 @@ def test_wilson_interval_is_wide_on_few_requests():
     low, high = sonda_bots.wilson(7, 10)
     assert 0.35 < low < 0.45 and 0.88 < high < 0.94
     assert sonda_bots.wilson(0, 0) == (0.0, 0.0)
+
+
+def test_the_proxy_comes_from_dot_env_as_in_the_pipeline(tmp_path, monkeypatch):
+    monkeypatch.delenv("YOUTUBE_PROXY", raising=False)
+    monkeypatch.delenv("YOUTUBE_METADATA_PROXY", raising=False)
+    (tmp_path / "config.yaml").write_text("sourcing:\n  youtube:\n    po_token: off\n")
+    (tmp_path / ".env").write_text(f"YOUTUBE_PROXY={RESI}\n")
+    try:
+        source = sonda_bots._source(tmp_path)
+        assert sonda_bots.residential_way(source) == RESI
+        source.close()
+    finally:
+        os.environ.pop("YOUTUBE_PROXY", None)
