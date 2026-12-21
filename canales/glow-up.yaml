@@ -1,0 +1,199 @@
+# Perfil del canal de «glow up» en español: hábitos, cuidado personal, presencia y estilo para verse y sentirse
+# mejor, en listas numeradas de 5-8 min, sin cara. Sale del análisis de docs/referencias/glow-up.md (PowerCore,
+# Barely Bliss, LizGlows, Maxora, Xenin, Classy Man Academy, Kelsey Glowup): mismo guion y mismos títulos, pero con
+# guiones propios, sin clips de TikTok ni de famosos y sin consejos que no pasen la verificación.
+# Úsalo con `canal: glow-up` y `serie: <serie>` en materiales/<vídeo>/config.yaml (las series están al final).
+# El nombre público del canal lo eliges tú; aquí solo importa el nombre del archivo.
+
+format: habitos                    # formatos/habitos.yaml: hábito → qué te hace → por qué → el arreglo
+
+brand:                             # tarjeta sobre fondo de marca, como Xenin/Kelsey: casi negro cálido y coral
+  accent: "#ff6b4a"                # coral: número del hábito, palabra clave, cifras
+  accent2: "#ffd9a0"               # crema: «el arreglo», lado bueno de las comparativas
+  canvas: "#14100f"
+  glow: "rgba(255,107,74,0.20)"
+  label: "#7a2a1a"
+  wipe: "#ff6b4a"
+  panel: "#1d1716"
+  panelRaised: "#272020"
+  muted: "#b8aaa5"
+  border: "#3a2e2b"
+  statStyle: bare
+  motion: clean
+
+planner:
+  ideas: true                      # una búsqueda por idea y los rótulos («HÁBITO 4», «el arreglo») como texto
+  chapter_titles: false            # el número de cada hábito ya separa
+  shots_note: |
+    - METRAJE: acciones cotidianas que se ven, sin personas conocidas: 'woman washing face bathroom mirror',
+      'man tying shoes morning', 'hands applying moisturizer close up', 'phone in bed at night dark room',
+      'person walking outside morning sunlight', 'glass of water on desk'. Primeros planos de manos, espejo,
+      lavabo, ropa, cama, calle. Variedad de personas (edad, tono de piel, hombres y mujeres).
+    - Nunca famosos, influencers, clips de TikTok o Reels, escenas de películas o series, ni vídeos de otros
+      canales de glow up. Nunca un «antes y después» de una persona real ni la cara de alguien como ejemplo de
+      «feo».
+    - Lo que no se puede filmar (cortisol, melatonina, poros, bacterias) no se busca: va como ilustración o
+      como rótulo.
+    - CIFRAS: cada cifra del arreglo ('7-8 horas', '2 tazas', '10 minutos') en un plano "stat" con su unidad.
+
+pacing:
+  base_seconds: 3.0
+
+sourcing:
+  youtube:
+    enabled: false                 # sin YouTube: lo que hay de este tema son caras de otros creadores
+  images:
+    wikimedia: {enabled: false}
+    openverse: {enabled: false}
+    web: {enabled: false}          # fotos de prensa de personas: no en este canal
+
+fallback:
+  pexels: true                     # la fuente principal: stock de vídeo y foto
+  judge_pexels: true               # siempre con el juez (una llamada más por plano): también vale para el gancho
+  concept_stock: true              # ideas de ambiente: stock de concepto sin caras
+  generate: true                   # ilustración generada para lo que no existe en stock
+
+judge:
+  note: "This is a faceless self-care / grooming channel. Accept generic stock footage of an everyday action that
+    matches the line (washing face, sleeping, walking, drinking water, getting dressed, looking in a mirror) and
+    close-ups of hands, skin, hair or clothes. Reject celebrities, recognisable influencers, TikTok-style selfie
+    clips with burned-in captions, movie or TV scenes, medical or graphic close-ups (wounds, needles, surgery),
+    sexualised shots and anything that shows a real person as an example of being unattractive."
+
+content:
+  title_blocklist: [gta, gameplay, walkthrough, "let's play", lets play, playthrough, minecraft, roblox, fortnite,
+                    red dead, videojuego, video game, sims 4, simulator, speedrun,
+                    tiktok compilation, glow up transformation, before and after, looksmaxxing, mewing,
+                    powercore, barely bliss, lizglows, maxora, xenin, classy man academy, kelsey glowup]
+
+people:
+  enabled: false                   # no hay protagonistas con nombre
+
+graphics:
+  seconds_per_graphic: 30          # mucho texto en pantalla: el número y el nombre de cada hábito y su arreglo
+  cover_weak: true
+  types: [kinetic, compare, split, scale, chart]
+  extra_types: []
+  hint: "Canal de hábitos y cuidado personal: cada hábito se anuncia con \"kinetic\" ('HÁBITO 4 · DORMIR MAL') y su
+    arreglo con otra frase corta. Solo cifras que el guion dice. Nada de mapas, prensa ni personas con nombre."
+
+timeline:
+  card_share: 0.6                  # la mayoría de los clips en tarjeta sobre el fondo del canal (el aspecto de las referencias)
+  pizarra: true                    # un plano sin imagen sale con sus palabras clave
+  subtitles: true
+  labels: false
+  moments: 0
+  sound_bites: 0
+  spotlights: 0
+  music_default: remontada
+  music_volume: 0.26               # música siempre presente, como en las referencias
+  endscreen_seconds: 15
+
+quotes:
+  count: 0
+
+shorts:
+  enabled: true
+
+package:
+  thumbnail_style: concept         # una sola idea: el objeto o el gesto del hábito + el número
+  hint: "el título lleva el número en cifra, el hábito o error y 'sin que te des cuenta' o equivalente; una sola
+    palabra en MAYÚSCULAS. Habla del hábito, nunca llama feo al espectador ni promete resultados médicos o
+    imposibles. Textos de miniatura: '7 HÁBITOS', 'DEJA DE HACER ESTO', 'EL ERROR Nº 1'. Sin caras de personas
+    reales conocidas."
+
+guion:
+  retencion: true
+  estructura: |
+    Cada bloque es un hábito: su nombre en una frase sola, qué te hace (una escena que se pueda ver), por qué
+    pasa (una causa sencilla y comprobable) y «El arreglo:» con una acción concreta y su cifra.
+    Segunda persona, sin género marcado cuando se pueda («te ves», no «estás guapo/guapa»). Nunca se dice que el
+    espectador es feo. Ninguna cifra ni estudio sin fuente que se pueda comprobar. Nada de medicamentos, ácidos
+    o productos usados para lo que no son, dietas extremas, ayunos, ni promesas imposibles (crecer de altura,
+    cambiar la forma de los huesos). Lo que toca piel, dientes, dieta u hormonas se cuenta como hábito general y,
+    si hace falta, con «si te preocupa, consulta a un profesional».
+
+ideas:
+  about: "un canal de YouTube en español, sin cara, de glow up y cuidado personal: hábitos cotidianos que te hacen
+    ver y sentir peor y cómo arreglarlos, higiene, sueño, postura, presencia y estilo, en listas numeradas de 5 a
+    8 minutos, en segunda persona, con consejos seguros y comprobables"
+  pattern: "número + hábitos o errores + consecuencia + 'sin que te des cuenta'"
+  words: 1100                      # 5-8 min: las referencias van de 620 a 1.650 palabras
+  my_channel: ""                   # tu canal ("@tucanal") cuando exista
+  competitors:                     # las referencias del 21-12-2026 (docs/referencias/glow-up.md)
+    - "https://www.youtube.com/channel/UCVsgjqB9sMvjfZ3D93Dx94g"   # PowerCore
+    - "https://www.youtube.com/channel/UC5dilEVhGmBxPQXdLRc5eVA"   # Barely Bliss
+    - "https://www.youtube.com/channel/UC-MA1a8oDqI48PAPltq29tA"   # LizGlows
+    - "https://www.youtube.com/channel/UCDYsOqny5pZKhCIbMtN9U9g"   # Maxora
+    - "https://www.youtube.com/channel/UCZ4H4eI-7AMVzhShnwHRCFg"   # Xenin
+    - "https://www.youtube.com/channel/UCUOcqSzhVLaBf1gfxDk8R6g"   # Classy Man Academy
+    - "https://www.youtube.com/channel/UCRDJ_zsMpI_suXlluZFeWJw"   # Her Mindset
+    - "https://www.youtube.com/channel/UCSd8eYmizhf55yuaqU0-oyA"   # Appeal Maxxing
+    - "https://www.youtube.com/channel/UCD0yyuGWSDkRlghyhb5zEYw"   # MAXING
+  niches: [glow up, hábitos, cuidado personal, higiene, presencia, estilo, sueño y energía]
+
+lab:
+  queries:
+    - hábitos que te hacen ver peor
+    - cómo verte mejor sin gastar dinero
+    - glow up consejos
+    - errores de higiene
+    - habits that make you unattractive
+    - glow up tips science based
+    - hygiene hacks
+    - how to look more attractive
+
+# --- series: cuatro tipos de vídeo, cada uno con su referencia --------------------------------------------
+# En materiales/<vídeo>/config.yaml: `serie: presencia`. Las listas se sustituyen enteras, no se suman.
+series:
+  habitos:                         # «7 hábitos que estropean tu cara sin que te des cuenta» (PowerCore, Barely Bliss)
+    format: habitos
+    ideas:
+      pattern: "<N> hábitos que <consecuencia> sin que te des cuenta"
+      niches: [malos hábitos, piel, sueño, estrés, cafeína, postura]
+
+  ciencia:                         # «trucos con base científica» (LizGlows): cada truco con su porqué comprobado
+    format: habitos
+    planner:
+      outline: "ESTE VÍDEO SON TRUCOS CON SU EXPLICACIÓN: cada bloque es un truco, el mecanismo que lo explica y
+        cómo hacerlo paso a paso. 'tag' = 'TRUCO 3' y 'CÓMO SE HACE'. Los 'label' buscan el gesto concreto
+        ('woman drinking carrot juice kitchen', 'green tea bags in cup')."
+    graphics:
+      types: [kinetic, compare, split, scale, chart, rule]
+      hint: "Son trucos con su explicación: \"kinetic\" para el nombre de cada truco, \"compare\" para con y sin, y
+        \"rule\" solo cuando el guion cita un estudio con su nombre y año."
+    ideas:
+      about: "un canal de YouTube en español, sin cara, de trucos de cuidado personal con explicación científica
+        comprobable (piel, pelo, sueño, higiene), 6-8 minutos, sin productos milagro ni usos peligrosos"
+      pattern: "<N> trucos de <tema> que sí tienen explicación"
+      niches: [cuidado de la piel, pelo, higiene, sueño, ciencia del aspecto]
+      words: 1300
+
+  sistema:                         # «el método de 5 pilares / 3 fases» (Maxora, el vídeo de face card de Barely Bliss)
+    format: explicativo
+    planner:
+      outline: "ESTE VÍDEO ES UN SISTEMA POR PARTES (pilares, fases o pasos) que solo funciona completo: primero
+        qué es el objetivo, luego cada parte con qué hacer exactamente (veces, minutos, días) y por qué va en ese
+        orden. 'tag' = 'FASE 2' o 'PILAR 3'. Los 'label' buscan el ejercicio o el gesto concreto."
+    graphics:
+      types: [kinetic, compare, split, scale, chart, specs]
+      hint: "Es un sistema por fases: \"kinetic\" al entrar en cada fase, \"specs\" para la rutina (series,
+        repeticiones, minutos) y \"compare\" para hacerlo bien frente a hacerlo mal."
+    package:
+      hint: "patrón de título: 'El método de <N> pasos para <resultado realista>' o 'Cómo <resultado> en <plazo>
+        (guía completa)'. Sin resultados imposibles."
+    ideas:
+      pattern: "El método de <N> pasos para <resultado realista>"
+      niches: [postura, rutina de mañana, rutina de noche, entrenamiento en casa, cuidado de la cara]
+      words: 1200
+
+  presencia:                       # voz, postura, forma de andar, ropa (Xenin, Kelsey Glowup, Classy Man Academy)
+    format: habitos
+    planner:
+      outline: "ESTE VÍDEO VA DE PRESENCIA Y ESTILO, no de la cara: voz, postura, forma de andar, atención, ropa que
+        sienta bien. Cada bloque es un cambio que se nota al momento. Los 'label' buscan el gesto ('man walking
+        confident street', 'folded white t-shirt on bed', 'two people talking eye contact cafe')."
+    ideas:
+      pattern: "<N> cambios que se notan hoy mismo"
+      niches: [postura, voz, lenguaje corporal, ropa básica, estilo clásico, conversación]
+      words: 800

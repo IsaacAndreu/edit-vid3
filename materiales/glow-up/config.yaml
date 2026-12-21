@@ -1,0 +1,4 @@
+# Canal de glow up en español (hábitos, cuidado personal, presencia). Todo vídeo dentro de esta carpeta
+# (materiales/glow-up/<vídeo>/ con titulo.txt, guion.txt y voz.mp3) se hace con el perfil canales/glow-up.yaml.
+# Para una serie concreta, en el config.yaml del vídeo: serie: presencia  (habitos | ciencia | sistema | presencia)
+canal: glow-up
