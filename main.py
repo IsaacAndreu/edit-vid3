@@ -999,10 +999,31 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
 
         threading.Thread(target=loop, name="material-primero", daemon=True).start()
 
+    def previews() -> None:                  # the light 720p copies (pipeline/previa.py), here and not in the studio
+        import threading
+
+        def loop() -> None:
+            from pipeline import previa
+
+            while True:
+                try:
+                    if not (root / "out" / "_pausa").is_file():   # paused: the studio makes them (web.ensure_preview)
+                        days = float((RunContext.create("_previa", root=root).section("preview") or {}).get("recent_days", 3))
+                        previa.in_background(root, days)
+                except Exception as error:       # never stops the watcher
+                    print(f"Copias ligeras: {type(error).__name__}: {error}")
+                try:
+                    time.sleep(120)
+                except KeyboardInterrupt:
+                    return
+
+        threading.Thread(target=loop, name="copias-ligeras-cada-2-min", daemon=True).start()
+
     beat()
     voices()
     radar_thread()
     material()
+    previews()
     while True:
         (root / "out").mkdir(parents=True, exist_ok=True)
         (root / "out" / "_vigilar.latido").write_text(datetime.now().isoformat(timespec="seconds"))   # web: «vigilando»

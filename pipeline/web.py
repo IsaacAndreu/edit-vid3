@@ -940,35 +940,34 @@ _PREVIEW_LOCK = threading.Lock()
 
 
 def preview_ready(out: Path) -> bool:
-    final, preview = out / "video-final.mp4", out / PREVIEW
-    return preview.is_file() and final.is_file() and preview.stat().st_mtime >= final.stat().st_mtime
+    from .previa import ready
+
+    return ready(out)
 
 
 def ensure_preview(root: Path, slug: str) -> bool:
     """The final video is 1080p at high quality (1-1.5 GB for 10 min): in the browser, above all on the phone, it
-    stalls or fails. A 720p copy (~2 Mbit/s, ~150 MB, starts at once) is made in the background the first time the
-    video is opened, at the lowest priority; the page plays it once it exists. True when it is ready."""
+    stalls or fails. A 720p copy (~2 Mbit/s, ~150 MB, starts at once) is played once it exists (pipeline/previa.py).
+    With the watcher running it makes it (the queue's service: the studio's ffmpeg beat the renders, 21-12) and this
+    only asks for it; without one it is made here in the background as before. True when it is ready."""
+
+    from . import previa
 
     out = root / "out" / slug
     final = out / "video-final.mp4"
     if not final.is_file() or preview_ready(out):
         return preview_ready(out)
+    if watcher_alive(root):
+        previa.request(root, slug)
+        return False
     with _PREVIEW_LOCK:
-        if slug in _PREVIEWS:
+        if _PREVIEWS:                              # one at a time here too
             return False
         _PREVIEWS.add(slug)
 
     def make() -> None:
-        tmp = out / ".preview.tmp.mp4"
         try:
-            low = ["nice", "-n", "19"] if shutil.which("nice") else []      # Windows (the home PC): no nice
-            subprocess.run([*low, "ffmpeg", "-y", "-v", "error", "-i", str(final), "-vf", "scale=-2:720",
-                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-maxrate", "2500k", "-bufsize", "5000k",
-                            "-c:a", "aac", "-b:a", "96k", "-ac", "2", "-movflags", "+faststart", "-threads", "2", str(tmp)],
-                           check=True, timeout=3 * 3600, capture_output=True)
-            tmp.replace(out / PREVIEW)
-        except Exception:
-            tmp.unlink(missing_ok=True)
+            previa.make(root, slug)
         finally:
             with _PREVIEW_LOCK:
                 _PREVIEWS.discard(slug)

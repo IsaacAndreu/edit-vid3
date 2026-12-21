@@ -770,6 +770,9 @@ compilations:                      # compilaciones largas (python main.py --comp
   keep_finals: true                # el vídeo final de los ya subidos se guarda para una compilación…
   keep_days: 30                    # …hasta 30 días, hasta que entra en una o hasta que falta disco (cleanup.min_free_gb)
 
+preview:                           # copia ligera en 720p para verlo en el estudio (pipeline/previa.py)
+  recent_days: 3                   # la hace el vigilante al terminar cada vídeo; los más viejos, al abrir su ficha
+
 watch:
   # retry_now: 2                   # un vídeo que falla se reintenta casi enseguida (retry_minutes) sus primeras 2 veces seguidas;
   # retry_minutes: 1               # solo si sigue fallando igual espera retry_hours (para no gastar la noche en uno imposible)
