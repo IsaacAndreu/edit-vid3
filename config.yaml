@@ -649,6 +649,9 @@ render:
   # (paneles, cifras, capítulos, fotos con Ken Burns) lo dibuja Remotion en una sola pasada.
   hybrid: true
   concurrency: 0                   # pestañas de Chrome para Remotion (0 = núcleos de la máquina)
+  # remotion_timeout_minutes: 360    # tope de cada pasada de Remotion
+  # remotion_stall_minutes: 20       # se corta si pasa tanto sin un fotograma más (gym1.2: 6 h sin decir nada, 21-12)
+  # remotion_progress_minutes: 5     # una línea «Remotion …: N/M fotogramas (P %) · X min» en el registro
   browser_executable: auto         # auto = Chromium preinstalado si existe; si no, Remotion descarga el suyo
   crf: 18
   preset: veryfast
