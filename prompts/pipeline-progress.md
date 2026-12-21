@@ -1195,3 +1195,14 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
   (cambio local, no está en git); `watch.youtube_probe_minutes: 360` → 60; `sourcing.youtube.cookies: fallback` →
   false. Las historias de gimnasia/patinaje necesitan material propio o un guion sobre lo que sí se grabó.
 - Pendiente: el fallo de render de Remotion de gym29.
+
+## 21-12 · «Canales» lenta con la cola en marcha
+
+- `/api/canales` tardaba 9-36 s y se guardaba 30 s; un socio vio la pantalla vacía (el esqueleto gris del router).
+- Servidor: `web.channels_live` (60 s fresca, 30 min sirviendo la última mientras se rehace; tras un POST tampoco
+  espera, `live(wait_on_change=False)`); `warm_channels` la prepara al arrancar el estudio —
+  `tests/test_canales_rapido.py`.
+- Página: «Cargando los canales…» con la cabecera y las opciones visibles (desactivadas) desde el primer momento; los
+  filtros y el orden repintan la última respuesta sin pedirla otra vez; un refresco que falla deja lo que había; el
+  router no tapa con el esqueleto una página que ya pintó su propio «Cargando» — `tests/test_canales_cargando.py`.
+  Comprobado en Chromium con `/api/canales` retrasado 4 s (`tests/ui`, mock) y `behave.js` sin cambios.

@@ -32,6 +32,7 @@ async function route() {
   // seconds the server took (the Radar under «Todos los vídeos» selected in the menu), as if the click did nothing.
   const slow = quiet ? 0 : setTimeout(() => {
     if (id !== navId) return;
+    if (moving && $("#app")._hash === hash) return;     // the page already painted its own «Cargando…» (Canales)
     if (moving || !$("#app").firstElementChild) {
       paint($("#app"), '<div class="skel"><div></div><div class="kpis"><div></div><div></div><div></div><div></div></div><div class="tall"></div><div class="tall"></div></div>', true);
       window.scrollTo(0, 0);
