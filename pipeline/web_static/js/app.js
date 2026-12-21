@@ -34,10 +34,16 @@ async function route() {
     if (id !== navId) return;
     if (moving && $("#app")._hash === hash) return;     // the page already painted its own «Cargando…» (Canales)
     if (moving || !$("#app").firstElementChild) {
-      paint($("#app"), '<div class="skel"><div></div><div class="kpis"><div></div><div></div><div></div><div></div></div><div class="tall"></div><div class="tall"></div></div>', true);
+      // it says so in words: grey boxes alone looked like a page without options (a partner gave up, 21-12)
+      paint($("#app"), '<div class="notice" role="status" aria-live="polite" id="loadingNote">Cargando…</div>'
+        + '<div class="skel"><div></div><div class="kpis"><div></div><div></div><div></div><div></div></div><div class="tall"></div><div class="tall"></div></div>', true);
       window.scrollTo(0, 0);
     } else $("#app").classList.add("loading");
   }, 150);
+  const slower = quiet ? 0 : setTimeout(() => {      // still waiting: the server is busy, not stuck
+    const note = id === navId && $("#loadingNote");
+    if (note) note.textContent = "Sigue cargando… Con la cola en marcha puede tardar hasta un minuto; no hace falta recargar.";
+  }, 8000);
   try {
     document.body.classList.toggle("editing", hash.startsWith("#/editor/"));
     if (hash.startsWith("#/editor/")) await editorPage(decodeURIComponent(hash.slice(9)));
@@ -84,7 +90,7 @@ async function route() {
     $("#service").textContent = window.partner ? window.partner : s ? (s.paused ? "en pausa" : s.watching ? "vigilando" : "") : "";
     $("#service").title = s && s.code ? `Código del servidor: ${s.code.what} (${s.code.at.slice(0, 16).replace("T", " ")}) · se actualiza solo` : "";
   } catch (e) { if (id !== navId) return; if (e.message !== "login") show(`<div class="notice bad" role="alert">${esc(e.message)}</div>`); }
-  clearTimeout(slow); $("#app").classList.remove("loading");
+  clearTimeout(slow); clearTimeout(slower); $("#app").classList.remove("loading");
 }
 
 document.addEventListener("click", (e) => {     // menus of the header: open on click, close anywhere else
