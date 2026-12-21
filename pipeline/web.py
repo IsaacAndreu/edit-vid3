@@ -376,13 +376,18 @@ def _live_start(key: str, make: Any) -> threading.Event:
     return entry["job"]
 
 
-def live(key: str, fresh: float, stale: float, make: Any) -> Any:
+def live(key: str, fresh: float, stale: float, make: Any, wait_on_change: bool = True) -> Any:
     """`make()`'s value: as is when younger than `fresh` s; the old one plus a rebuild in the background when younger
-    than `stale` s; else (never built, too old, or changed by a POST) waiting for the rebuild."""
+    than `stale` s; else (never built, too old, or changed by a POST) waiting for the rebuild. `wait_on_change=False`:
+    after a POST too the old answer goes out while the new one is built (a page that takes 9-36 s on a busy server and
+    shows nothing a POST of the same person needs to see at once: «Canales»)."""
 
     with _LIVE_LOCK:
         entry = _LIVE.get(key)
         age = time.monotonic() - entry["at"] if entry and entry["ok"] else None
+        if age is not None and entry["dirty"] and not wait_on_change and age < stale:
+            _live_start(key, make)
+            return entry["value"]
         if age is not None and not entry["dirty"]:
             if age < fresh:
                 return entry["value"]
@@ -1744,6 +1749,29 @@ def _bot_name(token: str) -> str:
         return ""
 
 
+# «Canales» took 9-36 s with the queue running (21-12: a partner saw the page empty and gave up) and was kept 30 s:
+# now its last answer goes out at once for half an hour while a new one is built behind, also after a POST, and the
+# owner's is built when the studio starts
+CHANNELS_FRESH, CHANNELS_STALE = 60, 1800
+
+
+def channels_live(root: Path, mine: list[str] | None = None) -> dict[str, Any]:
+    key = f"canales:{root}" + (f":{','.join(mine)}" if mine is not None else "")
+    return live(key, CHANNELS_FRESH, CHANNELS_STALE, lambda: channels_health(root, mine), wait_on_change=False)
+
+
+def warm_channels(root: Path) -> None:
+    """The owner's «Canales» built in the background as the studio starts: its first visit does not wait for it."""
+
+    def build() -> None:
+        try:
+            channels_live(root)
+        except Exception as error:                  # a page that fails to build never stops the studio
+            print(f"(Canales sin precalentar: {type(error).__name__}: {str(error)[:120]})")
+
+    threading.Thread(target=build, name="canales", daemon=True).start()
+
+
 def channels_health(root: Path, mine: list[str] | None = None) -> dict[str, Any]:
     """«Canales»: each channel at a glance — its cushion of finished videos, the next two weeks of its calendar, what
     is in the works or failed, and how its uploads did (YouTube views of the videos it published each of the last 8
@@ -2131,7 +2159,7 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     if path == "/api/agenda":
                         return self._ok(partner_agenda(root, mine))
                     if path == "/api/canales":
-                        return self._ok(cached(f"canales:{root}:{','.join(mine)}", 30, lambda: channels_health(root, mine)))
+                        return self._ok(channels_live(root, mine))
                     if path == "/api/punteria":
                         return self._ok(punteria(root, mine))
                     if path == "/api/radar":
@@ -2240,8 +2268,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     return self._ok(experimentos.report(root))
                 if path == "/api/settings":
                     return self._ok(settings(root))
-                if path == "/api/canales":                 # «Canales»: the health of every channel, 30 s in memory
-                    return self._ok(cached(f"canales:{root}", 30, lambda: channels_health(root)))
+                if path == "/api/canales":                 # «Canales»: the health of every channel (channels_live)
+                    return self._ok(channels_live(root))
                 if path == "/api/agenda":                  # the publishing calendar (pipeline/agenda.py)
                     from . import agenda
 
@@ -3095,6 +3123,7 @@ def serve(port: int = 8080, host: str = "127.0.0.1", root: Path = PROJECT_ROOT, 
     if host not in ("127.0.0.1", "localhost", "::1") and not password:
         raise SystemExit("Para abrir el estudio fuera de este equipo pon WEB_PASSWORD=… en .env")
     server = ThreadingHTTPServer((host, port), make_handler(root, password))
+    warm_channels(root)
     if host in ("127.0.0.1", "localhost") and not sys.platform.startswith(("win", "darwin")) and not os.environ.get("DISPLAY") \
             and ctx.section("watch").get("git_pull", True):
         threading.Thread(target=_reload_on_new_code, args=(root,), daemon=True).start()
