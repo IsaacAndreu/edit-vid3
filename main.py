@@ -183,6 +183,9 @@ def _parser() -> argparse.ArgumentParser:
     target.add_argument("--olas", action="store_true",
                         help="Olas de hoy (Wikipedia: más vistos nuevos y las entidades de cada canal), solo mirar, sin "
                              "avisos → out/_olas/<fecha>.json y la página Olas del estudio.")
+    target.add_argument("--nichos", action="store_true",
+                        help="Nichos de esta semana: si suben (mareas) y en qué idioma abrirlos (demanda en Wikipedia, "
+                             "competencia en YouTube con tope semanal) → out/_nichos/<semana>.json y la página Nichos.")
     target.add_argument("--sonda-senales", action="store_true",
                         help="Prueba 20 veces cada fuente de señales (Wikipedia, Google Trends, autocompletado, «más "
                              "populares»), sin proxy y por el proxy: cuántas responden y cuánto tardan → "
@@ -959,6 +962,12 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
                     olas.run_if_due(root)                        # olas.enabled: waves from Wikipedia, only looking
                 except Exception as error:
                     print(f"Olas: {type(error).__name__}: {error}")
+                try:
+                    from pipeline import nichos
+
+                    nichos.run_if_due(root)                      # radar.idiomas_v2: niches that rise, and in which language
+                except Exception as error:
+                    print(f"Nichos: {type(error).__name__}: {error}")
                 try:
                     from pipeline import accidente_rapido
 
@@ -2089,6 +2098,16 @@ def main() -> None:
         after = shutil.disk_usage(PROJECT_ROOT).free / 1e9
         print(f"Vídeos subidos: {gb:.1f} GB liberados · temporales de vídeos terminados: {work:.1f} GB · "
               f"libre: {before:.0f} GB → {after:.0f} GB")
+        return
+    if args.nichos:
+        from pipeline import nichos
+
+        result = nichos.run(PROJECT_ROOT)
+        if result.get("note"):
+            print(result["note"])
+        for b in result.get("best", [])[:12]:
+            print(f"{b['note']:>4} · {b['name']} → {b['langName']} · confianza {int(b['confidence'] * 100)} % · "
+                  f"{b.get('verdict') or ''} · marea: {b['tide']}")
         return
     if args.olas:
         from pipeline import olas

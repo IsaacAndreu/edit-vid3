@@ -1294,3 +1294,54 @@ no en la tarjeta de cada canal.
   caché.
 
 **Parada**: el dueño mira la página una semana y dice si las olas tienen sentido antes de seguir.
+
+## Olas y nichos por idioma · pasos 4 y 5 del plan adelantados, y página «Nichos» (21-12-2026)
+
+El dueño pidió una página de nichos visual (nichos, formatos y otros idiomas) y eligió adelantar las mareas y los
+nichos por idioma sin esperar la semana de las olas. Trends y los avisos (paso 4 de «Orden y paradas») siguen sin
+hacer. Todo apagado: `radar.idiomas_v2: false`.
+
+Hecho, en `pipeline/nichos.py` (`python main.py --nichos`, o el vigilante una vez por semana desde `nichos.hora`):
+- **Mareas** de cada nicho-fórmula del radar semanal. Sale «sube», «estable» o «baja», con cada señal y su número:
+  - visitas ganadas por sus canales: `radar_semanal.refresh` guarda ahora el total de visitas de cada canal cada
+    semana, sin gastar más;
+  - visitas en Wikipedia a sus 10-20 entidades, las últimas 4 semanas frente a las 4 anteriores;
+  - Trends, «no medido».
+
+  Un nicho de puro formato lo dice.
+- **Ficha de cada idioma, una vez al mes**:
+  - visitas de su Wikipedia en el mes (nueva `Wikipedia.month_total`);
+  - mediana de los «más populares» de sus países (1 unidad cada uno);
+  - `radar.rpm`, o «sin dato»;
+  - el cociente normal, con la cesta fija de `referencias/nichos/cesta.txt` (211 artículos variados; hacen falta
+    20 con datos).
+- **Demanda gratis**: cuántas entidades existen en el idioma, las visitas de 90 días frente al inglés, y el
+  interés relativo frente al normal. Además, el autocompletado con la búsqueda traducida (los textos).
+- **Competencia** (`idiomas.measure_language`) solo para las parejas con más demanda que caben en
+  `nichos.units_per_week` (1.400), nunca por debajo de `keep_for_queue`. Una pareja no se repite en 28 días.
+  - `measure_language` devuelve ahora los nombres de los canales y cuántos de los 10 primeros son originales
+    doblados.
+  - Las redes de doblaje se reconocen por la marca del canal sin el sufijo de idioma.
+  - La pareja lleva el aviso de originales doblados y la nota «el nicho viaja y aquí no hay red».
+- **Nota**: cuatro partes de 0 a 10 a la vista (demanda, hueco con la fórmula de `huecos.score`, paga, facilidad
+  según el material que dice el modelo), su media y la confianza (las que hay de 4). Lo no medido baja la
+  confianza, no la nota.
+- El modelo elige por nicho el formato de `formatos/` que mejor lo cuenta y lo marca como suyo.
+- «Qué hacer ahora» → Empezar suma las parejas con competencia medida si `radar.idiomas_v2` está encendido.
+- **Página «Nichos»** (Crecer, solo del dueño):
+  - las mejores parejas en tarjetas, con la nota grande, sus cuatro barras y puntos de confianza;
+  - un mapa nicho × idioma en pasos de un solo azul, con el número escrito en cada casilla (que lleva al detalle);
+  - cada nicho con sus curvas, señales, entidades, canales y tabla por idioma;
+  - las fichas de idioma, tu lista CSV por categoría y etiqueta, y los formatos.
+
+  Comprobada con el mock en escritorio y móvil, oscuro y claro: sin errores ni desbordes, y el nombre hostil sale
+  escapado.
+- Pruebas: `tests/test_nichos.py` (10).
+
+**No comprobado sin el servidor**:
+- cuántas entidades acierta el modelo por nicho;
+- si 1.400 unidades a la semana dan para bastantes parejas;
+- cuánto tarda la primera ficha de idiomas: unas 200 × (idiomas + 1) peticiones a Wikipedia, una vez al mes y
+  luego casi todo en caché.
+
+Las visitas ganadas necesitan 3 semanas del radar semanal con el total guardado: hasta entonces salen «no medido».

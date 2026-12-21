@@ -2441,6 +2441,10 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                                      "hasVideo": (root / "out" / slug / "video-final.mp4").is_file(),
                                      "state": material_cola.status(root, slug),
                                      "watcher": watcher_alive(root), "jobs": material_cola.jobs(root, slug)})
+                if path == "/api/nichos":                   # nichos que suben y en qué idioma (nichos.py)
+                    from . import nichos
+
+                    return self._ok({**nichos.report(root), "job": job_state(root, "nichos")})
                 if path == "/api/olas":                     # olas de hoy (olas.py): solo mirar
                     from . import olas
 
@@ -2958,6 +2962,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     return self._ok(fix_video(root, urllib.parse.unquote(match.group(1))))
                 if path == "/api/radar":
                     return self._ok(background(root, "radar", ["--radar"]))
+                if path == "/api/nichos/ahora":             # this week's niches pass now
+                    return self._ok(background(root, "nichos", ["--nichos"]))
                 if path == "/api/olas/ahora":               # today's pass of the waves now
                     return self._ok(background(root, "olas", ["--olas"]))
                 if path == "/api/olas/entidades":           # {channel, titles}: the owner's list wins over the model's

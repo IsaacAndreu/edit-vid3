@@ -246,6 +246,10 @@ def measure_language(api: Any, query: str, lang: str, first: bool = False) -> di
         "dubbedExamples": [{**{k: v.get(k) for k in keep_fields}, **{f"{k}Language": x for k, x in signals(v).items()}}
                            for v in dubbed[:3]],
         "suggestions": suggestions(query, lang),       # a SIGN people type it, not a search volume
+        # who holds the results (for dubbing networks: the same brand in two languages, nichos.py)
+        "channelNames": sorted({str(v.get("channel")) for v in year["nativo"] + year["doblado"] if v.get("channel")})[:40],
+        # dubbed originals among the 10 most viewed results really read in the language
+        "dubbedTop": sum(v in year["doblado"] for v in sorted(year["nativo"] + year["doblado"], key=lambda v: -v["views"])[:10]),
         "examples": [{**{k: v.get(k) for k in keep_fields}, "subscribers": subs.get(v["channelId"]),
                       **{f"{k}Language": x for k, x in signals(v).items()}}
                      for v in sorted(small or top, key=lambda v: -v["views"])[:3]],

@@ -1,0 +1,216 @@
+# Cesta fija para el «cociente normal» de cada idioma (pipeline/nichos.py, paso 5 del plan de olas y nichos).
+# Artículos de la Wikipedia en inglés, variados y estables, sin actualidad: ciencia, naturaleza, historia, lugares,
+# cultura, deporte, técnica, cuerpo, comida. Para cada idioma se toma el mismo artículo (enlaces entre idiomas) y se
+# divide su visita de 90 días por la del inglés; la mediana es lo normal de ese idioma. Un título que no exista se cae
+# solo. No la cambies a menudo: es la regla con la que se mide.
+Moon
+Sun
+Earth
+Mars
+Jupiter
+Saturn
+Milky Way
+Black hole
+Big Bang
+Solar System
+Gravity
+Photosynthesis
+DNA
+Evolution
+Cell (biology)
+Atom
+Electron
+Periodic table
+Water
+Oxygen
+Carbon
+Iron
+Gold
+Diamond
+Volcano
+Earthquake
+Tsunami
+Glacier
+Desert
+Rainforest
+Ocean
+Pacific Ocean
+Atlantic Ocean
+Mount Everest
+Amazon River
+Nile
+Sahara
+Antarctica
+Iceland
+Greenland
+Africa
+Asia
+Europe
+South America
+Australia
+Japan
+China
+India
+Brazil
+Mexico
+Egypt
+Greece
+Italy
+France
+Germany
+Spain
+Portugal
+Turkey
+Poland
+Netherlands
+Indonesia
+Czech Republic
+Russia
+Canada
+Argentina
+Peru
+Paris
+Rome
+London
+Tokyo
+New York City
+Istanbul
+Venice
+Prague
+Amsterdam
+Jakarta
+Lion
+Tiger
+Elephant
+Whale
+Shark
+Dolphin
+Octopus
+Eagle
+Wolf
+Bear
+Horse
+Dog
+Cat
+Bee
+Ant
+Dinosaur
+Tyrannosaurus
+Mammoth
+Penguin
+Crocodile
+Snake
+Spider
+Butterfly
+Coral reef
+Ancient Egypt
+Ancient Rome
+Ancient Greece
+Roman Empire
+Byzantine Empire
+Ottoman Empire
+Mongol Empire
+Aztecs
+Inca Empire
+Maya civilization
+Vikings
+Middle Ages
+Renaissance
+Industrial Revolution
+French Revolution
+World War I
+World War II
+Cold War
+Great Wall of China
+Pyramids of Giza
+Colosseum
+Stonehenge
+Machu Picchu
+Eiffel Tower
+Titanic
+Printing press
+Wheel
+Steam engine
+Electricity
+Internet
+Computer
+Telephone
+Television
+Radio
+Airplane
+Automobile
+Bicycle
+Train
+Rocket
+Satellite
+Nuclear power
+Solar energy
+Battery
+Light bulb
+Clock
+Calendar
+Mathematics
+Pi
+Zero
+Geometry
+Algebra
+Philosophy
+Democracy
+Money
+Bank
+Language
+Writing
+Alphabet
+Book
+Library
+Music
+Piano
+Guitar
+Violin
+Opera
+Painting
+Sculpture
+Architecture
+Cinema
+Photography
+Theatre
+Poetry
+Chess
+Football
+Basketball
+Tennis
+Olympic Games
+Marathon
+Swimming
+Skiing
+Heart
+Brain
+Blood
+Bone
+Skin
+Eye
+Sleep
+Vaccine
+Penicillin
+Virus
+Bacteria
+Bread
+Rice
+Wheat
+Coffee
+Tea
+Chocolate
+Cheese
+Wine
+Salt
+Sugar
+Potato
+Tomato
+Apple
+Banana
+Rainbow
+Lightning
+Snow
+Cloud
+Wind
+Fire

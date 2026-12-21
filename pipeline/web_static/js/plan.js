@@ -810,3 +810,114 @@ async function olasPage() {
       ${ents || `<div class="muted small">Se crean en la primera pasada.</div>`}</section>`);
   if (job.running) setTimeout(() => { if (location.hash === "#/olas") olasPage(); }, 8000);
 }
+
+// «Nichos» (pipeline/nichos.py): qué nichos-fórmula suben y en qué idioma abrirlos. Visual a propósito: las mejores
+// parejas en tarjetas, un mapa nicho × idioma (interés relativo, el número siempre escrito) y cada nicho con sus
+// curvas. Cada nota lleva sus cuatro partes a la vista y lo no medido se dice. Texto de fuera siempre por esc().
+async function nichosPage() {
+  const r = await api("/api/nichos");
+  const d = r.latest || null, s = r.settings || {}, job = r.job || {}, list = r.list || null;
+  const k = (n) => n == null ? "—" : n >= 1e9 ? `${(n / 1e9).toFixed(1)} mil M` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} mil` : String(n);
+  const names = (d && d.names) || {};
+  const langName = (l) => names[l] || l;
+  const TIDE = {sube: ["sube", "ok", "↗"], baja: ["baja", "error", "↘"], estable: ["estable", "", "→"], "sin medir": ["sin medir", "pausa", "·"]};
+  const tidePill = (t) => { const x = TIDE[t] || [t, "", ""]; return `<span class="pill ${x[1]}">${x[2]} ${esc(x[0])}</span>`; };
+  const PART = {demanda: "Demanda", hueco: "Hueco", paga: "Paga", facilidad: "Facilidad"};
+  const bar = (v) => `<svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="8" rx="4"/>${v == null ? "" : `<rect class="fill" width="${Math.max(4, v * 10)}" height="8" rx="4"/>`}</svg>`;
+  const partsGrid = (p) => `<div class="nx-parts">${Object.keys(PART).map((key) => `<span>${PART[key]}</span>${bar(p[key])}<b>${p[key] == null ? `<span class="muted">no medido</span>` : esc(String(p[key]))}</b>`).join("")}</div>`;
+  const dots = (c) => { const on = Math.round((c || 0) * 4);
+    return `<svg class="nx-dots" width="46" height="10" viewBox="0 0 46 10" role="img" aria-label="confianza ${on} de 4">${[0, 1, 2, 3].map((i) => `<circle cx="${5 + i * 12}" cy="5" r="4" class="${i < on ? "on" : ""}"/>`).join("")}</svg>`; };
+  const spark = (vals, label) => { const v = (vals || []).map(Number); if (v.length < 2) return `<span class="small muted">${esc(label)}: aún sin curva</span>`;
+    const max = Math.max(...v, 1), W = 160, H = 34;
+    const pts = v.map((x, i) => `${(i * W / (v.length - 1)).toFixed(1)},${(H - 3 - x / max * (H - 6)).toFixed(1)}`).join(" ");
+    return `<figure class="m-0"><svg class="nx-spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}: ${v.map(k).join(", ")}"><title>${esc(label)}: ${v.map(k).join(" · ")}</title><line class="base" x1="0" y1="${H - 1}" x2="${W}" y2="${H - 1}"/><polyline points="${pts}"/></svg>
+      <figcaption class="small muted">${esc(label)} · última ${k(v[v.length - 1])}</figcaption></figure>`; };
+  const step = (i) => i == null ? 0 : i < 0.5 ? 1 : i < 0.8 ? 2 : i < 1.2 ? 3 : i < 2 ? 4 : 5;
+  const open = (key) => `var e=document.getElementById(${jsq("nx-" + key)});if(e){e.open=true;e.scrollIntoView({block:'start'});}`;
+  const niches = (d && d.niches) || [], langs = (d && d.languages) || [], cards = (d && d.cards) || {}, pairs = (d && d.pairs) || {};
+
+  // 1 · the best pairs
+  const best = ((d && d.best) || []).slice(0, 6).map((b) => `<div class="card click" role="button" tabindex="0" onclick="${open(b.key)}" onkeydown="if(event.key==='Enter'){${open(b.key)}}">
+      <div class="row between"><div><b>${esc(b.name)}</b><div class="small">→ <b>${esc(b.langName)}</b> · ${tidePill(b.tide)}</div></div>
+        <div class="nx-note">${esc(String(b.note))}<small>/10</small></div></div>
+      ${partsGrid(b.parts || {})}
+      <div class="row between mt-2 small"><span>confianza ${dots(b.confidence)}</span><span class="muted">${esc(b.verdict || "")}</span></div>
+      ${b.format || b.pattern ? `<div class="small muted mt-1">${[b.format ? `formato: ${esc(b.format)}` : "", b.pattern ? `«${esc(b.pattern)}»` : ""].filter(Boolean).join(" · ")}</div>` : ""}</div>`).join("");
+
+  // 2 · the map niche × language
+  const cell = (n, l) => { const row = (n.langs || {})[l] || {}, dm = row.demand || {}, i = dm.index;
+    const tip = `${n.name} en ${langName(l)}: ${i == null ? "interés relativo no medido" : `interés ×${i} de lo normal del idioma`} · ${dm.exist ?? 0} de ${dm.entities ?? 0} artículos existen${row.note != null ? ` · nota ${row.note}` : ""}${row.competition ? " · competencia medida" : ""}`;
+    return `<td class="c hm${step(i)}" role="button" tabindex="0" title="${esc(tip)}" aria-label="${esc(tip)}" onclick="${open(n.key)}" onkeydown="if(event.key==='Enter'){${open(n.key)}}">${i == null ? "—" : `×${esc(String(i))}`}<span class="m">${row.note != null ? `nota ${esc(String(row.note))}${row.competition ? " ●" : ""}` : "&nbsp;"}</span></td>`; };
+  const heat = niches.length && langs.length ? `<div class="tablewrap"><table class="hm"><tr><th class="n">Nicho</th>${langs.map((l) => `<th>${esc(langName(l))}</th>`).join("")}</tr>
+      ${niches.map((n) => `<tr><td class="n"><b>${esc(n.name)}</b> ${tidePill(n.tide.label)}</td>${langs.map((l) => cell(n, l)).join("")}</tr>`).join("")}</table></div>
+    <div class="hmkey mt-2">Interés relativo (visitas en el idioma ÷ inglés, frente a lo normal del idioma; 1 = lo que le toca):
+      <span class="hm1">&lt; 0,5</span><span class="hm2">0,5-0,8</span><span class="hm3">0,8-1,2</span><span class="hm4">1,2-2</span><span class="hm5">≥ 2</span>
+      <span class="hm0">sin medir</span> · ● competencia medida en YouTube</div>` : "";
+
+  // 3 · each niche
+  const SIG = {visitas: "Visitas ganadas por sus canales", wikipedia: "Visitas en Wikipedia a sus temas", trends: "Google Trends"};
+  const signal = (key, x) => `<li><b>${SIG[key] || esc(key)}</b>: ${x.status === "medido" ? `${esc(x.text || "")} · ${x.change != null ? `${x.change > 0 ? "+" : ""}${Math.round(x.change * 100)} %` : ""} → ${esc(x.label || "")}` : `<span class="muted">no medido: ${esc(x.why || "")}</span>`}</li>`;
+  const langRow = (n, l) => { const row = n.langs[l] || {}, dm = row.demand, c = row.competition;
+    return `<tr><td class="nw"><b>${esc(langName(l))}</b>${row.query ? `<div class="small muted">«${esc(row.query)}»</div>` : ""}</td>
+      <td>${dm ? `${dm.exist} de ${dm.entities} temas · ${k(dm.viewsLang)} visitas (90 d)${dm.index != null ? ` · <b>×${esc(String(dm.index))}</b>` : ""}` : `<span class="muted">sin entidades</span>`}
+        ${row.suggestions && row.suggestions.length ? `<div class="small muted">la gente escribe: ${row.suggestions.slice(0, 3).map(esc).join(" · ")}</div>` : row.suggestions ? `<div class="small muted">sin sugerencias del autocompletado</div>` : ""}</td>
+      <td>${c ? `${c.natives} vídeos nativos · ${c.recent} el último mes · mediana ${k(c.demand)}${row.gap ? ` · hueco ×${esc(String(row.gap))} frente al inglés` : ""}
+          <div class="small muted">medido el ${esc(row.measuredOn || "?")}</div>` : `<span class="muted">sin medir${row.competitionError ? `: ${esc(row.competitionError)}` : ""}</span>`}
+        ${(row.networks || []).length ? `<div class="small">redes de doblaje: ${row.networks.map((x) => `${esc(x.name)} (también en ${x.also.map(esc).join(", ")})`).join(" · ")}</div>` : ""}
+        ${row.free ? `<div class="small t-ok">${esc(row.free)}</div>` : ""}${row.warning ? `<div class="small t-bad">${esc(row.warning)}</div>` : ""}</td>
+      <td class="nw">${row.note != null ? `<b>${esc(String(row.note))}</b>/10 ${dots(row.confidence)}<div class="small muted">${esc(row.verdict || "")}</div>` : `<span class="muted">—</span>`}</td></tr>`; };
+  const nicheCard = (n) => { const t = n.tide || {}, sg = t.signals || {}, f = n.figures || {};
+    return `<details class="card mt-2" id="nx-${esc(n.key || "")}"><summary><b>${esc(n.name)}</b> ${tidePill(t.label)}
+        <div class="small">${f.channelCount ?? n.channels.length} canal${(f.channelCount ?? n.channels.length) === 1 ? "" : "es"} nuevos en inglés · mediana <b>${k(f.median)}</b>${f.minutes ? ` · ${esc(String(f.minutes))} min` : ""}${n.format ? ` · formato <b>${esc(n.format.name)}</b>` : ""}</div></summary>
+      <div class="grid2 mt-2"><div>
+        ${n.pattern ? `<div class="small">Fórmula de título (según el modelo): «${esc(n.pattern)}»</div>` : ""}
+        ${n.format ? `<div class="small">Formato que mejor lo cuenta (según el modelo): <b>${esc(n.format.name)}</b> — ${esc(n.format.description || "")}</div>` : `<div class="small muted">Ningún formato de formatos/ encaja (según el modelo).</div>`}
+        ${n.material ? `<div class="small">Material: ${esc(n.material)} · ${esc(n.materialWhy || "")}</div>` : ""}
+        <ul class="small mt-2">${Object.entries(sg).map(([key, x]) => signal(key, x)).join("")}</ul></div>
+        <div class="row">${spark(((sg.wikipedia || {}).series) || [], "Wikipedia, visitas por semana")}${spark((((sg.visitas || {}).series) || []).map((g) => g.views), "Visitas ganadas por semana")}</div></div>
+      <div class="small mt-2">Sus temas en Wikipedia:</div>
+      <div class="nx-chips mt-1">${(n.entities || []).map((e) => `<a class="chip sm" href="https://en.wikipedia.org/wiki/${encodeURIComponent(e.replace(/ /g, "_"))}" target="_blank" rel="noopener">${esc(e)}</a>`).join("") || `<span class="small muted">ninguno: nicho de puro formato</span>`}</div>
+      ${(n.dropped || []).length ? `<div class="small muted mt-1">No existen y se cayeron: ${n.dropped.map(esc).join(" · ")}</div>` : ""}
+      <div class="small mt-2">Canales: ${n.channels.map((c) => `<a href="https://www.youtube.com/channel/${esc(c.id)}" target="_blank" rel="noopener">${esc(c.title || c.id)}</a> (${k(c.median)})`).join(" · ")}</div>
+      <div class="tablewrap mt-2"><table class="small"><tr><th>Idioma</th><th>Demanda (Wikipedia, gratis)</th><th>Competencia (YouTube)</th><th>Nota</th></tr>
+        ${langs.map((l) => langRow(n, l)).join("")}</table></div></details>`; };
+
+  // 4 · the languages
+  const maxSize = Math.max(1, ...Object.values(cards).map((c) => c.size || 0));
+  const card = (l) => { const c = cards[l] || {}, nm = c.normal || {};
+    const pop = Object.entries(c.popular || {}).map(([country, x]) => `${esc(country)} ${x.median != null ? k(x.median) : esc(x.why || "—")}`).join(" · ");
+    return `<div class="card"><b>${esc(langName(l))}</b>
+      <div class="nx-hbar mt-2"><span class="small nw" title="Visitas de personas a toda su Wikipedia en ${esc(c.month || "")}">Wikipedia ${esc(c.month || "")}</span><svg viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="14" rx="4"/><rect class="fill" width="${Math.max(2, 100 * (c.size || 0) / maxSize)}" height="14" rx="4"/></svg><b>${k(c.size)}</b></div>
+      <div class="small mt-2">${c.sizeVsEn != null ? `${Math.round(c.sizeVsEn * 100)} % de la inglesa` : "tamaño frente al inglés: sin dato"} · lo normal: ${nm.ratio != null ? `×${esc(String(nm.ratio))} (${nm.articles} artículos de la cesta)` : `<span class="muted">sin medir${nm.why ? `, ${esc(nm.why)}` : ""}</span>`}</div>
+      <div class="small">Más populares de ahora: ${pop || `<span class="muted">sin medir</span>`}</div>
+      <div class="small">Paga: ${c.rpm != null ? `${esc(String(c.rpm))} $ por mil visitas (tu radar.rpm)` : `<span class="muted">sin dato (rellena radar.rpm)</span>`}</div></div>`; };
+
+  // 5 · your list (CSV) by category, and the formats in use
+  const cats = ((list && list.byCategory) || []).slice(0, 14), maxCat = Math.max(1, ...cats.map((g) => g.channels));
+  const catBars = cats.map((g) => `<span>${esc(g.name)}</span><svg viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="14" rx="4"/><rect class="fill" width="${Math.max(2, 100 * g.channels / maxCat)}" height="14" rx="4"/></svg><span class="small">${g.channels} canales · mediana ${k(g.median)}</span>`).join("");
+  const tags = ((list && list.byTag) || []).slice(0, 30).map((g) => `<span class="chip sm" title="${esc(`${g.channels} canales · mediana ${g.median}`)}">${esc(g.name)} · ${g.channels}</span>`).join("");
+  const used = {}; niches.forEach((n) => { if (n.format) used[n.format.key] = (used[n.format.key] || 0) + 1; });
+  const formats = (r.formats || []).map((f) => `<span class="chip sm${used[f.key] ? "" : " muted"}" title="${esc(f.description || "")}">${esc(f.name)}${used[f.key] ? ` · ${used[f.key]} nicho${used[f.key] > 1 ? "s" : ""}` : ""}</span>`).join("");
+
+  show(`<h1>Nichos</h1>
+    <div class="small muted">Los nichos-fórmula que funcionan en inglés (radar semanal), si suben, y en qué idioma abrirlos. La <b>demanda</b> sale gratis de
+      Wikipedia (visitas reales); la <b>competencia</b>, de YouTube, solo para las mejores parejas que caben en la cuota de la semana. Cada nota es la media
+      de sus partes a la vista; lo que no se midió baja la confianza (●), no la nota. Lo que dice el modelo (fórmula, formato, material) va marcado.</div>
+    <div class="card mt-2 small">
+      ${s.on ? `Corre sola una vez por semana desde las ${esc(String(s.hour))}:00.` : `Apagado: actívalo con <code>radar.idiomas_v2: true</code> en config.yaml, o haz una pasada a mano.`}
+      ${d ? `<div>Semana ${esc(d.week)} (nichos del radar de ${esc(d.radarWeek || "?")}) · ${niches.length} nichos × ${langs.length} idiomas</div>
+        <div class="muted">Competencia: ${pairs.measuredNow ?? 0} parejas medidas esta pasada, ${pairs.reused ?? 0} de semanas anteriores, <b>${pairs.leftOut ?? 0} fuera por cuota</b>
+          de ${pairs.total ?? 0} · ${pairs.units ?? 0} de ${pairs.cap ?? s.unitsPerWeek} unidades de la semana${pairs.noApi ? " · sin clave de la API" : ""} · Trends: ${s.trends ? "encendido" : "apagado"}</div>`
+        : `<div>Aún no ha corrido ninguna pasada${list ? "" : " (y el radar semanal tampoco)"}.</div>`}
+      <div class="row mt-2"><button onclick="post('/api/nichos/ahora').then(()=>nichosPage())" ${job.running ? "disabled" : ""}>${icon("refresh")} Pasada ahora</button>
+        ${job.running ? `<span class="small">midiendo…</span>` : job.failed ? `<span class="small t-bad">la última pasada falló (out/_tareas/nichos.log)</span>` : ""}</div></div>
+    ${best ? `<section class="mt-3"><h2>Las mejores parejas nicho-idioma</h2><div class="cards mt-2">${best}</div></section>` : ""}
+    ${heat ? `<section class="mt-3"><h2>Mapa: cada nicho en cada idioma</h2><div class="small muted">Pulsa una casilla para ver el detalle del nicho.</div>${heat}</section>` : ""}
+    ${niches.length ? `<section class="mt-3"><h2>Cada nicho</h2>${niches.map(nicheCard).join("")}</section>` : ""}
+    ${langs.length ? `<section class="mt-3"><h2>Cada idioma</h2><div class="small muted">Se mide una vez al mes. «Lo normal» es cuánto se lee una cesta fija de artículos en ese idioma frente al inglés.</div>
+      <div class="cards sm mt-2">${langs.map(card).join("")}</div></section>` : ""}
+    ${cats.length ? `<section class="mt-3"><h2>Tu lista de canales, por categoría</h2><div class="small muted">${esc(list.note || "")} Pasan ${list.passing} de ${list.rows}.</div>
+      <div class="nx-hbar mt-2">${catBars}</div>${tags ? `<div class="small mt-2">Etiquetas con 3 canales o más:</div><div class="nx-chips mt-1">${tags}</div>` : ""}</section>` : ""}
+    <section class="mt-3"><h2>Formatos</h2><div class="small muted">Los de formatos/; resaltados, los que el modelo eligió para algún nicho.</div><div class="nx-chips mt-2">${formats}</div></section>`);
+  if (job.running) setTimeout(() => { if (location.hash === "#/nichos") nichosPage(); }, 8000);
+}

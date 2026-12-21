@@ -48,6 +48,7 @@ async function route() {
     else if (hash === "#/que-hacer") await queHacerPage();
     else if (hash === "#/radar-semanal") await radarSemanalPage();
     else if (hash === "#/olas") await olasPage();
+    else if (hash === "#/nichos") await nichosPage();
     else if (hash === "#/material") await materialPage();
     else if (hash.startsWith("#/material/")) await materialVideoPage(decodeURIComponent(hash.slice(11)));
     else if (hash === "#/competencia") await radarPage();

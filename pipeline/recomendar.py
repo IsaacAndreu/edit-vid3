@@ -167,6 +167,10 @@ def build(root: Path) -> dict[str, Any]:
     from . import aprender
 
     starting = start(root, cfg, formulas)
+    if cfg.get("idiomas_v2"):                         # niches × languages (nichos.py): measured pairs join «Empezar»
+        from . import nichos
+
+        starting = sorted([*starting, *nichos.start_entries(root)], key=lambda e: -(e.get("score") or 0))[:10]
     dubbing = (dub.get("rows") or [])[:8]
     aprender.record(root, [*starting, *({**r, "kind": "doblar"} for r in dubbing)])   # each one once, with its date
     return {"start": starting, "dub": dubbing, "dubChecks": dub.get("checks") or [],

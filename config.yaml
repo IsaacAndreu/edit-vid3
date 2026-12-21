@@ -700,6 +700,7 @@ radar:                             # radar de competencia diario (estudio → Co
   # idiomas: [es, en, pt, de, fr, it]  # «Huecos» en cada idioma (pipeline/idiomas.py): búsqueda traducida y comprobada.
   #                                  Se pueden añadir cs, id, pl, nl, tr (más cuota); otro código para el programa con un aviso
   # idiomas_min_demand: 20000      # el resto de idiomas solo si el tema pasa esta mediana de visitas en su idioma de origen
+  idiomas_v2: false                # true: página Nichos con mareas y demanda por idioma (pipeline/nichos.py; sección nichos:)
   # gaps_units_per_day: 3000       # tope diario de unidades de API para los huecos por idioma (aparte del resto)
   # keep_for_queue: 3000           # unidades que siempre quedan para las búsquedas de los vídeos en cola
   # rpm: {}                        # lo que ganas por cada mil visitas, por idioma y categoría, de tus canales:
@@ -739,6 +740,15 @@ olas:                              # olas de Wikipedia (pipeline/olas.py · estu
   # candidatos_por_idioma: 25      # nuevos de los más vistos que se miran por idioma
   units_per_day: 1000              # cuota de YouTube para confirmar olas (2 búsquedas cada una); nunca baja de keep_for_queue
   confirmar: true                  # false: no mira YouTube, solo Wikipedia
+
+nichos:                            # nichos que suben y en qué idioma abrirlos (pipeline/nichos.py · estudio → Nichos)
+  # Se enciende con radar.idiomas_v2: true (apagado de serie). Parte de los nichos-fórmula del radar semanal.
+  units_per_week: 1400             # cuota de YouTube a la semana para la competencia (≈205 por pareja nicho-idioma)
+  # repetir_dias: 28               # una pareja medida no se vuelve a medir hasta pasados estos días
+  # nichos_max: 15                 # nichos del radar semanal que se miran, los primeros
+  # entidades: 20                  # artículos de Wikipedia por nicho, como mucho
+  # hora: 11                       # la pasada de la semana, desde esta hora
+  # paises: {es: [ES, MX]}         # países de la lista «más populares» de cada idioma
 
 senales:                           # fuentes de señales (pipeline/senales.py)
   trends: false                    # Google Trends: llega en el paso 4; apagado

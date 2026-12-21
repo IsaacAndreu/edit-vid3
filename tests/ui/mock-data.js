@@ -898,6 +898,58 @@ function olas() {
     job: IDLE()};
 }
 
-module.exports = {radarSemanal, olas, ORDER, NOW, TODAY, day, isoAt, rng, hashOf, CHANNELS, KINDS, FORMATS, PARTNERS, DUBBED, SUBJECTS, TEMPLATES, fill, SLUGS, SPECIAL, WEEKDAYS, IDLE, thumb, watch,
+// «Nichos» (pipeline/nichos.py): four niches × five languages, measured and unmeasured cells, a hostile name.
+function nichos() {
+  const LANGS = ["es", "pt", "de", "fr", "it"];
+  const NAMES = {en: "inglés", es: "español", pt: "portugués", de: "alemán", fr: "francés", it: "italiano"};
+  const r = rng("nichos");
+  const fmt = {key: "que-pasaria-si", name: "Qué pasaría si…", description: "Un escenario que no ocurrió, contado con datos."};
+  const mk = (key, name, pattern, tideLabel, material, idx, pure) => {
+    const langs = {};
+    LANGS.forEach((l, i) => {
+      const index = pure ? null : idx[i];
+      const measured = !pure && i < 2;
+      const comp = measured ? {natives: 18 + i * 9, recent: 6 + i * 5, demand: 42000 + i * 31000, dubbedTop: i === 1 ? 4 : 0, smallWins: 2, bigShare: 0.2} : null;
+      const p = {demanda: index == null ? null : Math.min(10, +(5 * index).toFixed(1)), hueco: measured ? +(7.6 - i * 1.4).toFixed(1) : null, paga: null, facilidad: material === "imagen" ? 9 : 7};
+      const vals = Object.values(p).filter((v) => v != null);
+      langs[l] = {lang: l, query: `${name} (${l})`, demand: pure ? null : {entities: 16, exist: 12 - i, viewsLang: Math.round(900000 * (index || 0.3) / (i + 1)), viewsEn: 4200000, ratio: 0.1, index},
+        suggestions: [`${name.toLowerCase()} ${l}`, `${name.toLowerCase()} documental`], competition: comp, measuredOn: measured ? TODAY : undefined,
+        gap: measured ? +(3.2 - i).toFixed(1) : undefined, networks: i === 0 && key === "abismo" ? [{name: "Abyss Facts Español", brand: "abyss facts", also: ["en"]}] : [],
+        free: i === 1 && key === "abismo" ? "el nicho viaja (red de doblaje en es) y aquí no hay ninguna" : undefined,
+        warning: comp && comp.dubbedTop >= 3 ? `${comp.dubbedTop} de los 10 primeros son originales con pista doblada: el hueco es menor de lo que parece` : undefined,
+        parts: p, note: vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : null, confidence: vals.length / 4,
+        verdict: measured ? (i ? "a vigilar" : "hueco") : "competencia sin medir"};
+    });
+    const weeks = Array.from({length: 8}, (_, i) => Math.round(80000 * (1 + (tideLabel === "sube" ? i * 0.12 : tideLabel === "baja" ? -i * 0.07 : 0)) * r.float(0.95, 1.05)));
+    return {key, name, topic: name, pattern, faceless: "sí", figures: {channelCount: 3, median: 260000, minutes: 14.5},
+      channels: [{id: "UCabc" + key, title: "Abyss Facts", median: 310000}, {id: "UCdef" + key, title: "Deep Theory", median: 220000}],
+      entities: pure ? [] : ["Mariana Trench", "Giant squid", "Anglerfish", "Bathyscaphe Trieste"], dropped: pure ? [] : ["Ocean Monster Facts"],
+      query: name, queries: {}, format: pure ? fmt : null, material, materialWhy: material === "imagen" ? "vive de la imagen: se traduce la voz y los textos" : "voz en off sobre archivo",
+      tide: {label: tideLabel, missing: ["trends"], signals: {
+        visitas: tideLabel === "sin medir" ? {status: "no medido", why: "hacen falta 3 semanas con las visitas guardadas (hay 1)", series: []}
+          : {status: "medido", label: tideLabel, change: tideLabel === "sube" ? 0.31 : -0.2, text: "1.240.000 visitas ganadas la última semana", series: weeks.slice(4).map((v, i) => ({week: `2026-W${48 + i}`, views: v * 15}))},
+        wikipedia: pure ? {status: "no medido", why: "nicho de puro formato: no trata de cosas con artículo"} : {status: "medido", label: tideLabel === "sin medir" ? "estable" : tideLabel, change: 0.22, series: weeks, articles: 12, text: "412.000 visitas en 4 semanas a 12 artículos"},
+        trends: {status: "no medido", why: "Google Trends apagado (senales.trends)"}}}, langs};
+  };
+  const niches = [mk("abismo", "Criaturas del abismo", "Why You'd Never Want To Meet a X", "sube", "imagen", [1.8, 2.4, 0.9, 0.6, 1.1]),
+    mk("sobrevivir", "Cuánto sobrevivirías", "How Long Would You Survive X", "estable", "voz en off", [1.1, 0.7, 0.45, 1.3, 0.85]),
+    mk("formato", "¿Y si…? de historia", "What If X Never Happened", "sin medir", "voz en off", null, true),
+    mk("raro", "<b>Prehistoria</b> <img src=x onerror=alert(1)>", "The Untold Story of X", "baja", "imagen", [0.3, 0.55, 1.6, 2.2, 0.7])];
+  const best = [];
+  niches.forEach((n) => Object.entries(n.langs).forEach(([l, row]) => { if (row.note != null) best.push({key: n.key, name: n.name, lang: l, langName: NAMES[l], note: row.note,
+    confidence: row.confidence, parts: row.parts, verdict: row.verdict, tide: n.tide.label, format: n.format && n.format.name, pattern: n.pattern}); }));
+  best.sort((a, b) => (b.confidence >= 0.75) - (a.confidence >= 0.75) || b.note - a.note);
+  const cards = Object.fromEntries(LANGS.map((l, i) => [l, {month: "2026-11", size: [790e6, 380e6, 900e6, 720e6, 460e6][i], sizeVsEn: [0.11, 0.05, 0.13, 0.1, 0.07][i],
+    normal: i === 4 ? {ratio: null, articles: 12, why: "menos de 20 artículos de la cesta con datos"} : {ratio: [0.21, 0.09, 0.27, 0.2, null][i], articles: 180 - i * 7},
+    popular: i === 3 ? null : {[["ES", "BR", "DE", "FR", "IT"][i]]: {median: 180000 + i * 40000, videos: 50}}, rpm: i === 2 ? 4.5 : null}]));
+  return {latest: {week: "2026-W52", date: TODAY, radarWeek: "2026-W51", languages: LANGS, names: NAMES, niches, cards, best: best.slice(0, 12),
+      pairs: {total: 15, measuredNow: 4, reused: 2, leftOut: 9, units: 820, cap: 1400, noApi: false}, sources: {wikipedia: "bien", trends: "apagado"}},
+    weeks: ["2026-W52"], formats: [fmt, {key: "ranking", name: "Ranking", description: "Puestos del último al primero."}, {key: "misterio", name: "Misterio", description: "Un caso sin resolver."}],
+    list: {rows: 2596, passing: 583, note: "Con los números de la propia lista (no medidos aquí).", byCategory: [{name: "Education", channels: 140, median: 120000}, {name: "Science & Technology", channels: 96, median: 180000},
+      {name: "History", channels: 61, median: 95000}, {name: "Entertainment", channels: 44, median: 210000}], byTag: [{name: "ocean", channels: 12, median: 150000}, {name: "survival", channels: 8, median: 90000}]},
+    settings: {on: false, hour: 11, unitsPerWeek: 1400, repeatDays: 28, trends: false}, job: IDLE()};
+}
+
+module.exports = {radarSemanal, olas, nichos, ORDER, NOW, TODAY, day, isoAt, rng, hashOf, CHANNELS, KINDS, FORMATS, PARTNERS, DUBBED, SUBJECTS, TEMPLATES, fill, SLUGS, SPECIAL, WEEKDAYS, IDLE, thumb, watch,
   buildState, overview, agendaVideos, plan, reserve, uploadDates, board, videoDetail, porque, repeticion, review, decisions, myChannel, stats, gasto, proxyReport, servidor, doctor,
   voicesAnswer, piloto, experimentos, tiempos, ytbench, scenebench, scriptsNeeded, toUpload, compilations, libraryEntity, errorsSummary, search};

@@ -534,7 +534,9 @@ def refresh(api: Any, cfg: dict[str, Any], watch: dict[str, Any], week: str, pur
                 continue
             entry.pop("error", None)
             history = dict(entry.get("history") or {})
-            history[week] = {"median": figures["median"], "long": figures["long"], "subscribers": figures["subscribers"]}
+            # the channel's total views (already in channels(), free): the weekly gain is «viral now» (F10, nichos.py)
+            history[week] = {"median": figures["median"], "long": figures["long"], "subscribers": figures["subscribers"],
+                             "views": info.get("viewCount")}
             entry.update(figures, history=dict(sorted(history.items())[-12:]), week=week,
                          checked=now.isoformat(timespec="seconds"))
         save()

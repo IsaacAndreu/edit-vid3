@@ -190,6 +190,39 @@ class Wikipedia:
         self._write(path, articles)
         return good(articles, day.isoformat())
 
+    # ---- el total de una Wikipedia en un mes ---------------------------------------------------------------------
+    def month_total(self, lang: str, month: date) -> Signal:
+        """Visitas de personas a toda la Wikipedia de ese idioma en el mes de `month` (un mes cerrado no cambia:
+        caché para siempre). Da el tamaño de cada idioma en internet, en números reales."""
+
+        first = month.replace(day=1)
+        last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        if last >= self.today:
+            return empty("el mes aún no ha terminado", first.isoformat())
+        path = self.dir / "total" / lang / f"{first:%Y-%m}.json"
+        stored = self._read(path)
+        if isinstance(stored, int):
+            return good(stored, first.isoformat())
+        code, data = self._get(f"{WIKIMEDIA}/aggregate/{project(lang)}/all-access/user/monthly/{first:%Y%m%d}00/{last:%Y%m%d}00")
+        if code == 404:
+            return empty("ese mes aún no está publicado", first.isoformat())
+        if code != 200:
+            return failed(str(data))
+        items = (data or {}).get("items") or []
+        if not items:
+            return empty("sin datos", first.isoformat())
+        total = int(items[0].get("views") or 0)
+        self._write(path, total)
+        return good(total, first.isoformat())
+
+    def views(self, lang: str, article: str, days: int = 90) -> Signal:
+        """La suma de visitas de los `days` días que acaban ayer (de `daily`)."""
+
+        got = self.daily(lang, article, days=days)
+        if not got.ok:
+            return got
+        return good(sum(got.data.values()), got.when, days=len(got.data))
+
     # ---- el mismo artículo en otros idiomas -----------------------------------------------------------------------
     def langlinks(self, lang: str, title: str) -> Signal:
         """{idioma: título} del mismo artículo en las otras Wikipedias (caché unos días)."""

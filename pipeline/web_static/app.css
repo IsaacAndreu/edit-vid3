@@ -497,3 +497,34 @@ details.upl > summary input.pick { width: 18px; height: 18px; margin: 0; accent-
 .choice-badge { position: absolute; top: 18px; right: 18px; padding: 3px 10px; border-radius: var(--pill);
   background: var(--accent-fill); color: var(--accent-ink); font-size: var(--xs); font-weight: 700; letter-spacing: .02em; }
 
+
+/* Nichos (plan.js · nichosPage): heatmap nicho × idioma in fixed steps of one hue (the studio's blue), the number
+   always written in the cell; mini bars and confidence dots in SVG */
+.hm { border-collapse: separate; border-spacing: 2px; width: 100%; }
+.hm th { font-size: var(--xs); color: var(--muted); font-weight: 650; text-align: center; padding: 4px; }
+.hm th.n { text-align: left; }
+.hm td { text-align: center; padding: 8px 6px; border-radius: var(--r-sm); font-variant-numeric: tabular-nums; font-size: var(--sm); min-width: 58px; }
+.hm td.n { text-align: left; background: none; min-width: 180px; }
+.hm td.c { cursor: pointer; } .hm td.c:hover { outline: 2px solid var(--text); outline-offset: -2px; }
+.hm td.c:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hm0 { background: var(--panel2); color: var(--muted); }
+.hm1 { background: color-mix(in srgb, var(--work) 14%, var(--panel)); }
+.hm2 { background: color-mix(in srgb, var(--work) 30%, var(--panel)); }
+.hm3 { background: color-mix(in srgb, var(--work) 48%, var(--panel)); }
+.hm4 { background: color-mix(in srgb, var(--work) 76%, var(--panel)); color: var(--hm-ink); }
+.hm5 { background: color-mix(in srgb, var(--work) 88%, var(--panel)); color: var(--hm-ink); }
+:root { --hm-ink: #0c1016; }                         /* the two high steps: dark ink (≥ 4.5:1 in both schemes) */
+@media (prefers-color-scheme: light) { :root { --hm-ink: #18212f; } }
+.hm td .m { display: block; font-size: 10.5px; opacity: .85; }
+.hmkey { display: flex; gap: 2px; align-items: center; flex-wrap: wrap; font-size: var(--xs); color: var(--muted); }
+.hmkey span[class^="hm"] { display: inline-block; padding: 2px 8px; border-radius: var(--r-sm); }
+.nx-note { font-size: 34px; font-weight: 800; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.nx-note small { font-size: var(--sm); color: var(--muted); font-weight: 600; }
+.nx-parts { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 8px; align-items: center; font-size: var(--xs); margin-top: var(--s2); }
+.nx-parts svg { width: 100%; height: 8px; display: block; }
+.nx-parts .track { fill: var(--panel2); } .nx-parts .fill { fill: var(--work); }
+.nx-dots circle { fill: var(--panel2); stroke: var(--muted); stroke-width: 1; } .nx-dots circle.on { fill: var(--accent-fill); stroke: none; }
+.nx-spark polyline { fill: none; stroke: var(--work); stroke-width: 2; } .nx-spark .base { stroke: var(--line); stroke-width: 1; }
+.nx-hbar { display: grid; grid-template-columns: minmax(120px, 34%) 1fr auto; gap: 4px 10px; align-items: center; font-size: var(--sm); }
+.nx-hbar svg { width: 100%; height: 14px; display: block; } .nx-hbar .fill { fill: var(--work); } .nx-hbar .track { fill: var(--panel2); }
+.nx-chips { display: flex; flex-wrap: wrap; gap: 4px; }
