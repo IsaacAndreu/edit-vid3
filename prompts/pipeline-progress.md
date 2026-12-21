@@ -1318,3 +1318,5 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
   demanda nunca pasa de 4). Si no llega la cuota, sigue la noche siguiente. Cinco semillas nuevas.
 - Pruebas: `tests/test_graficos_puntos.py`. Sin probar con la API real de YouTube (el contenedor no tiene clave) ni en
   un vídeo completo.
+- Activado por el dueño (21-12): `fluido` y `puntos` en `canales/gimnasia.yaml`; `radar.semanal: true` y
+  `semanal_huecos: 6` en `config.yaml`.
