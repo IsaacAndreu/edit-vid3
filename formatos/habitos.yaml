@@ -1,0 +1,45 @@
+# Formato «Hábitos». Úsalo con `format: habitos` en la config.yaml del vídeo, del canal o de la serie.
+# Sale del análisis de docs/referencias/glow-up.md (PowerCore, Barely Bliss, LizGlows, Xenin…).
+nombre: "Hábitos (lista numerada con su arreglo)"
+descripcion: "N hábitos o errores cotidianos numerados; cada uno con qué te hace, por qué pasa y cómo arreglarlo."
+ejemplos: "7 hábitos que estropean tu cara sin que te des cuenta, 5 errores de higiene que casi todo el mundo comete."
+# Para el «Borrador de guion» (Guiones): la estructura que debe tener el texto.
+escritura: |
+  FORMATO HÁBITOS (lista numerada, en segunda persona, sin presentación del canal):
+  1. 0:00-0:40 GANCHO: una frase corta que alivia o que pica («No eres tú. Son siete cosas que haces cada día.»);
+     el culpable no es la genética ni el dinero, son hábitos pequeños que se hacen sin pensar; «y todos se pueden
+     arreglar»; la promesa con su número y un bucle abierto («sobre todo el 6 y el 7: los más comunes y los que
+     más se notan»). Termina con «Empezamos.».
+  2. UNA IDEA PUENTE de 10-15 s antes del primer hábito: lo que cambia no son los grandes gestos, son las
+     decisiones pequeñas de cada día.
+  3. CADA HÁBITO, 25-45 s, siempre en este orden:
+     a) «Hábito número N: <nombre de 2-5 palabras>.» en una frase sola.
+     b) Qué te hace, con una escena que se pueda ver («apoyas la barbilla en la mano toda la clase»).
+     c) Por qué pasa, con una causa sencilla y comprobable.
+     d) «El arreglo:» una acción concreta con su cifra (minutos, veces, horas) que se pueda empezar hoy.
+     e) En dos o tres hábitos, un adelanto del que viene («y esto no es nada al lado del número 6»).
+  4. A MITAD DE VÍDEO, una sola vez: pide un comentario concreto («si alguno te ha sonado, deja un ✓»).
+  5. EL ÚLTIMO HÁBITO es de mentalidad (culpar a la genética, compararse, no ser constante) y es el más emotivo.
+  6. CIERRE de 20-30 s: un reto («elige uno solo y hazlo siete días») y el siguiente vídeo. Final en seco.
+  Reglas: frases cortas; nunca decir que el espectador es feo o fea; ninguna cifra sin fuente; nada de
+  medicamentos, ácidos, dietas extremas ni promesas imposibles (crecer de altura, cambiar los huesos).
+guion: |
+  ESTE VÍDEO ES UNA LISTA NUMERADA DE HÁBITOS, cada uno con su problema y su arreglo, sin protagonista:
+  - "subject": "" y "peak": "".
+  - "events": uno por hábito, desde la frase que lo nombra, y otro desde la frase que empieza su arreglo.
+    "label" = búsqueda EN INGLÉS de la ACCIÓN cotidiana que se ve, sin nombres de personas ('person touching
+    face while studying', 'hands washing face bathroom sink', 'phone screen in bed at night'); "tag" =
+    'HÁBITO 3' en el problema y 'EL ARREGLO' en la solución.
+  - La intro antes del primer hábito es un evento general del tema del vídeo.
+  - Capítulos: ninguno; el número de cada hábito ya separa.
+graficos: |
+  Este vídeo es una lista de hábitos: usa "kinetic" para el nombre de cada hábito con su número ('HÁBITO 4 ·
+  DORMIR MAL') y para la frase que más pesa de su arreglo, "compare" para antes frente a después o mal frente a
+  bien, "scale" o "chart" solo para una cifra que el guion dice con su unidad, y "split" para dos formas de hacer
+  lo mismo.
+segundos_por_grafico: 30
+tipos: [kinetic, compare, split, scale]
+titulos: "patrón de título de hábitos: '<N> hábitos que <consecuencia> (sin que te des cuenta)' o '<N> errores de
+  <tema> que casi todo el mundo comete'. El número siempre en cifra y una sola palabra en MAYÚSCULAS. El título
+  habla del hábito, nunca insulta al espectador. Texto de miniatura: el número y 1-2 palabras ('7 HÁBITOS', 'DEJA
+  DE HACER ESTO')."

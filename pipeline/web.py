@@ -1819,11 +1819,11 @@ def spending(root: Path, days: int = 14, owner: str | None = None) -> list[dict[
 # one of their channels; the ones with a channel in the body (a new video, moving one), that channel too.
 PARTNER_GET = ("/api/overview", "/api/gasto", "/api/search", "/api/upload", "/api/upload/dates", "/api/factura.csv",
                "/api/voices", "/api/voices/search", "/api/cuenta", "/api/agenda", "/api/scripts", "/api/board", "/api/radar",
-               "/api/stats", "/api/spending", "/api/canales", "/api/punteria")
+               "/api/stats", "/api/spending", "/api/canales", "/api/punteria", "/api/youtube")
 PARTNER_POST = ("/api/videos", "/api/search", "/api/apertura", "/api/apertura/subir", "/api/hook", "/api/scenes", "/api/imagen",
                 "/api/scripts/fix", "/api/voices", "/api/voices/test", "/api/channels", "/api/telegram/link", "/api/telegram/unlink",
                 "/api/agenda", "/api/scripts/draft", "/api/scripts/similar", "/api/board/idea", "/api/board/temas",
-                "/api/ideas", "/api/ideas/save")
+                "/api/ideas", "/api/ideas/save", "/api/youtube")
 PARTNER_WITH_CHANNEL = ("/api/videos", "/api/apertura", "/api/hook", "/api/scenes", "/api/imagen", "/api/scripts/fix", "/api/voices",
                         "/api/voices/test",
                         "/api/scripts/draft", "/api/board/temas")
@@ -2298,6 +2298,10 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                         return self._ok(channels_live(root, mine))
                     if path == "/api/punteria":
                         return self._ok(punteria(root, mine))
+                    if path == "/api/youtube":             # their channels' YouTube uploads (pipeline/youtube_upload.py)
+                        from . import youtube_upload
+
+                        return self._ok(youtube_upload.studio(root, mine))
                     if path == "/api/radar":
                         return self._ok(partner_radar(root, mine))
                     if path == "/api/spending":
@@ -2473,6 +2477,10 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     from . import organizar
 
                     return self._ok(organizar.upload_dates(root, listed=studio_videos(root)))
+                if path == "/api/youtube":                 # «Para subir» → the YouTube uploads (docs/YOUTUBE.md)
+                    from . import youtube_upload
+
+                    return self._ok(youtube_upload.studio(root))
                 if path == "/api/upload":                  # «Para subir» (pipeline/organizar.py)
                     from . import compilacion, organizar
 
@@ -2940,6 +2948,10 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     return self._ok(piloto.enable(root, slug, body.get("reference") or None))
                 if path == "/api/update":
                     return self._ok(update_code(root))
+                if path == "/api/youtube":                 # {action: connect | code | upload | approve | reject, …}
+                    from . import youtube_upload
+
+                    return self._ok(youtube_upload.studio_action(root, body, mine if who else None))
                 if path == "/api/upload/discard":          # «Para subir» → «Descartar»: {slugs: [...]}
                     slugs = body.get("slugs") or []
                     if not isinstance(slugs, list) or not slugs:

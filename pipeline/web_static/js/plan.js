@@ -239,14 +239,74 @@ window.uploadBody = (details, slug) => {
   const box = details.querySelector(".in"), make = (window.uploadBodies || {})[slug];
   if (details.open && make && !box.firstElementChild) fill(box, make());
 };
+// YouTube uploads with the API (pipeline/youtube_upload.py, docs/YOUTUBE.md): connect a channel, upload, approve
+function youtubeCard(yt) {
+  if (!yt || !yt.channels) return "";
+  const connected = yt.channels.filter((c) => c.authorized);
+  const others = yt.channels.filter((c) => !c.authorized && (!uploadChannel || c.channel === uploadChannel));
+  const when = (iso) => iso ? new Date(iso).toLocaleString("es-ES", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "—";
+  return `<details class="card" ${connected.length ? "open" : ""}><summary><b>Canales de YouTube</b>
+      <span class="small muted"> · ${connected.length} conectado${connected.length === 1 ? "" : "s"} · hoy ${yt.uploadsToday}/${yt.uploadsPerDay} subidas${yt.dryRun ? " · MODO DE PRUEBA: no se toca YouTube" : ""}</span></summary>
+    <div class="small muted mt-2">Todo sube en privado y programado: el estudio nunca publica nada. ${yt.client ? "" : "<b>Falta data/youtube-auth/client_secret.json en el servidor</b> (docs/YOUTUBE.md)."}</div>
+    ${connected.map((c) => `<div class="row between mt-3"><span>${dot(c.channel)}<b>${esc(c.channel)}</b> <span class="small muted">→ ${esc(c.youtube || "canal sin nombre")}</span></span>
+      <span class="row end small"><span class="pill">${c.waiting} en espera</span><span class="pill hecho">${c.scheduled} programados</span>
+        ${c.held ? `<span class="pill error">${c.held} retenidos</span>` : ""}<span class="muted">siguiente hueco: ${esc(when(c.nextSlot))}</span>
+        <span class="muted">${c.auto ? "sube solo" : "subida a mano"}</span>
+        <button class="sm" onclick="connectYoutube(${jsq(c.channel)})">Volver a conectar</button></span></div>`).join("")}
+    ${others.length ? `<div class="row mt-3"><select class="w-auto" id="ytconnect" aria-label="Canal que conectar">${others.map((c) =>
+      `<option value="${esc(c.channel)}">${esc(c.channel)}</option>`).join("")}</select>
+      <button class="sm" onclick="connectYoutube($('#ytconnect').value)" ${yt.client ? "" : "disabled"}>${icon("upload")} Conectar con YouTube</button></div>` : ""}</details>`;
+}
+window.connectYoutube = async (channel) => {
+  let r;
+  try { r = await post("/api/youtube", {action: "connect", channel}); } catch (e) { return toast("No se pudo: " + e.message, "bad"); }
+  window.open(r.link, "_blank", "noopener");
+  const pasted = await askText(`Se ha abierto Google en otra pestaña. Elige la cuenta (o el canal de marca) de «${channel}» y pulsa «Permitir». La página http://localhost:8765/?… no carga: es lo normal. Copia esa dirección entera y pégala aquí.`, "", {placeholder: "http://localhost:8765/?code=…", ok: "Conectar"});
+  if (!pasted) return;
+  try { r = await post("/api/youtube", {action: "code", channel, pasted}); } catch (e) { return toast("No se pudo conectar: " + e.message, "bad"); }
+  toast(`${channel} conectado con ${r.youtube || "su canal de YouTube"}`, "ok");
+  uploadPage();
+};
+window.uploadToYoutube = async (slug) => {
+  if (!(await ask("¿Subir este vídeo a YouTube? Va en privado y programado en el siguiente hueco de su canal; el primero de un canal queda retenido para que lo revises.", {ok: "Subir"}))) return;
+  try { await post("/api/youtube", {action: "upload", slug}); } catch (e) { return toast("No se pudo subir: " + e.message, "bad"); }
+  toast("Subiendo a YouTube… llegará un Telegram al terminar");
+  uploadPage();
+};
+window.approveYoutube = async (slug) => {
+  let r;
+  try { r = await post("/api/youtube", {action: "approve", slug}); } catch (e) { return toast("No se pudo aprobar: " + e.message, "bad"); }
+  toast(`Programado para ${new Date(r.publishAt).toLocaleString("es-ES")}`, "ok");
+  uploadPage();
+};
+window.rejectYoutube = async (slug) => {
+  const reason = await askText("¿Por qué lo rechazas? Se queda privado en YouTube y no se programa; bórralo allí si quieres.", "", {ok: "Rechazar"});
+  if (reason === null) return;
+  try { await post("/api/youtube", {action: "reject", slug, reason}); } catch (e) { return toast("No se pudo rechazar: " + e.message, "bad"); }
+  uploadPage();
+};
+// the buttons of one video: uploading, held for review, rejected, or ready to go up
+function youtubeActions(v, yt) {
+  if (!yt || !yt.channels) return "";
+  const job = (yt.jobs || {})[v.slug], on = (yt.videos || {})[v.slug];
+  if (job && job.state === "subiendo") return `<span class="pill">Subiendo a YouTube…</span>`;
+  if (on && on.held) return `<span class="pill error">Retenido: ${esc(on.reason)}</span><a class="btn sm" href="${esc(on.studio)}" target="_blank" rel="noopener">Verlo en YouTube Studio</a>
+    <button class="sm main" onclick="approveYoutube(${jsq(v.slug)})">Aprobar</button><button class="sm b-bad" onclick="rejectYoutube(${jsq(v.slug)})">Rechazar con motivo</button>`;
+  if (on && on.rejected) return `<span class="pill error">Rechazado${on.reason ? ": " + esc(on.reason) : ""}</span><button class="sm" onclick="approveYoutube(${jsq(v.slug)})">Aprobar de todos modos</button>`;
+  const note = job && job.state === "error" ? `<span class="pill error" title="${esc(job.error)}">No se subió: ${esc(job.error)}</span>`
+    : job && job.state === "prueba" ? `<span class="pill">Prueba: saldría ${esc(job.result.publishAt || "retenido")} · ${esc(job.result.title)}</span>` : "";
+  return (yt.channels.find((c) => c.channel === v.channel) || {}).authorized
+    ? `${note}<button class="sm" onclick="uploadToYoutube(${jsq(v.slug)})">${icon("upload")} Subir a YouTube</button>` : note;
+}
 async function uploadPage() {
-  const r = await api("/api/upload");
+  const [r, yt] = await Promise.all([api("/api/upload"), api("/api/youtube").catch(() => null)]);
   window.uploadBodies = {};
   const today = new Date().toISOString().slice(0, 10);
   show(`<h1>Para subir</h1>
     <div class="small muted">Vídeos terminados que aún no están en YouTube, por el día que les toca en el calendario.
       Copia cada parte en YouTube Studio, marca los pasos y al final pulsa «Ya está subido».</div>
     ${r.videos.length ? "" : empty("check", "No hay nada pendiente de subir.", 'Mira <a href="#/guiones">Guiones</a> para preparar los siguientes.')}
+    ${youtubeCard(yt)}
     ${r.compilations && r.compilations.length ? `<div class="card"><b>Compilaciones largas</b>
       <div class="small muted">Junta los mejores vídeos terminados de un canal en uno de 2-3 horas («3 HORAS de…»): mucho tiempo de visualización con trabajo ya hecho. Tarda ~30-60 min.</div>
       ${jobLine(r.compilationJob, "Montando la compilación")}
@@ -294,7 +354,7 @@ async function uploadPage() {
         ${s["COMENTARIO FIJADO"] ? copyBox("Comentario fijado (publícalo y fíjalo)", s["COMENTARIO FIJADO"], 2) : ""}
         ${s["POST DE COMUNIDAD"] ? copyBox("Post de comunidad (el día de la publicación)", s["POST DE COMUNIDAD"], 3) : ""}
         ${v.shortsText ? copyBox("Shorts (títulos y textos)", v.shortsText, 4) : ""}
-        <div class="actions"><button class="main" onclick="doneUpload(${jsq(v.slug)})">Ya está subido</button></div>`) && i === 0 && !uploadOpenAll ? window.uploadBodies[v.slug]() : ""}</div></details>`;
+        <div class="actions">${youtubeActions(v, yt)}<button class="main" onclick="doneUpload(${jsq(v.slug)})">Ya está subido</button></div>`) && i === 0 && !uploadOpenAll ? window.uploadBodies[v.slug]() : ""}</div></details>`;
     }).join("")}`);
   window.makeCompilation = async (channel, button) => {
     if (!(await ask(`¿Montar una compilación larga con los mejores vídeos de ${channel}? Saldrá aquí cuando esté (30-60 min).`, {ok: "Montarla"}))) return;
@@ -303,7 +363,7 @@ async function uploadPage() {
   // a mark on a video that is no longer here (uploaded, discarded) goes
   for (const slug of [...uploadPicked]) if (!r.videos.some((v) => v.slug === slug)) uploadPicked.delete(slug);
   discardBar();
-  if (r.compilationJob && r.compilationJob.running) schedule(uploadPage, 10000);
+  if ((r.compilationJob && r.compilationJob.running) || (yt && Object.values(yt.jobs || {}).some((j) => j.state === "subiendo"))) schedule(uploadPage, 10000);
   window.doneUpload = async (slug) => {
     const url = await askText("Enlace del vídeo en YouTube (para seguir sus vistas a las 48 h y 7 días; opcional):", "", {placeholder: "https://youtu.be/…", ok: "Marcar como subido"});
     if (url === null) return;
