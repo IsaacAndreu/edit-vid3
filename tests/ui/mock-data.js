@@ -878,7 +878,7 @@ function olas() {
              marea: "semanas: candidato a nicho nuevo, no a un vídeo suelto"}[type], firstSeen: TODAY, ...extra});
   const waves = [
     wave("ola", "es", "Erupción del Kilauea", {source: "más vistos", channel: "ciencia", verdict: "canal", why: "Una erupción con imágenes nuevas.",
-      ratio: 4.2, baseline: 3100, yesterday: 13020, days: 4, weeksUp: 1, curve: curve(3000, [7000, 9800, 12000, 13020]), description: "volcán de Hawái",
+      ratio: 4.2, baseline: 3100, yesterday: 13020, days: 4, weeksUp: 1, curve: curve(3000, [7000, 9800, 12000, 13020]), description: "volcán de Hawái", alsoIn: [{lang: "en", title: "Kīlauea", url: "https://en.wikipedia.org/wiki/K%C4%ABlauea", type: "ola", ratio: 3.1, yesterday: 52000}],
       youtube: {videos: 14, bestPerHour: 2300, big: 1, text: "14 vídeos en 3 días; el mejor, 2.300 visitas por hora; 1 de canales de más de 500.000 suscriptores",
         best: {id: "abcdefghijk", title: "Kilauea erupts again", channel: "Volcano Watch"}}}),
     wave("pico", "en", "Simone Biles", {source: "entidad", channel: "gimnasia", verdict: "canal", ratio: 9.1, baseline: 21000, yesterday: 191100, days: 1, weeksUp: 0,

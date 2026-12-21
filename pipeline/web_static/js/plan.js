@@ -774,6 +774,7 @@ async function olasPage() {
       <td class="nw"><span class="pill ${t[1]}">${esc(t[0])}</span></td>
       <td><a href="${esc(w.url)}" target="_blank" rel="noopener"><b>${esc(w.title)}</b></a> <span class="small muted">${esc(w.lang)}.wikipedia</span>
         ${w.description ? `<div class="small muted">${esc(w.description)}</div>` : ""}
+        ${(w.alsoIn || []).length ? `<div class="small">También sube en ${w.alsoIn.map((a) => `<a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.lang)}</a> ×${esc(String(a.ratio))}`).join(" · ")}</div>` : ""}
         <div class="small">${esc(w.window || "")}${w.type !== "marea" ? ` · un vídeo largo tarda ~${esc(String(d.longVideoHours || 4))} h + revisión` : ""}</div></td>
       <td class="nw">${spark(w.curve)}<div class="small">ayer ${k(w.yesterday)} · ×${esc(String(w.ratio))} lo normal (${k(w.baseline)})
         ${w.days ? ` · ${w.days} día${w.days === 1 ? "" : "s"}` : ""}${w.type === "marea" ? ` · ${w.weeksUp} semanas subiendo` : ""}</div></td>

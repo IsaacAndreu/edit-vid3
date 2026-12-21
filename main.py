@@ -2114,8 +2114,10 @@ def main() -> None:
 
         result = olas.run(PROJECT_ROOT)
         for w in result["waves"][:25]:
-            print(f"{w['type']:5} {w['lang']} {w['title']} · x{w['ratio']} ({w['days']} días) · "
-                  f"{w.get('channel') or w.get('verdict') or '?'}" + (f" · {w['youtube']['text']}" if w.get("youtube") else ""))
+            also = "".join(f" +{a['lang']}" for a in w.get("alsoIn") or [])
+            print(f"{w['type']:5} {w['lang']}{also} {w['title']} · x{w['ratio']} ({w['days']} días) · "
+                  f"{w.get('channel') or w.get('verdict') or '?'}" + (f" · {w.get('why')}" if w.get("why") else "")
+                  + (f" · {w['youtube']['text']}" if w.get("youtube") else f" · {w.get('youtubeNote')}" if w.get("youtubeNote") else ""))
         return
     if args.sonda_senales:
         from pipeline import sonda_senales

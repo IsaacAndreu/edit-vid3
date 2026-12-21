@@ -735,6 +735,7 @@ olas:                              # olas de Wikipedia (pipeline/olas.py · estu
   # ola_dias_min: 3                # …al menos estos días seguidos, y aún sin bajar
   # marea_semanas: 6               # marea: tantas semanas seguidas subiendo
   # min_visitas: 2000              # un artículo cuyo mejor día no llega a esto no cuenta
+  # base_min: 50                   # «lo normal» nunca baja de estas visitas al día (si no, un artículo casi sin lectores da ×5000)
   # dias_novedad: 30               # «nuevo en los más vistos»: no estaba ninguno de estos días
   # entidades_por_canal: 40        # artículos de Wikipedia por canal (los saca el modelo; se cambian en la página)
   # candidatos_por_idioma: 25      # nuevos de los más vistos que se miran por idioma

@@ -1345,3 +1345,21 @@ Hecho, en `pipeline/nichos.py` (`python main.py --nichos`, o el vigilante una ve
   luego casi todo en caché.
 
 Las visitas ganadas necesitan 3 semanas del radar semanal con el total guardado: hasta entonces salen «no medido».
+
+### Primera pasada de olas en el servidor (21-12-2026) y arreglos
+
+Resultado: 23 olas, 84 picos, 0 mareas; 4 de 19 confirmadas en YouTube (808 unidades). El modelo descartó bien
+deportes, películas y efemérides («20. Dezember»). Arreglado:
+- **Ninguna entidad de canal («0 artículos de 0 canales»)**: `channel_topics` saltaba los canales con
+  `dubbing.enabled: false`, y en `config.yaml` está apagado para todos. Ya no salta ninguno.
+- **Cocientes absurdos (×5.543)** de artículos que casi nadie lee: lo normal nunca baja de `olas.base_min` (50
+  visitas al día).
+- **El mismo tema en varios idiomas** (Antti Niemi en fr, de y en): ahora es una fila, con «también sube en».
+- **La confirmación en YouTube** va primero a las olas de tus canales, luego olas antes que picos, y las más
+  leídas.
+- «el mejor. 0 visitas por hora»: el separador de miles cambiaba también la coma de la frase.
+- Al modelo le llega cuántos días lleva subiendo cada artículo y en qué otros idiomas sube. Se le dice que un tema
+  sin suceso reciente que se dispara un solo día suele ser la portada de Wikipedia.
+
+Queda: los picos de la portada de Wikipedia (artículo destacado, «sabías que») no se pueden reconocer con
+seguridad sin otra fuente. El modelo los marca por el resumen.

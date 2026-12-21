@@ -215,3 +215,39 @@ def test_the_olas_page_is_the_owners_only(root):
 
     for method, path in (("GET", "/api/olas"), ("POST", "/api/olas/ahora"), ("POST", "/api/olas/entidades")):
         assert web.partner_may(root, ["gimnasia"], method, path) is False
+
+
+def test_an_article_nobody_reads_is_not_a_thousandfold_wave():
+    got = olas.classify(series([0, 1] * 34 + [3000, 2500]), CFG)        # normal 0-1 a day: measured against 50
+    assert got["ratio"] == 50.0 and got["baseline"] <= 1
+
+
+def test_the_same_article_in_several_languages_is_one_row():
+    class Links:
+        def langlinks(self, lang, title):
+            return good({"en": "Antti Niemi (ice hockey)"} if "Niemi" in title else {})
+
+    waves = [{"lang": "fr", "article": "Antti_Niemi_(hockey_sur_glace)", "title": "Antti Niemi (hockey sur glace)", "url": "u1",
+              "type": "pico", "ratio": 12445.0, "yesterday": 9000},
+             {"lang": "en", "article": "Antti_Niemi_(ice_hockey)", "title": "Antti Niemi (ice hockey)", "url": "u2",
+              "type": "pico", "ratio": 4900.6, "yesterday": 40000},
+             {"lang": "de", "article": "Kilauea", "title": "Kilauea", "url": "u3", "type": "ola", "ratio": 3, "yesterday": 5000}]
+    out = olas.merge_languages(Links(), waves)
+    assert len(out) == 2 and out[0]["lang"] == "en" and [a["lang"] for a in out[0]["alsoIn"]] == ["fr"]
+
+
+def test_every_channel_counts_even_with_dubbing_off(root):
+    (root / "config.yaml").write_text("dubbing:\n  enabled: false\n", encoding="utf-8")
+    assert "gimnasia" in olas.channel_topics(root)
+
+
+def test_the_youtube_line_keeps_its_comma():
+    class One(API):
+        def videos(self, ids):
+            return [{"id": "v1", "title": "t", "channelId": "UCx", "views": 1_250_000, "published": "2026-12-19T00:00:00Z"}]
+
+        def channels(self, ids):
+            return [{"id": "UCx", "subscribers": 10}]
+
+    text = olas.confirm(One(), {}, "es", "q", "")["text"]
+    assert "; el mejor, " in text and "visitas por hora" in text
