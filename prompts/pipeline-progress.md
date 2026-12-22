@@ -1352,3 +1352,27 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
   (hasta 12 s) en vez de perderse.
 - Sin probar con YouTube ni con el modelo de verdad. Un testimonio se elige por la transcripción, que no dice quién habla:
   conviene mirar los primeros.
+
+## 21-12 · Imágenes repetidas muy seguidas, planos que no son lo que se dice, y escenas dibujadas con IA
+
+Causas encontradas en el código:
+
+1. Un plano sin clip recibía prestado el más cercano (≤ 40 s): solo se evitaban el de antes y el de después, así que
+   salía A, B, A. Ahora, primero uno que no se vea a menos de 12 s (`timeline.borrow_apart_seconds`).
+2. Un plano devuelto por parecerse a otro, sin sustituto, acababa en ese mismo préstamo. Ahora conserva su clip (`keepOwn`).
+3. El detector comparaba el fotograma entero. Con 114 imágenes de prueba (metraje de scikit-video/scikit-image y
+   referencias/atlas), casos reconocidos hoy → nuevo: recorte al 85 % 1 → 107, espejo 0 → 109, rótulos encima 9 → 108;
+   copia en 360p muy comprimida 114 → 54. Por eso se usan los dos (`pipeline/parecido.py`, ORB + RANSAC).
+4. El revisor estaba apagado, y sin `planner.ideas` nunca corregía «no tiene que ver con la frase».
+
+| Qué | Dónde |
+|---|---|
+| Misma toma a menos de 45 s: se busca otra, y solo entra si el juez la acepta; si no, conserva su clip | `repetidos` en config.yaml |
+| Revisor encendido en todos los canales, con otro modelo que el juez; «no tiene que ver» vuelve con ≥ 90 % de seguridad | `revisor` |
+| El juez ve hasta 6 opciones (antes 3) fuera del gancho | `judge.rounds_rest: 2` |
+| Escenas dibujadas en vídeos de personas reales: sin caras ni nombres, con rótulo, máx. 12 y a ≥ 20 s; nunca para un momento concreto (`broll.moment`) | `imagen_ia`, `pipeline/imagen_ia.py` |
+| Al subir, `containsSyntheticMedia` si hay imágenes generadas | `pipeline/youtube_upload.py` |
+| «La misma toma muy seguida» en el informe del revisor (solo se cuenta) | `pipeline/revisor.py` |
+
+- `repetidos`, `imagen_ia` y `revisor` no están en la huella de ninguna etapa: no rehacen vídeos a medias.
+- Sin medir en un vídeo real: comparar `python -m pipeline.revisor <antes> <después> --base`.

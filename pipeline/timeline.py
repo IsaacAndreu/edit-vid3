@@ -943,8 +943,14 @@ def with_graphics(ctx: RunContext, words: WordsFile, shots: list[TimelineShot], 
                                   bool(ctx.section("revisor").get("no_borrow_sent_back", False)),
                                   bool(ctx.section("revisor").get("huecos_a_texto", False)))
     ideas = shot_ideas(ctx)                     # whose clip may stand for a gap (planner.ideas; {} without ideas)
+    # a clip lent within a few seconds of itself is what the viewer sees as «that picture again» (A, B, A): first only
+    # clips not seen for timeline.borrow_apart_seconds (12) on either side, and only then the nearest, as before
+    apart = float(ctx.section("timeline").get("borrow_apart_seconds", BORROW_APART))
     punches = fill_empty_shots(shots, [*groups, *added], fps, window_seconds=window, skip=rotulos,
-                               ideas=ideas) if borrow else []
+                               ideas=ideas, apart_seconds=apart) if borrow else []
+    if borrow:
+        fill_empty_shots(shots, [*groups, *added, *punches], fps, max_uses=3, words=False, window_seconds=window,
+                         skip=rotulos, ideas=ideas, apart_seconds=apart)
     if borrow:   # still empty: footage again (each clip a few more times) rather than a screen of text
         fill_empty_shots(shots, [*groups, *added, *punches], fps, max_uses=5, words=False, window_seconds=window,
                          skip=rotulos, ideas=ideas)
@@ -1254,6 +1260,7 @@ def footage(shot: TimelineShot) -> float:
     return shot.durationInFrames * float(shot.media.rate or 1.0) if shot.media else 0.0
 
 
+BORROW_APART = 12.0           # s: …and first one not on screen this close to it, before or after
 BORROW_WINDOW = 40.0          # s: a shot without footage only borrows a clip shown this close to it
 
 
@@ -1567,7 +1574,7 @@ def limit_text(shots: list[TimelineShot], groups: list[TimelineGroup], fps: int,
                                                 -uses.get(d.id, 0), -abs(d.from_ - shot.from_)))
             in_hook_used.add(donor.id)
         else:
-            donor = min(fitting, key=lambda d: (d.id not in same, uses.get(d.id, 0), abs(d.from_ - shot.from_)))
+            donor = min(fitting, key=lambda d: (shown_near(shots, shot, d.media.src, BORROW_APART * fps), d.id not in same, uses.get(d.id, 0), abs(d.from_ - shot.from_)))
         uses[donor.id] = uses.get(donor.id, 0) + 1
         rate = min(1.0, footage(donor) / shot.durationInFrames)
         shots[index] = shot.model_copy(update={"media": donor.media.model_copy(update={
@@ -1651,11 +1658,19 @@ def rotulo_shots(ctx: RunContext, kinds: tuple[str, ...] = ("rotulo",), hook_sec
         return set()
 
 
+def shown_near(shots: list[TimelineShot], shot: TimelineShot, src: str, reach: float) -> bool:
+    """`src` is on screen within `reach` frames before or after `shot`."""
+
+    start, end = shot.from_, shot.from_ + shot.durationInFrames
+    return any(s.media is not None and s.media.src == src and s.id != shot.id
+               and s.from_ < end + reach and start - reach < s.from_ + s.durationInFrames for s in shots)
+
+
 def fill_empty_shots(shots: list[TimelineShot], groups: list[TimelineGroup], fps: int, max_uses: int = 2,
                      words: bool = True, partial: bool = False,
                      window_seconds: float = BORROW_WINDOW, skip: set[str] | None = None,
                      ideas: dict[str, Any] | None = None,
-                     aliases: dict[str, list[str]] | None = None) -> list[TimelineGroup]:
+                     aliases: dict[str, list[str]] | None = None, apart_seconds: float = 0.0) -> list[TimelineGroup]:
     """Shots nothing could fill get footage of the video itself (timeline.empty_shots: video): the NEAREST clip
     within `window_seconds` (timeline.borrow_window_seconds, 40), the same passage of the story, pushed in, and at the
     start of each stretch the 1-3 key words of what is said flash over it for ~2 s. Nothing that close: the shot
@@ -1720,6 +1735,7 @@ def fill_empty_shots(shots: list[TimelineShot], groups: list[TimelineGroup], fps
         fitting = [d for d in donors if shown.get(d.media.src, 1) - 1 < max_uses
                    and footage(d) >= MIN_RATE * shot.durationInFrames
                    and abs(d.from_ - start) <= reach and d.media.src not in neighbours
+                   and not (apart_seconds and shown_near(shots, shot, d.media.src, apart_seconds * fps))
                    # never anybody's clip: the same rule as the text cap (27-11: an ambient shot showed «boda 2023»)
                    and lendable(d, shot, ideas or {}, chapter_of, aliases)]
         if not fitting:
@@ -2322,7 +2338,7 @@ def run(ctx: RunContext) -> None:
         boards |= {s.id for s in shots_file.shots}
     from . import feedback as _feedback
 
-    keep = _feedback.keep_if_unreplaced(ctx.work_dir)     # sent back by the reviewer, nothing better: its own clip
+    keep = _feedback.keep_if_unreplaced(ctx.work_dir) | set(fallback.keepOwn)     # sent back by the reviewer, nothing better: its own clip
     for shot_id in boards:
         if shot_id in keep and shot_id in media and not stickman.drawn(ctx):
             continue

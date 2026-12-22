@@ -866,6 +866,9 @@ def scenario_config(s: Scenario) -> dict[str, Any]:
                    **({"style": {"native-fails": "native"}.get(s.shorts, s.shorts)} if s.shorts != "off" else {})},
         "render": {"preset": "ultrafast", "crf": 32, "parallel": 4},
         "qa": {"review": True},
+        # on for every channel since 21-12: walked whole in «acepta» and «ideas»; the others keep to their own branch
+        # (it does the fill-in, the cold open and the edit a second time)
+        "revisor": {"enabled": s.name == "acepta"},
     }
     return _merge(config, s.extra)
 

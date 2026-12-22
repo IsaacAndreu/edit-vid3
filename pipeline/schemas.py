@@ -575,9 +575,11 @@ class FallbackItem(_Strict):
 
 
 class FallbackFile(_Strict):
+    _late = frozenset({'keepOwn'})
     slug: str
     items: list[FallbackItem]
     unresolved: dict[str, str] = Field(default_factory=dict)  # shot → why nothing worked
+    keepOwn: list[str] = Field(default_factory=list)          # …of those, looked repeated and nothing better: its own clip stays
 
 
 # --- Stage 8: timeline.json (Remotion props) ------------------------------------------

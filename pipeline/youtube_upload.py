@@ -415,6 +415,16 @@ def read_package(path: Path) -> dict[str, Any]:
     return {"titles": titles, "description": description, "tags": tags}
 
 
+def generated_media(root: Path, slug: str) -> bool:
+    """The video shows pictures made with AI (its credits file counts them). Drawings count too: declaring one too
+    many costs nothing, a missing declaration can."""
+
+    try:
+        return "generada(s) con IA" in (root / "out" / slug / "creditos.txt").read_text("utf-8")
+    except OSError:
+        return False
+
+
 def metadata(root: Path, slug: str, cfg: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """(videos.insert body, channel) from out/<slug>/youtube.txt. Always private."""
 
@@ -436,7 +446,9 @@ def metadata(root: Path, slug: str, cfg: dict[str, Any]) -> tuple[dict[str, Any]
         "snippet": {"title": _clean(package["titles"][option - 1], 100), "description": _clean(package["description"], 4900),
                     "tags": tags, "categoryId": str(cfg.get("category_id") or "22"),
                     "defaultLanguage": language, "defaultAudioLanguage": language},
-        "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False},
+        "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
+                   # YouTube asks to declare generated pictures that could pass for real ones (support 14328491)
+                   **({"containsSyntheticMedia": True} if generated_media(root, slug) else {})},
     }
     return body, channel
 

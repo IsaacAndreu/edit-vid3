@@ -243,7 +243,7 @@ judge:
   min_accept: 0.22                 # por debajo, la opción no se usa (→ fallback)
   candidates: 3                    # opciones que ve el juez por hoja
   rounds: 2                        # si rechaza todas, se le enseñan las 3 siguientes; si no, fallback
-  rounds_rest: 1                   # fuera del gancho, como mucho una hoja (ahorra la 2.ª llamada); sin poner = rounds.
+  rounds_rest: 2                   # 21-12: antes 1. Fuera del gancho, si rechaza las 3 primeras ve otras 3 antes de ir al relleno.
   # rounds_literal: 1               # lo mismo para una idea literal fuera del gancho (sin poner = rounds_rest). 2 = una
                                    # segunda hoja antes del relleno: más llamadas al juez; compara Puntería con y sin
                                    # Solo cuenta para los planos que se juzguen a partir de ahora: no rehace nada
@@ -584,6 +584,28 @@ queue:                             # cola nocturna (python main.py --all)
 #                            Repetidos y rotos siempre; en ideas literales lo que marque con min_confidence (0.85);
 #                            en ideas de ambiente solo otra persona, dibujos o marca de agua; sin ideas, eso mismo
 #                            con min_confidence_sin_ideas (0.95). Los huecos tapados pasan a texto.
+
+revisor:                           # encendido el 21-12: cada vídeo se revisa entero antes del render y lo que esté mal
+  enabled: true                    #   vuelve una vez a buscarse; si no hay nada mejor, el plano conserva su clip
+  model: claude-sonnet-5-5         # otro ojo que el del juez (Haiku): con el mismo, comparten los fallos
+  max_usd: 0.8                     # tope de cada pasada (como mucho dos por vídeo)
+  min_confidence_no_tiene_que_ver: 0.9   # «no tiene que ver con la frase» también se corrige sin planner.ideas
+
+# Imágenes repetidas muy seguidas (pipeline/parecido.py). Sección aparte: encenderla no rehace los vídeos a medias.
+repetidos:
+  activo: true                     # reconoce la misma toma aunque esté recortada, en espejo o con otro logo
+  cerca_segundos: 45               # a menos de esto, una misma toma se busca otra vez
+  max_cambios: 20                  # como mucho, planos por vídeo devueltos por esto (cada uno son búsquedas y descargas)
+# timeline.borrow_apart_seconds: 12   # un clip prestado a un plano vacío, primero uno que no se vea a menos de esto
+
+# Escenas dibujadas con IA (pipeline/imagen_ia.py): en vídeos de personas reales, para lo que nadie grabó, antes que
+# repetir un clip. Siempre ilustración, sin caras ni nombres y con el rótulo «Imagen generada (IA)». Respeta
+# fallback.generate: false. ~0,04-0,06 $ cada una (gpt-image-2, OPENAI_API_KEY).
+imagen_ia:
+  activo: true
+  max_por_video: 12
+  separacion_segundos: 20
+  # estilo: "Flat vector editorial illustration, two colours"   # por canal; por defecto, lápiz y acuarela
 
 # Material de partida (pipeline/material.py): lo que pegas o subes al crear un vídeo (estudio → «Material de partida»),
 # en materiales/<vídeo>/material.json y, para todo un canal, materiales/<canal>/material.json. Se busca primero ahí.
