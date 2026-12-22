@@ -74,10 +74,10 @@ def upload_dates(root: Path, listed: list[dict[str, Any]] | None = None) -> dict
             for s in agenda.plan(root, days=60, listed=listed) if s["video"]}
 
 
-def to_upload(root: Path) -> list[dict[str, Any]]:
+def to_upload(root: Path, listed: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     from . import agenda
 
-    listed = agenda.videos(root)
+    listed = listed if listed is not None else agenda.videos(root)
     slots = {s["video"]["slug"]: s for s in agenda.plan(root, days=60, listed=listed) if s["video"]}
     out = []
     for video in listed:
@@ -144,15 +144,15 @@ def _read(path: Path) -> str:
         return ""
 
 
-def scripts_needed(root: Path, days: int = 14) -> list[dict[str, Any]]:
+def scripts_needed(root: Path, days: int = 14, listed: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Per channel with a calendar: the coming days with no video (a script to write), the videos still without
     a script, and the board's ideas for it."""
 
     from . import agenda
 
-    listed = agenda.videos(root)
+    listed = listed if listed is not None else agenda.videos(root)
     slots = agenda.plan(root, days=days, listed=listed)
-    ideas = agenda.board(root)["idea"]
+    ideas = agenda.board(root, listed)["idea"]
     per: dict[str, dict[str, Any]] = {}
     for slot in slots:
         if slot["past"]:
@@ -167,7 +167,7 @@ def scripts_needed(root: Path, days: int = 14) -> list[dict[str, Any]]:
     for video in listed:
         if video["status"] in ("hecho", "en cola", "haciendo", "error", "falta voz"):
             ready[video["channel"]] = ready.get(video["channel"], 0) + (video["status"] != "falta voz")
-    wins = winners(root)
+    wins = winners(root, listed=listed)
     for channel, entry in per.items():
         entry["winners"] = wins.get(channel, [])
         entry["missing"] = len(entry["empty"]) + len(entry["noScript"])
@@ -468,13 +468,13 @@ promesa del título, para el mismo público), sin repetir ninguno de los hechos.
 """.strip()
 
 
-def winners(root: Path, top: int = 3) -> dict[str, list[dict[str, Any]]]:
+def winners(root: Path, top: int = 3, listed: list[dict[str, Any]] | None = None) -> dict[str, list[dict[str, Any]]]:
     """Per channel, the videos that beat the channel's usual on YouTube (from Estadísticas), best first."""
 
     try:
         from .estadisticas import report
 
-        videos = report(root)["videos"]
+        videos = report(root, listed=listed)["videos"]
     except Exception:
         return {}
     out: dict[str, list[dict[str, Any]]] = {}

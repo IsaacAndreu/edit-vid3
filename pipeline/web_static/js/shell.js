@@ -83,6 +83,32 @@ window.openChannelPicker = () => {
   input.focus();
 };
 
+// --- the sections of the menu fold: with 22 pages the last ones fell off the screen. «Sistema» starts folded; the one
+// with the page on screen is always open -----------------------------------------------------------------------------
+let foldedMenu = (() => { try { return JSON.parse(localStorage.getItem("estudio:menu") || '["Sistema"]'); } catch (e) { return ["Sistema"]; } })();
+function drawMenuSections() {
+  let folded = false, head = null;
+  for (const el of $("#nav").children) {
+    if (el.dataset.sec) { head = el; folded = foldedMenu.includes(el.dataset.sec); el.setAttribute("aria-expanded", String(!folded)); }
+    else if (head) el.classList.toggle("folded", folded);
+  }
+}
+window.toggleMenuSection = (name) => {
+  foldedMenu = foldedMenu.includes(name) ? foldedMenu.filter((n) => n !== name) : [...foldedMenu, name];
+  try { localStorage.setItem("estudio:menu", JSON.stringify(foldedMenu)); } catch (e) {}
+  drawMenuSections();
+};
+function openMenuSection() {
+  drawMenuSections();
+  const on = $("#nav a.on.folded");
+  if (!on) return;
+  let head = on;
+  while (head && !head.dataset.sec) head = head.previousElementSibling;
+  if (!head) return;
+  head.setAttribute("aria-expanded", "true");
+  for (let el = head.nextElementSibling; el && !el.dataset.sec; el = el.nextElementSibling) el.classList.remove("folded");
+}
+
 // --- the command palette: go anywhere, run the usual actions, or ask «¿ya lo hice?» -----------------------------------
 const PALETTE_ACTIONS = [
   {name: "Nuevo vídeo", icon: "plus", go: () => { location.hash = "#/nuevo"; }},

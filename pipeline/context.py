@@ -114,14 +114,31 @@ def video_folders(root: Path, materials: str = "materiales") -> list[Path]:
     A folder with a script, voice or title is a video; one without them that holds folders (or is named
     after a channel) groups videos, with a config.yaml for all of them (e.g. `canal: aviacion`)."""
 
+    # one directory listing per folder and nothing else: with Path.iterdir/is_dir/is_file this walk was most of
+    # «Ajustes» and «Qué hacer ahora» (400 videos, walked three times per channel: 2 s without any load)
     base = root / materials
     out: list[Path] = []
-    for folder in sorted(base.iterdir()) if base.is_dir() else []:
-        if not folder.is_dir() or folder.name.startswith("."):
+    for folder in _subfolders(base) if base.is_dir() else []:
+        try:
+            with os.scandir(folder) as entries:
+                inside = list(entries)
+        except NotADirectoryError:
             continue
-        subs = [sub for sub in sorted(folder.iterdir()) if sub.is_dir() and not sub.name.startswith(".")]
+        if any(e.name in VIDEO_FILES and e.is_file() for e in inside):
+            out.append(folder)
+            continue
+        subs = [folder / name for name in sorted((e.name for e in inside if not e.name.startswith(".") and e.is_dir()),
+                                                 key=os.path.normcase)]
         out += subs if _groups_videos(root, folder, subs) else [folder]
     return out
+
+
+def _subfolders(base: Path) -> list[Path]:
+    """The folders of `base`, by name, without the hidden ones."""
+
+    with os.scandir(base) as entries:
+        names = [e.name for e in entries if not e.name.startswith(".") and e.is_dir()]
+    return [base / name for name in sorted(names, key=os.path.normcase)]
 
 
 def _groups_videos(root: Path, folder: Path, subs: list[Path] | None = None) -> bool:
@@ -216,14 +233,15 @@ class RunContext:
             base = deep_merge(base, mine)
         ctx = cls(slug=slug, root=root, config=base)
         # Per-video overrides: materiales/<slug>/config.yaml (e.g. timeline: {moments: 0}).
-        path = ctx.materials_dir / "config.yaml"
+        folder = ctx.materials_dir                  # found once: it walks materiales/
+        path = folder / "config.yaml"
         override = load_config(path) if path.is_file() else {}
         if override.get("creado_por"):              # made by a partner from the studio: never the protected settings
             override, dropped = without_protected(override)
             if dropped:
                 print(f"Aviso: {path.parent.name}/config.yaml no puede cambiar {', '.join(sorted(dropped))} (se ignora)")
-        group = ctx.materials_dir.parent / "config.yaml"           # materiales/<canal>/config.yaml, for all its videos
-        if ctx.materials_dir.parent != ctx._dir("materials", "materiales") and group.is_file():
+        group = folder.parent / "config.yaml"       # materiales/<canal>/config.yaml, for all its videos
+        if folder.parent != ctx._dir("materials", "materiales") and group.is_file():
             override = deep_merge(load_config(group), override)
         name = channel or override.get("canal") or base.get("canal")
         profile = channel_profile(root, str(name)) if name else {}

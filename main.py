@@ -1046,11 +1046,38 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
 
         threading.Thread(target=loop, name="copias-ligeras-cada-2-min", daemon=True).start()
 
+    def youtube_probe() -> None:             # YouTube paused: tested on time also while a round runs. Between rounds
+        import threading                     # only (until 22-12), one long video left the pause 6 h without a test
+
+        def loop() -> None:
+            from pipeline import ytpause
+
+            every = float(cfg.get("youtube_probe_minutes", 60))
+            while True:
+                try:
+                    if not (root / "out" / "_pausa").is_file():
+                        passed = ytpause.probe_if_due(root, every)
+                        if passed:
+                            state_path.unlink(missing_ok=True)      # what failed on the block goes again now
+                            print(f"{datetime.now():%H:%M} · YouTube vuelve a dejar pasar: sigo con la cola")
+                        elif passed is False:
+                            print(f"{datetime.now():%H:%M} · YouTube sigue bloqueando: cola en pausa, vuelvo a probar en "
+                                  f"{every:.0f} min (o «Reintentar YouTube ahora» en el estudio)")
+                except Exception as error:       # never stops the watcher
+                    print(f"Prueba de YouTube: {type(error).__name__}: {error}")
+                try:
+                    time.sleep(60)
+                except KeyboardInterrupt:
+                    return
+
+        threading.Thread(target=loop, name="prueba-youtube", daemon=True).start()
+
     beat()
     voices()
     radar_thread()
     material()
     previews()
+    youtube_probe()
     while True:
         (root / "out").mkdir(parents=True, exist_ok=True)
         (root / "out" / "_vigilar.latido").write_text(datetime.now().isoformat(timespec="seconds"))   # web: «vigilando»
@@ -1062,23 +1089,13 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
             continue
         from pipeline import ytpause
 
-        if ytpause.paused(root):                                    # YouTube blocked: test it now and then
-            if ytpause.due(root, float(cfg.get("youtube_probe_minutes", 60))):
-                if ytpause.probe(root):
-                    ytpause.resume(root)
-                    state_path.unlink(missing_ok=True)              # what failed on the block goes again now
-                    print(f"{datetime.now():%H:%M} · YouTube vuelve a dejar pasar: sigo con la cola")
-                else:
-                    every = float(cfg.get("youtube_probe_minutes", 60))
-                    print(f"{datetime.now():%H:%M} · YouTube sigue bloqueando: cola en pausa, vuelvo a probar en "
-                          f"{every:.0f} min (o «Reintentar YouTube ahora» en el estudio)")
-            if ytpause.paused(root):
-                from pipeline import dub as _dub
+        if ytpause.paused(root):                                    # YouTube blocked: youtube_probe() tests it
+            from pipeline import dub as _dub
 
-                offline = [s for s in pending_slugs(root) if not waits_for_youtube(root, s)] + list(_dub.pending(root))
-                if not offline:                                     # nothing that can go on without YouTube
-                    time.sleep(60)
-                    continue
+            offline = [s for s in pending_slugs(root) if not waits_for_youtube(root, s)] + list(_dub.pending(root))
+            if not offline:                                         # nothing that can go on without YouTube
+                time.sleep(60)
+                continue
         try:
             state = json.loads(state_path.read_text("utf-8")) if state_path.is_file() else {}
         except ValueError:

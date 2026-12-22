@@ -146,11 +146,11 @@ def compare(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda f: (order[f["verdict"]["kind"]], f["factor"]))
 
 
-def report(root: Path) -> dict[str, Any]:
+def report(root: Path, listed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     from . import agenda
     from .estadisticas import production
 
-    listed = [v for v in agenda.videos(root) if v["status"] in ("hecho", "subido")]
+    listed = [v for v in (listed if listed is not None else agenda.videos(root)) if v["status"] in ("hecho", "subido")]
     history = agenda.load(root).get("views") or {}
     by_note = notes(root)
     rows = []

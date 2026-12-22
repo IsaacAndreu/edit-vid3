@@ -25,6 +25,7 @@ async function route() {
   if (window.partner && !partnerMay(hash)) { hash = "#/"; history.replaceState(null, "", "#/"); }
   document.querySelectorAll("header nav a").forEach((a) => { const on = a.getAttribute("href") === hash.split("/").slice(0, 2).join("/") || (hash === "#/" && a.getAttribute("href") === "#/");
     a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
+  openMenuSection();
   document.querySelectorAll("header .dd").forEach((d) => { d.classList.remove("open"); d.classList.toggle("on", !!d.querySelector("a.on")); });
   const moving = hash !== $("#app")._hash;
   if (moving) quiet = false;
@@ -101,7 +102,7 @@ document.addEventListener("click", (e) => {     // menus of the header: open on 
   if (link && link.getAttribute("href") === (location.hash || "#/")) { e.preventDefault(); route(); }   // same page: reload it
 });
 
-async function logout() { await post("/api/logout").catch(() => {}); location.hash = "#/"; location.reload(); }
+async function logout() { dropCopies(); await post("/api/logout").catch(() => {}); location.hash = "#/"; location.reload(); }
 
 // A partner (another person with their own channels) sees only these pages; the server refuses the rest anyway
 const PARTNER_PAGES = ["#/", "#/nuevo", "#/canal-nuevo", "#/subir", "#/videos", "#/guiones", "#/calendario", "#/canales", "#/tablero",
@@ -110,9 +111,12 @@ const PARTNER_PREFIXES = ["#/nuevo/", "#/editor/", "#/video/", "#/revisar/", "#/
 function partnerMay(hash) { return PARTNER_PAGES.includes(hash) || PARTNER_PREFIXES.some((p) => hash.startsWith(p)); }
 
 async function start() {
-  const session = await fetch("/api/session").then((r) => r.json());
+  const asked = window.sessionAsked || fetch("/api/session").then((r) => r.json());    // asked by index.html while the scripts load
+  window.sessionAsked = null;                                                          // after logging in it is asked again
+  const session = await asked;
   if (!session.authorised) return showLogin();
   window.partner = session.partner || null;
+  loadCopies();
   if (window.partner) {
     document.body.classList.add("partner");
     document.querySelectorAll("header nav a").forEach((a) => { if (!PARTNER_PAGES.includes(a.getAttribute("href"))) a.remove(); });

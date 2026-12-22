@@ -307,13 +307,13 @@ async function uploadPage() {
       Copia cada parte en YouTube Studio, marca los pasos y al final pulsa «Ya está subido».</div>
     ${r.videos.length ? "" : empty("check", "No hay nada pendiente de subir.", 'Mira <a href="#/guiones">Guiones</a> para preparar los siguientes.')}
     ${youtubeCard(yt)}
-    ${r.compilations && r.compilations.length ? `<div class="card"><b>Compilaciones largas</b>
+    ${r.compilations && r.compilations.length ? `<details class="block" ${r.compilationJob && r.compilationJob.running ? "open" : ""}><summary><b>Compilaciones largas<span class="count">${r.compilations.filter((c) => c.videos >= 3).length} canales listos</span></b></summary><div class="in">
       <div class="small muted">Junta los mejores vídeos terminados de un canal en uno de 2-3 horas («3 HORAS de…»): mucho tiempo de visualización con trabajo ya hecho. Tarda ~30-60 min.</div>
       ${jobLine(r.compilationJob, "Montando la compilación")}
       <div class="row mt-3">${r.compilations.map((c) =>
-        `<button onclick="makeCompilation(${jsq(c.channel)}, this)" ${r.compilationJob.running || c.videos < 3 ? "disabled" : ""} title="${esc(c.titles.join(" · "))}">${icon("film")} ${esc(c.channel)} (${c.videos} vídeos)</button>`).join("")}</div></div>` : ""}
+        `<button onclick="makeCompilation(${jsq(c.channel)}, this)" ${r.compilationJob.running || c.videos < 3 ? "disabled" : ""} title="${esc(c.titles.join(" · "))}">${icon("film")} ${esc(c.channel)} (${c.videos} vídeos)</button>`).join("")}</div></div></details>` : ""}
     ${(() => { const chans = [...new Set(r.videos.map((v) => v.channel))].sort();
-      return chans.length > 1 ? `<div class="tools mt-4">${["", ...chans].map((c) => `<button class="chip ${c === uploadChannel ? "on" : ""}" onclick="pickUploadChannel(${jsq(c)})">
+      return chans.length > 1 ? `<div class="tools mt-4 slide">${["", ...chans].map((c) => `<button class="chip ${c === uploadChannel ? "on" : ""}" onclick="pickUploadChannel(${jsq(c)})">
         ${c ? `${dot(c)}${esc(c)} <span class="muted">${r.videos.filter((v) => v.channel === c).length}</span>` : "Todos"}</button>`).join("")}</div>` : ""; })()}
     ${!window.partner && r.videos.length ? `<div class="row between mt-4 discardbar" id="discardbar"><span class="small muted n"></span>
       <span class="row end"><button class="sm" onclick="pickAllUpload(true)">Marcar todos</button>

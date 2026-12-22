@@ -1388,3 +1388,29 @@ ajustes; la cola lo hace. En la ficha de la copia, «Comparar con el original» 
   confunde con el original al buscar por título lo ya subido.
 - Puede usar los clips del original (`judge.avoid_other_videos` se los prohibía) y los suyos no cuentan como usados.
 - Vale solo para vídeos largos con metraje, terminados y con sus archivos en disco.
+
+## 21-12 · Estudio: más rápido y más limpio
+
+- Medido con un estudio de mentira (400 vídeos, 38 canales) en una máquina sin carga; en la VPS está sin medir
+  (`scripts/vps/medir_paginas.py`).
+- **«Para subir»**: hacía la lista de vídeos y las estadísticas una vez por canal; ahora una vez (`compilacion.status`).
+- **`video_folders`**: recorre `materiales/` con `os.scandir`; era casi todo «Ajustes» y «Qué hacer ahora».
+- **Respuestas viejas al momento** (`live`, hasta 6 h): salen con la cabecera `X-Estudio-Anterior`, la página enseña
+  «Actualizando…» y vuelve a preguntar hasta que llega la nueva.
+  - Tras un POST solo se rehacen ya las páginas vistas en los últimos 90 s; el resto, al abrirlas.
+- **Miniaturas**: `?w=320|640` (copias en `cache/web_miniaturas`), ETag y 304: antes se bajaban enteras en cada visita.
+- **Copia en el navegador** de las páginas principales (24 h, por persona; se borra al salir y tras cada cambio).
+- **Aspecto**: menú por secciones que se pliegan, Inicio con el estado en una línea, tarjetas compactas, tipografía y
+  colores revisados en claro y oscuro.
+- Tests: `tests/test_estudio_rapido.py`, `tests/ui/fresh.js`.
+
+## 22-12 · Los topes del análisis obligaban a repetirlo
+
+- `give_up_windows` y `fine_max_minutes`, añadidos a `config.yaml` el 21-12, entraban en la huella de `analysis`: todo
+  análisis anterior pasaba a «anticuado». gym29 y gym1.2 volvieron del render al análisis.
+  - Como ya tenían `ingest.json`, la pausa de YouTube tampoco los frenaba (`needs_youtube`).
+- Ahora no cuentan (`analysis.without_limits`), ni en la etapa ni plano a plano. Siguen valiendo los análisis hechos
+  antes y los del 21/22-12 — `tests/test_analisis_tope.py`.
+- **Prueba de YouTube en pausa**: solo se hacía entre rondas de la cola; con un vídeo largo en marcha pasaron 6 h sin
+  probar. Ahora va en su propio hilo del vigilante (`ytpause.probe_if_due`), cada `watch.youtube_probe_minutes` (60),
+  y al pasar quita la pausa sin esperar a que acabe la ronda — `tests/test_ytpause.py`.

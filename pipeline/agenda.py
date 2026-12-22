@@ -451,19 +451,20 @@ def tracking(root: Path, now: float | None = None) -> list[str]:
 COLUMNS = ["idea", "falta voz", "en cola", "hecho", "subido"]
 
 
-def board(root: Path) -> dict[str, list[dict[str, Any]]]:
+def board(root: Path, listed: list[dict[str, Any]] | None = None) -> dict[str, list[dict[str, Any]]]:
     """Idea → falta voz (or script) → en cola (also making it, paused or failed) → hecho → subido."""
 
     from . import niche_ideas
 
     cfg = settings(root)
+    listed = listed if listed is not None else videos(root)
     columns: dict[str, list[dict[str, Any]]] = {c: [] for c in COLUMNS}
-    days = {s["video"]["slug"]: s["date"] for s in plan(root, days=60) if s["video"]}
+    days = {s["video"]["slug"]: s["date"] for s in plan(root, days=60, listed=listed) if s["video"]}
     for idea in [*cfg["ideas"], *niche_ideas.saved(root)]:
         columns["idea"].append({"kind": "idea", "id": idea.get("id"), "title": idea.get("title"),
                                 "channel": idea.get("channel") or "", "note": idea.get("note") or idea.get("angle") or "",
                                 "date": idea.get("date") or "", "idea": idea})
-    for video in videos(root):
+    for video in listed:
         column = ("subido" if video["status"] == "subido" else "hecho" if video["status"] == "hecho"
                   else "falta voz" if video["status"] in ("falta voz", "falta guion") else "en cola")
         columns[column].append({**video, "kind": "video", "date": days.get(video["slug"], "")})

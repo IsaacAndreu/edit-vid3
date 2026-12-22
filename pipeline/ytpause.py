@@ -88,6 +88,22 @@ def probe(root: Path) -> bool:
     return not result.get("error") and not result.get("timeout") and float(result.get("mb") or 0) > 0
 
 
+def probe_if_due(root: Path, minutes: float) -> bool | None:
+    """The test of a paused queue when it is time: True, it passed and the pause is gone; False, still blocked; None,
+    nothing to do (not paused, not time yet, or the pause was lifted from the studio during the test)."""
+
+    before = paused(root)
+    if not before or not due(root, minutes):
+        return None
+    passed = probe(root)
+    now = paused(root)
+    if not now or now.get("at") != before.get("at"):       # lifted, or lifted and blocked again: not this test's pause
+        return None
+    if passed:
+        resume(root)
+    return passed
+
+
 def _tell(root: Path, text: str) -> None:
     try:
         from .context import RunContext
