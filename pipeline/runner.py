@@ -132,9 +132,12 @@ DEEPSEEK_BEFORE = {"model": "deepseek-flash", "thinking": False,
 
 def _section_text(ctx: Any, name: str, legacy: bool, provider: str) -> str:
     """One config section as it enters a fingerprint. provider: "none" (now: the text provider left out) or
-    "deepseek" (as markers were written before 26-11, with the DeepSeek keys in)."""
+    "deepseek" (as markers were written before 26-11, with the DeepSeek keys in), "con-topes" (analysis markers of
+    21/22-12, with its limits in)."""
 
     value = ctx.section(name)
+    if name == "analysis" and provider != "con-topes":
+        value = analysis.without_limits(value)
     if name in TEXT_SECTIONS:
         value = {k: v for k, v in value.items() if k not in PROVIDER_KEYS}
         if provider.startswith("deepseek"):
@@ -264,6 +267,7 @@ def is_up_to_date(ctx: RunContext, stage: Stage) -> bool:
         print(f"   {stage.name}: se hizo sin YouTube; se rehace con YouTube (solo lo que faltaba)")
         return False
     if recorded != fingerprint(ctx, stage) and recorded != fingerprint(ctx, stage, legacy=True) and not (
+            "analysis" in stage.config_sections and recorded == fingerprint(ctx, stage, provider="con-topes")) and not (
             any(name in TEXT_SECTIONS for name in stage.config_sections)
             and recorded in {fingerprint(ctx, stage, legacy=legacy, provider=provider)
                              for legacy in (False, True) for provider in ("deepseek", "deepseek-sin-rotulos")}):

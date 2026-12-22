@@ -1303,3 +1303,11 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
 - **Aspecto**: menú por secciones que se pliegan, Inicio con el estado en una línea, tarjetas compactas, tipografía y
   colores revisados en claro y oscuro.
 - Tests: `tests/test_estudio_rapido.py`, `tests/ui/fresh.js`.
+
+## 22-12 · Los topes del análisis obligaban a repetirlo
+
+- `give_up_windows` y `fine_max_minutes`, añadidos a `config.yaml` el 21-12, entraban en la huella de `analysis`: todo
+  análisis anterior pasaba a «anticuado». gym29 y gym1.2 volvieron del render al análisis.
+  - Como ya tenían `ingest.json`, la pausa de YouTube tampoco los frenaba (`needs_youtube`).
+- Ahora no cuentan (`analysis.without_limits`), ni en la etapa ni plano a plano. Siguen valiendo los análisis hechos
+  antes y los del 21/22-12 — `tests/test_analisis_tope.py`.

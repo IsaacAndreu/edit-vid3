@@ -464,6 +464,16 @@ def run(ctx: RunContext) -> None:
     analyse(ctx)
 
 
+# When the fine pass stops asking, never what a shot analysed until then is worth: out of the fingerprints. Added to
+# config.yaml on 21-12, they made every analysis already done out of date: gym29 and gym1.2 went back from the render
+# to hours of downloads that never came.
+LIMIT_KEYS = ("give_up_windows", "fine_max_minutes")
+
+
+def without_limits(cfg: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in cfg.items() if k not in LIMIT_KEYS}
+
+
 def reusable(path: Path, hashes: tuple[str | None, ...]) -> bool:
     """A scores file worth keeping: made from these inputs, and not while the proxy was down (its windows never
     came, the notes say «no responde»: an analysis of nothing, kept as final until now)."""
@@ -497,7 +507,8 @@ def analyse(ctx: RunContext, only: set[str] | None = None, *, shots: list[Shot] 
     out_dir = ctx.work_dir / folder
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    config_key = key(cfg, VERSION)
+    config_key = key(without_limits(cfg), VERSION)
+    with_limits = key(cfg, VERSION)                          # as the shots analysed on 21/22-12 were hashed: kept too
     todo: list[Shot] = []
     shot_hash: dict[str, str] = {}
     from .. import sin_youtube
@@ -505,11 +516,13 @@ def analyse(ctx: RunContext, only: set[str] | None = None, *, shots: list[Shot] 
     offline = sin_youtube.active()
     for shot in shots:
         usual = shot_hash[shot.id] = key(shot.model_dump(), candidates[shot.id].model_dump(), config_key)
+        good = [usual, key(shot.model_dump(), candidates[shot.id].model_dump(), with_limits)]
         if offline and any(c.source == "youtube" for c in candidates[shot.id].candidates):
             # YouTube windows that are not on disk cannot come now: a result of its own, redone after the pause
             shot_hash[shot.id] = key(usual, sin_youtube.NOTE)
+            good += [key(h, sin_youtube.NOTE) for h in good]
         path = out_dir / f"{shot.id}.json"
-        if reusable(path, (shot_hash[shot.id], usual if offline else None)):   # analysed with YouTube: kept, even without it
+        if reusable(path, tuple(good)):                      # analysed with YouTube: kept, even without it
             continue
         todo.append(shot)
     print(f"   {len(shots) - len(todo)} planos ya analizados; {len(todo)} pendientes")
