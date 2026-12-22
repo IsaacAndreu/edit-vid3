@@ -1311,3 +1311,6 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
   - Como ya tenían `ingest.json`, la pausa de YouTube tampoco los frenaba (`needs_youtube`).
 - Ahora no cuentan (`analysis.without_limits`), ni en la etapa ni plano a plano. Siguen valiendo los análisis hechos
   antes y los del 21/22-12 — `tests/test_analisis_tope.py`.
+- **Prueba de YouTube en pausa**: solo se hacía entre rondas de la cola; con un vídeo largo en marcha pasaron 6 h sin
+  probar. Ahora va en su propio hilo del vigilante (`ytpause.probe_if_due`), cada `watch.youtube_probe_minutes` (60),
+  y al pasar quita la pausa sin esperar a que acabe la ronda — `tests/test_ytpause.py`.
