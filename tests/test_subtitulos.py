@@ -33,3 +33,10 @@ def test_a_subtitle_that_repeats_the_board_or_the_chapter_title_is_dropped():
     assert "Tiene TDAH y no lo esconde." not in texts and "Y entrena cada día." in texts
     assert "Secreto once." in texts           # «once» is not «11»: the title words only half match, it stays
     assert subtitulos.repeats("Secreto 11", "SECRETO 11") and not subtitulos.repeats("Y entrena cada día", "TDAH")
+
+
+def test_the_key_word_takes_the_channels_colour():
+    cue = [{"from": 0, "durationInFrames": 30, "text": "murieron 2.000 personas"}]
+    assert "{\\c&H4A6BFF&}2.000{\\c&HFFFFFF&}" in subtitulos.ass(cue, 30, 1920, 1080, accent="#ff6b4a")     # libass: BGR
+    for odd in (None, "", "coral", "rgba(255,0,0,1)", "#fff"):                       # not a #rrggbb: the usual yellow
+        assert "{\\c&H00D4FF&}2.000" in subtitulos.ass(cue, 30, 1920, 1080, accent=odd)
