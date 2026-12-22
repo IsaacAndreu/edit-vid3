@@ -45,7 +45,7 @@ planner:
   chapter_titles: false      # false: ningún rótulo de capítulo en pantalla (cortaban el ritmo: un título y una pausa
                              # cada pocos minutos) y nunca falla un vídeo porque el modelo no dé capítulos válidos; tampoco
                              # se escriben «## » en los guiones nuevos. true en un canal para volver a tenerlos.
-  model: claude-haiku-5-5    # quien planifica los planos (y casi todos los textos: títulos, ideas, gráficos…).
+  model: claude-haiku-5-5    # quien planifica los planos (y muchos textos: gráficos, descripción…; ideas y títulos: creativo).
                              # claude-haiku-5-5 (barato), claude-sonnet-5-5 (~20× más caro), deepseek-flash (LLM_API_KEY)
   effort: none               # Claude: low | medium | high; none = no se manda (Haiku). El planner ya no lo usa (13-12):
                              # va por claude_effort; lo siguen heredando las secciones de texto sin modelo propio
@@ -73,8 +73,13 @@ planner:
   #                          ambiente, siempre pasado por el juez (una llamada más por plano así).
 
 guion:                             # borradores y arreglos de guion (sin esto, el modelo por defecto: DeepSeek)
-  model: claude-sonnet-5-5
+  model: claude-opus-5-6           # 21-12: antes claude-sonnet-5-5 (la mitad de precio por token)
   effort: medium
+  retencion: true                  # reglas de retención al escribir guiones (pipeline/organizar.py); false = como antes
+
+creativo:                          # lo que decide el clic: ideas, títulos, textos de miniatura y revisión del gancho
+  model: claude-opus-5-6           # 21-12: antes el del planner (Haiku). Sin `model`, vuelve a ser el del planner
+  effort: medium                   # low | medium | high
 
 pacing:                            # ritmo que respira (planner): planos más largos en lo emotivo, rápidos en la acción
   enabled: true                    # cambiarlo no rehace los vídeos ya planificados (python main.py --slug X --force planner)
@@ -238,7 +243,7 @@ judge:
   min_accept: 0.22                 # por debajo, la opción no se usa (→ fallback)
   candidates: 3                    # opciones que ve el juez por hoja
   rounds: 2                        # si rechaza todas, se le enseñan las 3 siguientes; si no, fallback
-  rounds_rest: 1                   # fuera del gancho, como mucho una hoja (ahorra la 2.ª llamada); sin poner = rounds.
+  rounds_rest: 2                   # 21-12: antes 1. Fuera del gancho, si rechaza las 3 primeras ve otras 3 antes de ir al relleno.
   # rounds_literal: 1               # lo mismo para una idea literal fuera del gancho (sin poner = rounds_rest). 2 = una
                                    # segunda hoja antes del relleno: más llamadas al juez; compara Puntería con y sin
                                    # Solo cuenta para los planos que se juzguen a partir de ahora: no rehace nada
@@ -292,6 +297,10 @@ apertura:                          # clip de apertura con su sonido, antes de la
 
 quotes:                            # declaraciones originales con subtítulos (pipeline/quotes.py)
   count: 2                         # cuántas citas del guion buscar dichas por su autor, con su voz y subtítulos (0 = ninguna)
+  # testimonies: true              # de serie: si faltan citas literales, quien vivió lo que cuenta el guion contándolo en
+  #                                  una entrevista; siempre se busca primero una para la parte central del vídeo
+  # subtitles: auto                # auto: solo si habla en otro idioma que el del vídeo · always: siempre
+  # min_gap: 30                    # s mínimos entre dos declaraciones
   max_seconds: 12                  # duración máxima de cada declaración
   min_match: 0.55                  # parecido mínimo entre lo que dice el vídeo y la cita del guion
   videos_per_quote: 4              # resultados de YouTube que se revisan por cita
@@ -397,7 +406,9 @@ brand:                             # kit de marca del canal: colores de TODAS la
   land: "#1d142b"
   border: "#35274d"
   motion: sport                    # paquete de movimiento: sport (barridos diagonales, letra condensada en cursiva) |
-                                   # editorial (fundidos, filetes de revista, títulos con serifa) | tech (glitch, corchetes, mono) | clean
+                                   # editorial (fundidos, filetes de revista, títulos con serifa) | tech (glitch, corchetes, mono) | clean |
+                                   # fluido (vídeo de producto: círculos que se abren, letras que salen del desenfoque, subrayado
+                                   # a mano, bandas de color al salir, fondo liso)
   # finish: cine                   # acabado de película en TODO el vídeo: grano que se mueve, viñeta, un leve parpadeo y
                                    # alguna mota o raya; las frases cinéticas se escriben palabra a palabra con serifa y la
                                    # palabra clave (*así* en el guion de gráficos) en `keyword` (rojo por defecto). none = sin acabado
@@ -417,6 +428,8 @@ graphics:                          # gráficos animados elegidos del guion (mapa
   min_seconds: 4
   max_seconds: 12
   types: [map, compare, chart, timeline, specs, kinetic, score, press, rule, split, strobe, replay, standings, podium, race, card, scale, receipt]
+  # «puntos» no va en la lista: añádelo (types: [..., puntos]) para las partes de un total que dice el guion («412 de las 500
+  # plazas», «el 83 %»): un punto por cada cosa, que se encienden con un contador.
   # extra_types: además, en todos los canales, los gráficos «de papel»: search (buscador), marker (subrayado sobre
   # periódico), lens (lupa), scroll (pergamino), news (noticia con la persona), poster (sol rojo), board (tablón de
   # corcho con fotos y hilo rojo), post (publicación en redes, solo si el guion dice que se publicó); [] = ninguno.
@@ -482,6 +495,17 @@ timeline:
   music_default: intriga           # tono si no hay otra cosa
   duck_db: 12                      # baja 12 dB más bajo la voz y el sonido original: ~23 dB por debajo de la voz
   whoosh_volume: 0.22              # transiciones: assets/sfx/whoosh*.mp3, se van alternando
+  # Transiciones (21-12): cada una por lo que cambia ahí. Entrar en un gráfico = empujón de zoom; salir = la cámara se aleja;
+  # sonido original = a negro; foto = destello y obturador; en el arranque, corte seco con un golpecito; el resto, barrido
+  # que alterna derecha, izquierda y arriba. transitions: false las quita
+  reveals: 4                       # las 4 cifras más fuertes: ruido que sube, la música calla 1,4 s, golpe grave y la música
+                                   # vuelve más arriba (0 = ninguna)
+  reveal_gap: 60                   # s mínimos entre dos
+  reveal_volume: 0.3
+  riser_volume: 0.12
+  sfx_variety: true                # pops que suben de tono en una fila de barras, golpes y transiciones un poco más graves o
+                                   # agudos cada vez (false: siempre el mismo sonido, como antes)
+  music_relay: true                # un capítulo más largo que su canción sigue con otra del mismo tono, en un corte
   sfx_min_gap: 4                   # nunca dos transiciones a menos de 4 s
   whoosh_main: espada              # el que suena casi siempre (parte del nombre del archivo)
   whoosh_other_every: 4            # 1 de cada 4 usa otro de assets/sfx para variar (0 = solo el principal)
@@ -560,6 +584,28 @@ queue:                             # cola nocturna (python main.py --all)
 #                            Repetidos y rotos siempre; en ideas literales lo que marque con min_confidence (0.85);
 #                            en ideas de ambiente solo otra persona, dibujos o marca de agua; sin ideas, eso mismo
 #                            con min_confidence_sin_ideas (0.95). Los huecos tapados pasan a texto.
+
+revisor:                           # encendido el 21-12: cada vídeo se revisa entero antes del render y lo que esté mal
+  enabled: true                    #   vuelve una vez a buscarse; si no hay nada mejor, el plano conserva su clip
+  model: claude-sonnet-5-5         # otro ojo que el del juez (Haiku): con el mismo, comparten los fallos
+  max_usd: 0.8                     # tope de cada pasada (como mucho dos por vídeo)
+  min_confidence_no_tiene_que_ver: 0.9   # «no tiene que ver con la frase» también se corrige sin planner.ideas
+
+# Imágenes repetidas muy seguidas (pipeline/parecido.py). Sección aparte: encenderla no rehace los vídeos a medias.
+repetidos:
+  activo: true                     # reconoce la misma toma aunque esté recortada, en espejo o con otro logo
+  cerca_segundos: 45               # a menos de esto, una misma toma se busca otra vez
+  max_cambios: 20                  # como mucho, planos por vídeo devueltos por esto (cada uno son búsquedas y descargas)
+# timeline.borrow_apart_seconds: 12   # un clip prestado a un plano vacío, primero uno que no se vea a menos de esto
+
+# Escenas dibujadas con IA (pipeline/imagen_ia.py): en vídeos de personas reales, para lo que nadie grabó, antes que
+# repetir un clip. Siempre ilustración, sin caras ni nombres y con el rótulo «Imagen generada (IA)». Respeta
+# fallback.generate: false. ~0,04-0,06 $ cada una (gpt-image-2, OPENAI_API_KEY).
+imagen_ia:
+  activo: true
+  max_por_video: 12
+  separacion_segundos: 20
+  # estilo: "Flat vector editorial illustration, two colours"   # por canal; por defecto, lápiz y acuarela
 
 # Material de partida (pipeline/material.py): lo que pegas o subes al crear un vídeo (estudio → «Material de partida»),
 # en materiales/<vídeo>/material.json y, para todo un canal, materiales/<canal>/material.json. Se busca primero ahí.
@@ -645,6 +691,7 @@ qa:
 # imagen (se le devuelve el storyboard si se queda quieto más de 8 s, en vez de 12). Apagado. Se mide en el log
 # («Ritmo: un cambio cada X s (mediana), Y % entre 2,5 y 5,5 s, el tramo más largo Z s»).
 render:
+  music_voice_room: 5              # dB que se quitan a la música donde se entiende la voz (~2,2 kHz); 0 = nada
   # Híbrido: los planos que son solo vídeo + crédito se montan con ffmpeg (rápido); el resto
   # (paneles, cifras, capítulos, fotos con Ken Burns) lo dibuja Remotion en una sola pasada.
   hybrid: true
@@ -669,6 +716,7 @@ anthropic:                         # Claude (ANTHROPIC_API_KEY): precios en $/mi
       {input: 0.10, output: 0.50, cache_read: 0.01, cache_write: 0.125,
        long_context: {above_tokens: 100000, input: 0.50, output: 2.50, cache_read: 0.05, cache_write: 0.625}}
     claude-sonnet-5-5: {input: 2.0, output: 10.0, cache_read: 0.10, cache_write: 2.5}
+    claude-opus-5-6: {input: 4.0, output: 20.0, cache_read: 0.20, cache_write: 5.0}
     claude-opus-5-5: {input: 4.0, output: 20.0, cache_read: 0.20, cache_write: 5.0}
 
 budget:
@@ -707,9 +755,11 @@ radar:                             # radar de competencia diario (estudio → Co
   # keep_for_queue: 3000           # unidades que siempre quedan para las búsquedas de los vídeos en cola
   # rpm: {}                        # lo que ganas por cada mil visitas, por idioma y categoría, de tus canales:
   #                                  {es: {deporte: 1.2}, pt: {deporte: 0.6}}. Vacía: las notas no inventan ingresos
-  semanal: false                   # radar SEMANAL (pipeline/radar_semanal.py): canales nuevos en inglés que funcionan,
+  semanal: true                    # radar SEMANAL (pipeline/radar_semanal.py): canales nuevos en inglés que funcionan,
                                    # vigilados cada semana y agrupados en nichos-fórmula (tema + patrón de título).
                                    # Estudio → Radar semanal; a mano: python main.py --radar-semanal
+  semanal_huecos: 6                # los 6 mejores de la semana se miden también en ESPAÑOL (~400 unidades cada uno) y salen
+                                   # ordenados por oportunidad (0-10): probado en inglés y aún abierto en español
   # semanal_dia: 0                 # 0 = lunes … 6 = domingo (o «lunes»…); empieza ese día a partir de…
   # semanal_hora: 2                # …esta hora (tu zona); si la cuota no llega, sigue las noches siguientes
   # semanal_units: 20000           # unidades de API a la semana como mucho (nunca por debajo de keep_for_queue)
@@ -845,9 +895,9 @@ tts:
 
 # Borradores de guion del «Nuevo vídeo» (el título que escribes → guion) con otro modelo que el del planner:
 # guion:
-#   model: claude-opus-5-5     # los escribe Claude (ANTHROPIC_API_KEY en .env); sin esto, el modelo del planner
+#   model: claude-opus-5-6     # los escribe Claude (ANTHROPIC_API_KEY en .env); sin esto, el modelo del planner
 #   effort: high               # low | medium | high | xhigh
-#   retencion: false           # reglas de retención al escribir y arreglar guiones: el título se cumple en el primer
+#   retencion: true            # reglas de retención al escribir y arreglar guiones: el título se cumple en el primer
 #                              minuto, algo fuerte hacia el minuto 3 y el 6, cada bloque más fuerte, explicaciones largas
 #                              en la segunda mitad, final en seco. Se mide en «Estadísticas» (duración media y % visto)
 #   revisar_antes: false       # antes de buscar nada, lee el guion frase a frase (lo que no tendrá imagen y cómo

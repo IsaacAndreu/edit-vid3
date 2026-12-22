@@ -1,0 +1,31 @@
+# Formato «Dimensión». Úsalo con `format: dimension` en la config.yaml del vídeo, del canal o de la serie.
+# Estudiado el 21-12 en dos vídeos de canales sin cara con la misma estructura (3,9 M y 1,2 M de visitas).
+nombre: "Dimensión (no entiendes lo rápido / difícil / alto que es…)"
+descripcion: Una sola marca o un solo movimiento, traducido a cosas que el espectador puede sentir hasta que entiende lo imposible que es.
+ejemplos: "No entiendes lo rápido que es de verdad un 1:59 en maratón, lo alto que salta de verdad Simone Biles."
+escritura: |
+  FORMATO DIMENSIÓN (una sola cifra o un solo movimiento, y el vídeo entero sirve para que se SIENTA):
+  1. 0:00-0:30 LA MARCA Y EL MOMENTO: quién, dónde y cuánto, con la narración original del comentarista. Cierra con la
+     frase del título: «Creo que no se entiende lo <rápido/difícil/alto> que es esto».
+  2. ~0:30 LA PRIMERA MARCA DE LA HISTORIA, lejísimos de la de hoy, y una broma corta.
+  3. LA ESCALERA: 4-6 marcas con año y nombre, cada vez más cerca y cada vez más despacio. Un intento que «no cuenta» y
+     por qué. Aquí, algo humano (quien iba a lograrlo y no pudo).
+  4. EL DÍA: la prueba por tramos, con sus parciales. El punto donde todos se hunden y esta persona hace lo contrario.
+  5. LA TRADUCCIÓN (lo más importante, a mitad del vídeo): «Si lo practicas, ya sabes lo que es. Si no, estos números te
+     entran por un oído y te salen por el otro. Te lo pongo fácil». La MISMA cifra dicha de 3-5 maneras: en qué puesto
+     quedaría un solo tramo en una final mundial, cuánto tarda una persona normal, a cuánto equivale en algo de casa.
+  6. LO QUE LO HACE AÚN MÁS RARO: una desventaja real que tuvo, lo que contestó al acabar (con su propia voz).
+  7. CIERRE: un reto que el espectador pueda intentar hoy, con un número concreto y SIN riesgo, y que cuente en los
+     comentarios cuánto aguantó. Nunca un reto de acrobacias, caídas, peso o comida: ahí, una prueba de equilibrio,
+     de cronómetro o de medir con una cinta.
+  Cada equivalencia se calcula con datos ciertos; si no estás seguro de uno, [COMPROBAR].
+guion: |
+  ESTE VÍDEO EXPLICA LA DIMENSIÓN DE UNA SOLA MARCA O MOVIMIENTO:
+  - "subject": quien lo hizo.
+  - "peak": búsqueda EN INGLÉS del momento exacto, con la narración original.
+  - "events": uno por cada marca de la escalera y uno por cada tramo del día. "label" = búsqueda EN INGLÉS de esa prueba
+    con nombre y año; "tag" = 'NOMBRE · AÑO'.
+graficos: |
+  Este vídeo hace sentir una cifra: usa "scale" y "compare" para las equivalencias, "chart" o "race" para la escalera de marcas, "specs" para los parciales del día, "kinetic" para la cifra del título y "puntos" si es una proporción (tantos de cada cien).
+segundos_por_grafico: 40
+titulos: "patrones: 'No entiendes lo <RÁPIDO/DIFÍCIL/ALTO> que es de verdad <marca o movimiento>' o 'Nadie entiende lo que significa <cifra>'. La cifra exacta, en el título o en la miniatura."

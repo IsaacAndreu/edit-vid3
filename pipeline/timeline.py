@@ -189,22 +189,32 @@ def question_groups(words: WordsFile, shots: list[TimelineShot], groups: list[Ti
 
 
 def with_moments(timeline: Timeline, moments: list[tuple[str, float, float, str, int, int]], fps: int,
-                 volume: float = 1.0, longest: float = MAX_THIRD_PARTY_SECONDS) -> Timeline:
+                 volume: float = 1.0, longest: float = MAX_THIRD_PARTY_SECONDS,
+                 later: dict[str, list[float]] | None = None) -> Timeline:
     """Pause the narration after peak sentences: (src, voice seconds, clip seconds, credit, w, h).
 
     Called before the cold open, when frames still equal voice frames. The pause goes at the shot
     boundary nearest the end of the sentence (within 1.5 s) that does not cut a panel or label;
-    everything after it moves by the clip's length and the voice gets a gap there.
+    everything after it moves by the clip's length and the voice gets a gap there. With `later` (src → other
+    voice seconds), a clip with no free boundary at its own sentence, or glued to another pause, tries those.
     """
 
+    def free(seconds: float, alone: bool) -> int | None:
+        """The shot boundary (timeline frame) for a pause after voice second `seconds`, or None."""
+
+        target = voice_frame(timeline, seconds)
+        options = [s.from_ for s, before in zip(timeline.shots[1:], timeline.shots) if abs(s.from_ - target) <= 1.5 * fps
+                   and not any(a < s.from_ < b for a, b in overlays) and not (alone and (s.coldOpen or before.coldOpen))]
+        return min(options, key=lambda f: abs(f - target)) if options else None
+
     for src, after, seconds, credit, width, height in sorted(moments, key=lambda m: m[1]):
-        target = round(after * fps) + sum(b for _, b in timeline.audio.voiceGaps)
         overlays = [(g.from_, g.from_ + g.durationInFrames) for g in [*timeline.groups, *timeline.labels]]
-        options = [s.from_ for s in timeline.shots[1:] if abs(s.from_ - target) <= 1.5 * fps
-                   and not any(a < s.from_ < b for a, b in overlays)]
-        if not options:
+        times = [after, *(later or {}).get(src, [])]
+        at = next((f for f in (free(t, len(times) > 1) for t in times) if f is not None), None)
+        if at is None:
+            at = free(after, False)
+        if at is None:
             continue
-        at = min(options, key=lambda f: abs(f - target))
         frames = max(1, min(round(seconds * fps), int(longest * fps)))
         n = len(timeline.audio.voiceGaps) + 1
 
@@ -226,12 +236,13 @@ def with_moments(timeline: Timeline, moments: list[tuple[str, float, float, str,
                 speech.append((a + frames, b + frames))
             else:
                 speech += [(a, at), (at + frames, b + frames)]
-        voice_at = at - sum(b for _, b in timeline.audio.voiceGaps)
+        # only the pauses already BEFORE this point: the quotes come after the moments and may go between two of them
+        voice_at = at - sum(s.durationInFrames for s in timeline.shots if s.coldOpen and s.from_ < at)
         audio = timeline.audio.model_copy(update={
             "clips": [*[moved(c) for c in timeline.audio.clips],
                       TimelineClipAudio.model_validate({"src": src, "from": at, "durationInFrames": frames, "volume": volume})],
             "speech": speech, "sfx": [moved(x) for x in timeline.audio.sfx],
-            "voiceGaps": [*timeline.audio.voiceGaps, (voice_at, frames)],
+            "voiceGaps": sorted([*timeline.audio.voiceGaps, (voice_at, frames)], key=lambda g: g[0]),
         })
         shots = [*timeline.shots[:index], pause, *[moved(s) for s in timeline.shots[index:]]]
         timeline = Timeline.model_validate({
@@ -245,21 +256,36 @@ def with_moments(timeline: Timeline, moments: list[tuple[str, float, float, str,
     return timeline
 
 
+QUOTE_LATER = 12.0             # seconds a statement can wait for a free cut
+
+
 def with_quotes(timeline: Timeline, quotes: list[Any], ctx: RunContext, fps: int, volume: float = 1.0) -> Timeline:
-    """Real statements: the narration pauses after the sentence that quotes someone and their own clip plays, with
-    Spanish subtitles and their name and role (graphic "quote", drawn over the clip)."""
+    """Real statements: the narration pauses after the sentence that quotes someone (or, when a panel is on screen
+    there, after one of the next ones) and their own clip plays, with their name and role (graphic "quote", drawn over
+    the clip) and, when they speak another language than the video, subtitles in the video's."""
 
     clips = [(str((ctx.root / q.path).relative_to(ctx.work_dir)), q.afterSeconds, q.durationSeconds, q.credit, q.width,
               q.height) for q in quotes]
-    timeline = with_moments(timeline, clips, fps, volume, longest=15.0)
+    ends = []
+    if (ctx.work_dir / "words.json").is_file():
+        from .shorts import sentences
+
+        ends = [s["end"] for s in sentences(ctx.read_json("words.json")["words"])]
+    timeline = with_moments(timeline, clips, fps, volume, longest=15.0,
+                            later={c[0]: [e for e in ends if c[1] + 0.05 < e <= c[1] + QUOTE_LATER] for c in clips})
+    own = str(ctx.section("align").get("language", "es"))[:2]
+    always = str(ctx.section("quotes").get("subtitles", "auto")) == "always"
     groups = list(timeline.groups)
     for n, (q, (src, *_)) in enumerate(zip(quotes, clips), 1):
         shot = next((s for s in timeline.shots if s.coldOpen and s.media and s.media.src == src), None)
-        if shot is None:
-            continue                                      # no shot boundary near that sentence: no pause was made
+        if shot is None:                                  # no shot boundary near that sentence: no pause was made
+            print(f"   Declaración de {q.speaker}: sin un corte libre donde meterla, se queda fuera")
+            continue
+        spoken = getattr(q, "language", None)
         groups.append(TimelineGroup.model_validate({
             "id": f"quote-{n}", "kind": "graphic", "from": shot.from_, "durationInFrames": shot.durationInFrames,
-            "graphic": {"type": "quote", "speaker": q.speaker, "role": q.role,
+            "graphic": {"type": "quote", "speaker": q.speaker, "role": q.role, "voiceLanguage": spoken,
+                        "subtitled": always or spoken != own,      # the lines stay: a dubbed version may need them
                         "lines": [{"text": l.text, "from": round(l.from_ * fps), "to": round(l.to * fps)} for l in q.subtitles]},
         }))
     return timeline.model_copy(update={"groups": sorted(groups, key=lambda g: g.from_)})
@@ -530,6 +556,45 @@ def _all_audio(folder: Path, prefix: str) -> list[Path]:
     return sorted(p for p in folder.iterdir() if p.suffix.lower() in AUDIO_EXTENSIONS and p.name.lower().startswith(prefix))
 
 
+RISER_SECONDS = 1.6            # sfx_synth.riser: it ends exactly on the hit
+REVEAL_HIT = "golpe-revelacion"   # the hit of a reveal: the render drops the music before a sound with this name
+
+
+def event_sounds(ctx: RunContext, cfg: dict[str, Any], folder: Any, publish: Any) -> tuple[list[str], list[str], str | None, str | None]:
+    """(pops, impacts, riser, hit) published for the video. The channel's (or shared) pop*/impact* files, all of them; a
+    single file is heard at several pitches (`timeline.sfx_variety`), so it never sounds the same twice in a row."""
+
+    from . import sfx_synth
+
+    variety = bool(cfg.get("sfx_variety", True))
+
+    def several(prefix: str, steps: tuple[float, ...]) -> list[str]:
+        files = _all_audio(folder("sfx", prefix), prefix)
+        if not variety:
+            return [publish(files[0])] if files else []
+        if len(files) != 1:
+            return [publish(f) for f in files]
+        return [publish(sfx_synth.shifted(ctx.root, files[0], s)) for s in steps]
+
+    pops, impacts = several("pop", (0, 2, 4, 5, 7)), several("impact", (0, -2, 1))
+    own = {k: _first_audio(folder("sfx", k), k) for k in ("riser", REVEAL_HIT)}
+    return (pops, impacts, publish(own["riser"] or sfx_synth.path(ctx.root, "riser")),
+            publish(own[REVEAL_HIT] or sfx_synth.path(ctx.root, REVEAL_HIT)))
+
+
+def varied(whooshes: list[TimelineSfx], files: dict[str, Path], root: Path, publish: Any) -> list[TimelineSfx]:
+    """The main whoosh sounds almost every time: each one goes a little higher or lower than the one before."""
+
+    from . import sfx_synth
+
+    out = []
+    for i, x in enumerate(whooshes):
+        original = files.get(x.src)
+        step = (0, -1.5, 1, -0.7, 1.7)[i % 5]
+        out.append(x.model_copy(update={"src": publish(sfx_synth.shifted(root, original, step))}) if original and step else x)
+    return out
+
+
 MUSIC_USAGE = "music_usage.json"   # in cache/: which tracks each video used
 
 MOODS = {
@@ -595,10 +660,35 @@ def music_parts(ctx: RunContext, timeline: Timeline, tracks: dict[str, list[str]
         src = queue[mood][used[mood] % len(queue[mood])]
         used[mood] += 1
         parts.append({"src": src, "from": a, "durationInFrames": b - a, "mood": mood})
+    if ctx.section("timeline").get("music_relay", True):
+        from .render import media_seconds
+
+        parts = relay(parts, queue, {s: media_seconds(ctx.work_dir / s) for srcs in tracks.values() for s in srcs},
+                      [s.from_ for s in timeline.shots], timeline.fps)
     usage[ctx.slug] = sorted({Path(p["src"]).name for p in parts})
     registry.parent.mkdir(parents=True, exist_ok=True)
     registry.write_text(json.dumps(usage, ensure_ascii=False, indent=1), encoding="utf-8")
     return parts
+
+
+def relay(parts: list[dict], queue: dict[str, list[str]], seconds: dict[str, float], cuts: list[int], fps: int,
+          rest: float = 30.0) -> list[dict]:
+    """A part longer than its track goes on with the next track of the same mood instead of starting the same one again,
+    changing on the last cut before the track ends. Under `rest` seconds left, it stays as it was."""
+
+    out: list[dict] = []
+    for part in parts:
+        options = queue.get(part["mood"]) or [part["src"]]
+        start, end, src = part["from"], part["from"] + part["durationInFrames"], part["src"]
+        while len(options) > 1 and seconds.get(src, 0) > 2 * rest:
+            limit = start + round((seconds[src] - 5) * fps)
+            at = max((c for c in cuts if start + rest * fps < c <= limit), default=None)
+            if at is None or end - at < rest * fps or limit >= end:
+                break
+            out.append({**part, "src": src, "from": start, "durationInFrames": at - start})
+            start, src = at, options[(options.index(src) + 1) % len(options)]
+        out.append({**part, "src": src, "from": start, "durationInFrames": end - start})
+    return out
 
 
 def with_seconds(ctx: RunContext, media: dict[str, Any]) -> dict[str, Any]:
@@ -853,8 +943,14 @@ def with_graphics(ctx: RunContext, words: WordsFile, shots: list[TimelineShot], 
                                   bool(ctx.section("revisor").get("no_borrow_sent_back", False)),
                                   bool(ctx.section("revisor").get("huecos_a_texto", False)))
     ideas = shot_ideas(ctx)                     # whose clip may stand for a gap (planner.ideas; {} without ideas)
+    # a clip lent within a few seconds of itself is what the viewer sees as «that picture again» (A, B, A): first only
+    # clips not seen for timeline.borrow_apart_seconds (12) on either side, and only then the nearest, as before
+    apart = float(ctx.section("timeline").get("borrow_apart_seconds", BORROW_APART))
     punches = fill_empty_shots(shots, [*groups, *added], fps, window_seconds=window, skip=rotulos,
-                               ideas=ideas) if borrow else []
+                               ideas=ideas, apart_seconds=apart) if borrow else []
+    if borrow:
+        fill_empty_shots(shots, [*groups, *added, *punches], fps, max_uses=3, words=False, window_seconds=window,
+                         skip=rotulos, ideas=ideas, apart_seconds=apart)
     if borrow:   # still empty: footage again (each clip a few more times) rather than a screen of text
         fill_empty_shots(shots, [*groups, *added, *punches], fps, max_uses=5, words=False, window_seconds=window,
                          skip=rotulos, ideas=ideas)
@@ -1164,6 +1260,7 @@ def footage(shot: TimelineShot) -> float:
     return shot.durationInFrames * float(shot.media.rate or 1.0) if shot.media else 0.0
 
 
+BORROW_APART = 12.0           # s: …and first one not on screen this close to it, before or after
 BORROW_WINDOW = 40.0          # s: a shot without footage only borrows a clip shown this close to it
 
 
@@ -1477,7 +1574,7 @@ def limit_text(shots: list[TimelineShot], groups: list[TimelineGroup], fps: int,
                                                 -uses.get(d.id, 0), -abs(d.from_ - shot.from_)))
             in_hook_used.add(donor.id)
         else:
-            donor = min(fitting, key=lambda d: (d.id not in same, uses.get(d.id, 0), abs(d.from_ - shot.from_)))
+            donor = min(fitting, key=lambda d: (shown_near(shots, shot, d.media.src, BORROW_APART * fps), d.id not in same, uses.get(d.id, 0), abs(d.from_ - shot.from_)))
         uses[donor.id] = uses.get(donor.id, 0) + 1
         rate = min(1.0, footage(donor) / shot.durationInFrames)
         shots[index] = shot.model_copy(update={"media": donor.media.model_copy(update={
@@ -1561,11 +1658,19 @@ def rotulo_shots(ctx: RunContext, kinds: tuple[str, ...] = ("rotulo",), hook_sec
         return set()
 
 
+def shown_near(shots: list[TimelineShot], shot: TimelineShot, src: str, reach: float) -> bool:
+    """`src` is on screen within `reach` frames before or after `shot`."""
+
+    start, end = shot.from_, shot.from_ + shot.durationInFrames
+    return any(s.media is not None and s.media.src == src and s.id != shot.id
+               and s.from_ < end + reach and start - reach < s.from_ + s.durationInFrames for s in shots)
+
+
 def fill_empty_shots(shots: list[TimelineShot], groups: list[TimelineGroup], fps: int, max_uses: int = 2,
                      words: bool = True, partial: bool = False,
                      window_seconds: float = BORROW_WINDOW, skip: set[str] | None = None,
                      ideas: dict[str, Any] | None = None,
-                     aliases: dict[str, list[str]] | None = None) -> list[TimelineGroup]:
+                     aliases: dict[str, list[str]] | None = None, apart_seconds: float = 0.0) -> list[TimelineGroup]:
     """Shots nothing could fill get footage of the video itself (timeline.empty_shots: video): the NEAREST clip
     within `window_seconds` (timeline.borrow_window_seconds, 40), the same passage of the story, pushed in, and at the
     start of each stretch the 1-3 key words of what is said flash over it for ~2 s. Nothing that close: the shot
@@ -1630,6 +1735,7 @@ def fill_empty_shots(shots: list[TimelineShot], groups: list[TimelineGroup], fps
         fitting = [d for d in donors if shown.get(d.media.src, 1) - 1 < max_uses
                    and footage(d) >= MIN_RATE * shot.durationInFrames
                    and abs(d.from_ - start) <= reach and d.media.src not in neighbours
+                   and not (apart_seconds and shown_near(shots, shot, d.media.src, apart_seconds * fps))
                    # never anybody's clip: the same rule as the text cap (27-11: an ambient shot showed «boda 2023»)
                    and lendable(d, shot, ideas or {}, chapter_of, aliases)]
         if not fitting:
@@ -1911,20 +2017,94 @@ def with_endscreen(timeline: Timeline, frames: int) -> Timeline:
     })
 
 
-def key_cuts(timeline: Timeline, cuts: list[int], half: int = 6) -> list[TimelineTransition]:
-    """Visual transitions on the cuts that carry a whoosh: a zoom punch into chapter cards and
-    graphics, a whip pan elsewhere. Only on real shot boundaries, never over the first frames."""
+WHIPS = ("right", "left", "up")      # the whip pans take turns, never the same way twice in a row
+TRANSITION_HALF = {"zoom": 6, "whip": 6, "pull": 7, "punch": 5, "flash": 4, "black": 8}   # frames each side of the cut
+
+
+def key_cuts(timeline: Timeline, cuts: list[int], hook_seconds: float = 0.0) -> list[TimelineTransition]:
+    """Visual transitions on the cuts that carry a whoosh, each one because of what changes there: `zoom` into a chapter
+    card or a graphic, `pull` (the camera backs away) out of a graphic, `black` into a moment with its original sound,
+    `flash` into a photo, `whip` elsewhere, each time another way. In the fast opening the ordinary cuts are a `punch` (a
+    clean hard cut with a small push): the channels studied on 21-12 cut hard almost always. Only on real shot
+    boundaries, never over the first frames."""
 
     starts = {s.from_: s for s in timeline.shots}
-    zoom_at = {s.from_ for s in timeline.shots if s.type in ("chapter", "endscreen")}
-    zoom_at |= {g.from_ for g in timeline.groups if g.kind == "graphic"}
-    zoom_at |= {g.from_ + g.durationInFrames for g in timeline.groups if g.kind == "graphic"}
-    out = []
+    graphics = [g for g in timeline.groups if g.kind == "graphic" and (g.graphic or {}).get("type") != "quote"]
+    into = {s.from_ for s in timeline.shots if s.type in ("chapter", "endscreen")} | {g.from_ for g in graphics}
+    out_of = {g.from_ + g.durationInFrames for g in graphics}
+    before = {s.from_ + s.durationInFrames: s for s in timeline.shots}
+    hook_end = round(hook_seconds * timeline.fps) + timeline.audio.voiceFrom if hook_seconds else 0
+    out: list[TimelineTransition] = []
+    whips = 0
     for at in cuts:
-        if at in starts and half <= at <= timeline.durationInFrames - half:
-            out.append(TimelineTransition.model_validate({"kind": "zoom" if at in zoom_at else "whip",
-                                                          "from": at - half, "durationInFrames": 2 * half}))
+        shot = starts.get(at)
+        if shot is None:
+            continue
+        previous = before.get(at)
+        item: dict[str, Any] = {}
+        if at in into:
+            kind = "zoom"
+        elif at in out_of:
+            kind = "pull"
+        elif shot.coldOpen and not (previous and previous.coldOpen):
+            kind = "black"
+        elif shot.media and shot.media.kind == "image" and not (previous and previous.media and previous.media.kind == "image"):
+            kind = "flash"
+        elif at < hook_end:
+            kind = "punch"
+        else:
+            kind, item["dir"] = "whip", WHIPS[whips % len(WHIPS)]
+            whips += 1
+        half = TRANSITION_HALF[kind]
+        if half <= at <= timeline.durationInFrames - half:
+            out.append(TimelineTransition.model_validate({"kind": kind, "from": at - half, "durationInFrames": 2 * half, **item}))
     return out
+
+
+def reveals(cues: list[tuple[str, int]], groups: list[TimelineGroup], fps: int, count: int, gap: float,
+            start: float = 8.0) -> list[int]:
+    """The hits (frames) that deserve a build-up: at most `count`, `gap` seconds apart, none in the first `start` ones. The
+    big figures first (a stat, a kinetic phrase, the dots), then any other impact; among equals, spread over the video."""
+
+    big = {g.from_ for g in groups if g.kind == "stat" or (g.graphic or {}).get("type") in ("kinetic", "puntos", "scale")}
+    spans = sorted((g.from_, g.from_ + g.durationInFrames) for g in groups)
+    hits = [at for kind, at in cues if kind == "impact" and at >= start * fps]
+    if not hits or count <= 0:
+        return []
+    main = [at for at in hits if any(a in big and a <= at < b for a, b in spans)]
+    chosen: list[int] = []
+    for pool in (main, hits):
+        while len(chosen) < count:
+            free = [at for at in pool if all(abs(at - c) >= gap * fps for c in chosen)]
+            if not free:
+                break
+            # the last one of the video is the strongest (the script saves it for the end); then the farthest from the rest
+            chosen.append(max(free) if not chosen else max(free, key=lambda at: min(abs(at - c) for c in chosen)))
+    return sorted(chosen)
+
+
+def cue_sounds(cues: list[tuple[str, int]], pops: list[str], impacts: list[str], hits: list[int], hit: str | None,
+               riser: str | None, volumes: dict[str, float], riser_frames: int, run_gap: int = 24) -> list[TimelineSfx]:
+    """The sound of each cue. Pops that come one after another (bars, rows) climb in pitch and get quieter, so a chart of
+    twelve bars is not the same click twelve times; impacts take turns; a reveal has its own: `riser` ending on `hit`."""
+
+    out: list[dict[str, Any]] = []
+    run, last, n = 0, None, 0
+    for kind, at in cues:
+        if kind == "pop":
+            run = run + 1 if last is not None and at - last <= run_gap else 0
+            last = at
+            if pops:
+                out.append({"src": pops[min(run, len(pops) - 1)], "from": at,
+                            "volume": round(volumes["pop"] * max(0.55, 1 - 0.07 * run), 4)})
+        elif at in hits and hit:
+            if riser and at >= riser_frames:
+                out.append({"src": riser, "from": at - riser_frames, "volume": volumes["riser"]})
+            out.append({"src": hit, "from": at, "volume": volumes["reveal"]})
+        elif impacts:
+            out.append({"src": impacts[n % len(impacts)], "from": at, "volume": volumes["impact"]})
+            n += 1
+    return [TimelineSfx.model_validate(x) for x in out]
 
 
 def transition_sfx(timeline: Timeline, files: list[str], volume: float, min_gap: float = 4.0,
@@ -1976,6 +2156,7 @@ STAT_LANDS = 18   # frame the Stat counter reaches its figure (remotion/componen
 SCORE_LANDS = 40       # Score.tsx: the total
 PLAZO_START = 14        # Plazo.tsx: the clock starts running…
 PLAZO_RUN = 120         # …and takes this many frames to reach the end of its dial
+PUNTOS_START, PUNTOS_RUN = 18, 78   # Puntos.tsx: the dots start filling up… and take this many frames
 CAMBIO_SWAP = 34        # Cambio.tsx: the old score is struck out and the new one lands
 PRESS_STEP = 16        # Press.tsx: one clipping every 16 frames
 ARTICLE_CIRCLE, ARTICLE_STEP = 34, 16      # remotion/components/graphics/Article.tsx
@@ -2041,6 +2222,8 @@ def graphic_cues(graphic: dict[str, Any], frames: int) -> list[tuple[str, int]]:
         span = max([float(graphic.get("limit") or 0)] + [float(m["seconds"]) for m in graphic.get("marks") or []]) * 1.08
         at = lambda sec: round(PLAZO_START + (float(sec) / max(1.0, span)) * PLAZO_RUN)   # noqa: E731
         return [("pop", at(m["seconds"])) for m in graphic.get("marks") or []] + [("impact", at(graphic.get("limit") or 0))]
+    if kind == "puntos":          # a pop as the first dot lights up, a hit when the counter lands
+        return [("pop", PUNTOS_START), ("impact", PUNTOS_START + max(20, min(PUNTOS_RUN, frames - PUNTOS_START - 24)))]
     if kind == "cambio":
         return [("pop", 6), ("impact", CAMBIO_SWAP)]
     if kind == "podium":
@@ -2155,7 +2338,7 @@ def run(ctx: RunContext) -> None:
         boards |= {s.id for s in shots_file.shots}
     from . import feedback as _feedback
 
-    keep = _feedback.keep_if_unreplaced(ctx.work_dir)     # sent back by the reviewer, nothing better: its own clip
+    keep = _feedback.keep_if_unreplaced(ctx.work_dir) | set(fallback.keepOwn)     # sent back by the reviewer, nothing better: its own clip
     for shot_id in boards:
         if shot_id in keep and shot_id in media and not stickman.drawn(ctx):
             continue
@@ -2258,13 +2441,15 @@ def run(ctx: RunContext) -> None:
     default = str(cfg.get("music_default", "intriga"))
     default = default if default in tracks else next(iter(tracks), "")
     music = tracks[default][0] if tracks else None
-    whooshes = [publish(p) for p in _all_audio(folder("sfx", "whoosh"), "whoosh")]
-    pop = publish(_first_audio(folder("sfx", "pop"), "pop"))
+    whoosh_files = _all_audio(folder("sfx", "whoosh"), "whoosh")
+    whooshes = [publish(p) for p in whoosh_files]
     sfx: list[TimelineSfx] = []
-    impact = publish(_first_audio(folder("sfx", "impact"), "impact"))
+    pops, impacts, riser, hit = event_sounds(ctx, cfg, folder, publish)
     # each graphic comes in with its channel's sound (brand.motion): a sports hit, typewriter keys, a digital bip
     motion = str(ctx.section("brand").get("motion", "clean"))
     entry = publish(_first_audio(folder("sfx", f"grafico-{motion}"), f"grafico-{motion}")) if motion != "clean" else None
+    if entry is None and motion == "fluido":              # no sound of its own: the soft slide
+        entry = publish(_first_audio(folder("sfx", "whoosh-4"), "whoosh-4"))
     if entry:
         for group in groups:
             if group.kind == "graphic" and group.graphic and not group.graphic.get("board") and group.graphic.get("type") not in ("quote", "sim"):
@@ -2295,11 +2480,13 @@ def run(ctx: RunContext) -> None:
                     sfx.append(TimelineSfx.model_validate({"src": publish(sfx_synth.path(ctx.root, name)),
                                                            "from": group.from_ + at, "volume": min(1.0, volume * level)}))
         whooshes = []                    # their own swipes and whooshes, not the generic ones on every cut
-    for kind, at in animation_cues(groups):
-        src = pop if kind == "pop" else impact
-        if src:
-            sfx.append(TimelineSfx.model_validate({"src": src, "from": at, "volume": float(
-                cfg.get("pop_volume", 0.25) if kind == "pop" else cfg.get("impact_volume", 0.22))}))
+    cues = animation_cues(groups)
+    hits = [] if drawn_film or simulacion.active(ctx) or not impacts else reveals(cues, groups, fps, int(cfg.get("reveals", 4) or 0), float(cfg.get("reveal_gap", 60)))
+    sfx += cue_sounds(cues, pops, impacts, hits, hit, riser, {
+        "pop": float(cfg.get("pop_volume", 0.25)), "impact": float(cfg.get("impact_volume", 0.22)),
+        "reveal": float(cfg.get("reveal_volume", 0.3)), "riser": float(cfg.get("riser_volume", 0.12))}, round(RISER_SECONDS * fps))
+    if hits:
+        print(f"   Revelaciones con subida, silencio y golpe: {', '.join(f'{at / fps:.0f} s' for at in hits)}")
 
     if drawn_film:                       # the rules thriller's end card comes after the last word: the video holds it
         total_frames = max(total_frames, max((g.from_ + g.durationInFrames for g in groups), default=0))
@@ -2369,7 +2556,8 @@ def run(ctx: RunContext) -> None:
         print("   Música: " + " → ".join(f"{p['mood']} ({Path(p['src']).stem})" for p in parts))
     if cfg.get("shake", True):   # shake where the impacts ended up (after the cold open / moments moved them)
         timeline = timeline.model_copy(update={"shakes": [TimelineShake.model_validate({"from": x.from_})
-                                                          for x in timeline.audio.sfx if "impact" in Path(x.src).name]})
+                                                          for x in timeline.audio.sfx
+                                                          if "impact" in Path(x.src).name or REVEAL_HIT in Path(x.src).name]})
     if whooshes:
         extra = transition_sfx(timeline, whooshes, float(cfg.get("whoosh_volume", 0.22)), float(cfg.get("sfx_min_gap", 4.0)),
                                str(cfg.get("whoosh_main", "")), int(cfg.get("whoosh_other_every", 4)),
@@ -2379,10 +2567,17 @@ def run(ctx: RunContext) -> None:
             # whip on every line of one continuous simulation made it stutter (hora1)
             changes = [g.from_ for g in timeline.groups if (g.graphic or {}).get("type") == "sim" and g.graphic.get("enter")]
             extra = [x for x in extra if any(abs(x.from_ + 4 - c) <= 6 for c in changes)]
+        if cfg.get("transitions", True) and not simulacion.active(ctx):
+            cut_moves = key_cuts(timeline, [x.from_ + 4 for x in extra], float(cfg.get("hook_whoosh_seconds", 30) or 0))
+            timeline = timeline.model_copy(update={"transitions": cut_moves})
+            photos = {t.from_ + t.durationInFrames // 2 for t in cut_moves if t.kind == "flash"}
+            if cfg.get("sfx_variety", True):               # a photo comes in with a camera's shutter, not a whoosh
+                shutter = publish(sfx_synth.path(ctx.root, "shutter")) if photos else None
+                extra = [x.model_copy(update={"src": shutter, "from_": x.from_ + 4}) if x.from_ + 4 in photos else x for x in extra]
+        if cfg.get("sfx_variety", True):
+            extra = varied(extra, {publish(p): p for p in whoosh_files}, ctx.root, publish)
         timeline = timeline.model_copy(update={"audio": timeline.audio.model_copy(update={
             "sfx": sorted([*timeline.audio.sfx, *extra], key=lambda x: x.from_)})})
-        if cfg.get("transitions", True) and not simulacion.active(ctx):
-            timeline = timeline.model_copy(update={"transitions": key_cuts(timeline, [x.from_ + 4 for x in extra])})
         sfx = timeline.audio.sfx
     from . import editor
 

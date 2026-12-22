@@ -575,9 +575,11 @@ class FallbackItem(_Strict):
 
 
 class FallbackFile(_Strict):
+    _late = frozenset({'keepOwn'})
     slug: str
     items: list[FallbackItem]
     unresolved: dict[str, str] = Field(default_factory=dict)  # shot → why nothing worked
+    keepOwn: list[str] = Field(default_factory=list)          # …of those, looked repeated and nothing better: its own clip stays
 
 
 # --- Stage 8: timeline.json (Remotion props) ------------------------------------------
@@ -658,6 +660,7 @@ class QuoteClip(_Strict):
     afterSeconds: float                                      # the narration pauses after this voice second
     speaker: str
     role: str | None = None
+    language: str | None = None                              # what they speak ("en"); None: not known
     match: float | None = None                               # how closely the transcript matched the quote (0-1)
     subtitles: list[QuoteSubtitle] = Field(default_factory=list)
 
@@ -679,9 +682,10 @@ class ColdOpenFile(_Strict):
 
 
 class TimelineTransition(_Strict):
-    """A key cut: zoom punch or whip pan with motion blur, centred on the cut (from = cut - 6)."""
+    """A key cut, centred on the cut (from = cut - half): see timeline.key_cuts and remotion/components/CutMotion.tsx."""
 
-    kind: Literal["zoom", "whip", "black", "flash", "blur"]   # black / flash / blur: chosen in the editor
+    kind: Literal["zoom", "pull", "whip", "punch", "black", "flash", "blur"]
+    dir: Literal["left", "right", "up", "down"] | None = None      # whip only
     from_: int = Field(alias="from", ge=0)
     durationInFrames: int = Field(default=12, ge=2)
 

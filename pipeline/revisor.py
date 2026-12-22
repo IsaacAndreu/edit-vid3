@@ -50,6 +50,7 @@ PROBLEMS = {
     "roto": "Roto, negro o muy mala calidad",
     "texto_marca_agua": "Texto encima o marca de agua",
     "repetido": "Repetido",
+    "toma_repetida": "La misma toma muy seguida",
     "hueco_tapado": "Hueco tapado con el clip de otro plano",
 }
 # who chose a shot, from least to most deliberate: in a repeated pair the reviewer blames the least deliberate one
@@ -194,6 +195,31 @@ def repeats(items: list[dict[str, Any]], max_hamming: int = 6, already: set[str]
                     out[blamed["id"]] = f"repite el plano {kept['id']} (a los {_clock(kept['at'])}): {why}"
                 break
         seen.append(item)
+    return out
+
+
+def near_takes(items: list[dict[str, Any]], seconds: float, already: set[str]) -> dict[str, str]:
+    """shot id → proof: the same take (cropped, mirrored, another second of a fixed camera) as a shot at most `seconds`
+    before. Reported, never sent back: the fill-in already looked for something else. Two shots in a row playing one
+    source straight on are one action, not a repeat."""
+
+    from . import parecido
+
+    out: dict[str, str] = {}
+    seen: list[tuple[dict[str, Any], Any]] = []
+    for index, item in enumerate(items):
+        if not item.get("images") or item["id"] in already or item.get("source") == "generated":
+            continue
+        mine = parecido.signatures(item["images"])
+        base = item["id"].split("-")[0]
+        seen = [(e, s) for e, s in seen if item["at"] - e["at"] <= seconds]
+        for earlier, theirs in seen:
+            follows = (items[index - 1] is earlier and item.get("candidateId") and item["candidateId"] == earlier.get("candidateId")
+                       and None not in (item.get("start"), earlier.get("end")) and abs(item["start"] - earlier["end"]) < 0.6)
+            if earlier["id"].split("-")[0] != base and not follows and parecido.same_take(mine, theirs):
+                out[item["id"]] = f"la misma toma que el plano {earlier['id']} (a los {_clock(earlier['at'])})"
+                break
+        seen.append((item, mine))
     return out
 
 
@@ -493,8 +519,14 @@ def review(root: Path, slug: str, model: str | None = None, max_usd: float | Non
     for shot_id, why in repeats(items, already=set(flagged)).items():
         flagged.setdefault(shot_id, {"problem": "repetido", "evidence": why, "confidence": 1.0, "by": "medida"})
 
+    near = dict(ctx.section("repetidos") or {})
+    if near.get("activo", False):
+        for shot_id, why in near_takes(items, float(near.get("cerca_segundos", 45)), set(flagged)).items():
+            flagged.setdefault(shot_id, {"problem": "toma_repetida", "evidence": why, "confidence": 1.0, "by": "medida"})
+
     per_sheet = max(1, int(cfg.get("shots_per_sheet", 8)))
-    todo = [i for i in items if i["images"] and i["id"] not in flagged]
+    # the same take again is a note for you, not a reason to leave the shot unread: its picture may be wrong as well
+    todo = [i for i in items if i["images"] and flagged.get(i["id"], {}).get("problem") in (None, "toma_repetida")]
     for n, item in enumerate(todo, 1):
         item["n"] = n
     sheets = [todo[i:i + per_sheet] for i in range(0, len(todo), per_sheet)]
@@ -514,6 +546,8 @@ def review(root: Path, slug: str, model: str | None = None, max_usd: float | Non
                     entry = by_n.get(int(answer.get("n") or -1))
                     if entry is None or answer.get("verdict") != "wrong" or answer.get("problem") not in MODEL_TO_REASON:
                         continue
+                    if answer["problem"] == "cartoon_game" and entry.get("source") == "generated":
+                        continue                    # drawn on purpose, with its badge (pipeline/imagen_ia.py)
                     flagged[entry["id"]] = {"problem": MODEL_TO_REASON[answer["problem"]],
                                             "evidence": str(answer.get("evidence") or "").strip(),
                                             "confidence": round(float(answer.get("confidence") or 0), 2), "by": "modelo"}
@@ -624,6 +658,9 @@ def to_fix(result: dict[str, Any], cfg: dict[str, Any]) -> tuple[dict[str, dict[
 
     sure = float(cfg.get("min_confidence", 0.85))
     very_sure = float(cfg.get("min_confidence_sin_ideas", 0.95))
+    # revisor.min_confidence_no_tiene_que_ver (off): a clip that has nothing to do with the sentence goes back too
+    # outside the literal ideas — without it, in a channel planned without ideas nobody ever acted on that fault
+    unrelated = cfg.get("min_confidence_no_tiene_que_ver")
     wrong: dict[str, dict[str, Any]] = {}
     as_text: list[str] = []
     for row in result.get("flagged") or []:
@@ -641,6 +678,8 @@ def to_fix(result: dict[str, Any], cfg: dict[str, Any]) -> tuple[dict[str, dict[
             act = problem in OBJECTIVE and confidence >= very_sure
         else:
             act = False                                  # a title read aloud: nothing to fix
+        if unrelated is not None and problem == "no_tiene_que_ver" and kind in ("ambiente", None):
+            act = confidence >= float(unrelated)
         if act:
             wrong[row["id"].split("-")[0]] = {"reason": problem, "candidateId": row.get("candidateId"),
                                               "start": row.get("start"), "end": row.get("end"),

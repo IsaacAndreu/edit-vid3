@@ -125,6 +125,8 @@ def settings(ctx: RunContext) -> dict[str, Any]:
     out = {"enabled": bool(cfg.get("enabled", False)), "languages": [str(l) for l in cfg.get("languages", ["en"])],
            "voices": dict(cfg.get("voices") or {}), "existing": True, "since": 0.0,
            "channels": {str(k): str(v) for k, v in (cfg.get("channels") or {}).items() if v}}
+    if ctx.config.get("prueba"):               # a test copy (pipeline/prueba.py) never goes out, in any language
+        return {**out, "enabled": False, "languages": [], "offered": []}
     channel = str(ctx.config.get("canal") or "")
     studio = tts.dubbing_for(ctx.root, channel) if channel else {}
     if studio:

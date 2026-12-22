@@ -75,7 +75,8 @@ def parse_json_reply(text: str) -> Any:
     raise error
 
 
-TEXT_SECTIONS = ("planner", "factcheck", "guion", "atlas_guion")
+# creativo: what decides the click (ideas, titles, thumbnail texts, the hook's review); without a model, the planner's
+TEXT_SECTIONS = ("planner", "factcheck", "guion", "atlas_guion", "creativo")
 PROVIDER = ("model", "effort", "thinking", "claude_usd_per_mtok", "network_retries", "network_wait_seconds")
 
 

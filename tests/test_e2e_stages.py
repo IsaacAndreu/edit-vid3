@@ -866,6 +866,9 @@ def scenario_config(s: Scenario) -> dict[str, Any]:
                    **({"style": {"native-fails": "native"}.get(s.shorts, s.shorts)} if s.shorts != "off" else {})},
         "render": {"preset": "ultrafast", "crf": 32, "parallel": 4},
         "qa": {"review": True},
+        # on for every channel since 21-12: walked whole in «acepta» and «ideas»; the others keep to their own branch
+        # (it does the fill-in, the cold open and the edit a second time)
+        "revisor": {"enabled": s.name == "acepta"},
     }
     return _merge(config, s.extra)
 
@@ -885,7 +888,7 @@ def build_project(tmp: Path, s: Scenario) -> None:
     # the fake answers the OpenAI-compatible client (DeepSeek's): the text sections stay on it here, whatever model the
     # real config names (Claude since 26-11); this test walks the stages, not the provider
     base = yaml.safe_load((ROOT / "config.yaml").read_text("utf-8"))
-    for section in ("planner", "factcheck", "guion"):
+    for section in ("planner", "factcheck", "guion", "creativo"):
         base.setdefault(section, {})["model"] = "deepseek-flash"
     (tmp / "config.yaml").write_text(yaml.safe_dump(base, allow_unicode=True), encoding="utf-8")
     for name in ("canales", "formatos"):

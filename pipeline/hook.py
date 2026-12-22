@@ -122,7 +122,7 @@ def review(ctx: RunContext, title: str, script: str, sents: list[dict[str, Any]]
     minutes = round(len(script.split()) / float(cfg.get("words_per_second", 2.6)) / 60, 1)
     extra = ("\n\nLECCIONES DEL CANAL (de sus vídeos subidos; ✓ funcionó, ✗ no):\n" + "\n".join(f"- {x}" for x in learned)
              + f"\n\nDURACIÓN DEL GUION: ~{minutes} min") if learned else ""
-    result = complete_json(ctx, stage=STAGE, section="planner", max_tokens=3500, system=SYSTEM,
+    result = complete_json(ctx, stage=STAGE, section="creativo", max_tokens=3500, system=SYSTEM,
                            user=f"TÍTULO: {title}\n\nGUION:\n{listing}{extra}")
 
     def at(n: Any) -> float | None:

@@ -415,6 +415,16 @@ def read_package(path: Path) -> dict[str, Any]:
     return {"titles": titles, "description": description, "tags": tags}
 
 
+def generated_media(root: Path, slug: str) -> bool:
+    """The video shows pictures made with AI (its credits file counts them). Drawings count too: declaring one too
+    many costs nothing, a missing declaration can."""
+
+    try:
+        return "generada(s) con IA" in (root / "out" / slug / "creditos.txt").read_text("utf-8")
+    except OSError:
+        return False
+
+
 def metadata(root: Path, slug: str, cfg: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """(videos.insert body, channel) from out/<slug>/youtube.txt. Always private."""
 
@@ -436,7 +446,9 @@ def metadata(root: Path, slug: str, cfg: dict[str, Any]) -> tuple[dict[str, Any]
         "snippet": {"title": _clean(package["titles"][option - 1], 100), "description": _clean(package["description"], 4900),
                     "tags": tags, "categoryId": str(cfg.get("category_id") or "22"),
                     "defaultLanguage": language, "defaultAudioLanguage": language},
-        "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False},
+        "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
+                   # YouTube asks to declare generated pictures that could pass for real ones (support 14328491)
+                   **({"containsSyntheticMedia": True} if generated_media(root, slug) else {})},
     }
     return body, channel
 
@@ -556,7 +568,11 @@ def upload(root: Path, slug: str, *, http: Any = None, notify: Callable[[str], A
 
     from .context import safe_name
 
+    from . import prueba
+
     safe_name(slug)
+    if prueba.is_copy(root, slug):
+        raise UploadError(f"{slug}: es una copia de prueba, no se sube")
     out = root / "out" / slug
     video = out / "video-final.mp4"
     if not video.is_file() or (out / ".haciendo").is_file():
@@ -599,7 +615,7 @@ def upload(root: Path, slug: str, *, http: Any = None, notify: Callable[[str], A
             **({"held": True, "heldReason": held} if held else {}),
         }
         _write(out / MARKER, value)            # the video is on YouTube: written before anything else can fail
-        _count_upload(root)
+        _count_upload(root, now)
         note = ""
         thumbnail = thumbnail_file(root, slug)
         if thumbnail is not None:
@@ -713,7 +729,7 @@ def backlog(root: Path, channel: str, cfg: dict[str, Any] | None = None) -> list
     after the channel was authorized (``backlog_all: true`` = every one): a channel with years of videos uploaded by
     hand and never marked must not send them all again."""
 
-    from . import housekeeping
+    from . import housekeeping, prueba
 
     cfg = cfg or settings(root, channel)
     since = None if cfg.get("backlog_all") else _when(_read(token_path(root, channel)).get("authorizedAt"))
@@ -727,7 +743,7 @@ def backlog(root: Path, channel: str, cfg: dict[str, Any] | None = None) -> list
             continue
         if since is not None and video.stat().st_mtime < since.timestamp():
             continue
-        if channel_of(root, slug) != channel:
+        if channel_of(root, slug) != channel or prueba.is_copy(root, slug):
             continue
         rows.append((not is_trend(root, slug), video.stat().st_mtime, slug))
     return [slug for *_rest, slug in sorted(rows)]

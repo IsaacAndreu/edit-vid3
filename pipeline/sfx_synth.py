@@ -19,6 +19,8 @@ in), `flip` (a page turning), `tape`, `stamp`.
 
 from __future__ import annotations
 
+import os
+import subprocess
 import wave
 from pathlib import Path
 
@@ -183,6 +185,18 @@ def impact() -> np.ndarray:
     return _norm(boom + crack + tail)
 
 
+def reveal_hit() -> np.ndarray:
+    """The hit after a silence: a deep fall (90 → 38 Hz) with a short crack on top and a long tail."""
+
+    s = 1.9
+    t = _t(s)
+    deep = _sine(38 + 52 * np.exp(-t / 0.09), s) * np.exp(-t / 0.7)
+    body = _sine(110 * (1 + 0.6 * np.exp(-t / 0.03)), s) * np.exp(-t / 0.16) * 0.5   # what a phone speaker can play
+    crack = _bandpass(_noise(s, 31), 1800, 1.1) * np.exp(-t / 0.035) * 0.7
+    tail = _lowpass(_noise(s, 32), 420) * np.exp(-t / 0.6) * 0.45
+    return _norm(deep + body + crack + tail)
+
+
 def riser() -> np.ndarray:
     s = 1.6
     t = _t(s)
@@ -289,7 +303,7 @@ SOUNDS = {
     "swipe": lambda: whoosh(2500, 7000, 0.16, 6), "glitch": glitch, "scan": scan, "thud": lambda: thud(), "impact": impact,
     "riser": riser, "shutter": shutter, "slap": slap, "buzz": buzz, "ping": ping, "heartbeat": heartbeat, "knock": knock,
     "marker": lambda: marker(), "scribble": scribble, "paper": paper, "flip": flip, "tape": tape, "stamp": stamp,
-    "typing": typing,
+    "typing": typing, "golpe-revelacion": reveal_hit,
 }
 
 
@@ -309,6 +323,24 @@ def path(root: Path, name: str) -> Path:
     target = root / "cache" / "sfx" / f"v{VERSION}" / f"{name}.wav"
     if not target.is_file():
         write(target, SOUNDS[name]())
+    return target
+
+
+def shifted(root: Path, source: Path, semitones: float) -> Path:
+    """The same recording `semitones` higher or lower (played faster or slower), in cache/sfx/tono/. Its name keeps the
+    original's, which says what kind of sound it is (whoosh, impact, pop) to the shake and the editor."""
+
+    if not semitones:
+        return source
+    stamp = source.stat()
+    target = root / "cache" / "sfx" / "tono" / f"{source.stem}_{semitones:+g}_{stamp.st_size}.wav"
+    if not target.is_file():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f"{target.stem}.{os.getpid()}.tmp.wav")
+        rate = round(SR * 2 ** (semitones / 12))
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(source), "-af",
+                        f"aresample={SR},asetrate={rate},aresample={SR}", str(tmp)], check=True, capture_output=True)
+        tmp.replace(target)
     return target
 
 

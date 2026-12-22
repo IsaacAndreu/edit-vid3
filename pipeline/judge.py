@@ -424,8 +424,9 @@ def used_elsewhere(ctx: RunContext) -> dict[str, list[tuple[float | None, float 
         registry = json.loads(path.read_text("utf-8"))
     except (OSError, ValueError):
         return out
+    twin = str((ctx.config.get("prueba") or {}).get("de") or "")     # a test copy may use what its original used
     for slug, entries in registry.items():
-        if slug == ctx.slug:
+        if slug in (ctx.slug, twin):
             continue
         for cid, start, end in entries:
             out.setdefault(cid, []).append((start, end))
@@ -443,6 +444,9 @@ def seen_elsewhere(option: Option, elsewhere: dict[str, list[tuple[float | None,
 
 def register_used(ctx: RunContext, rows: list[dict[str, Any]]) -> None:
     """Record this video's on-screen sources so later videos of the channel avoid them."""
+
+    if ctx.config.get("prueba"):             # a test copy (pipeline/prueba.py) is never published: its clips stay free
+        return
 
     path = ctx.cache_dir / USED_REGISTRY
     try:

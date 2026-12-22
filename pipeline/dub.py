@@ -344,7 +344,7 @@ def screen_texts(timeline: dict[str, Any]) -> dict[str, str]:
     return texts
 
 
-SKIP = {"src", "kind", "source", "credit", "type", "chart", "layout", "better", "query", "year", "id", "person", "style", "author", "platform"}
+SKIP = {"src", "kind", "source", "credit", "type", "chart", "layout", "better", "query", "year", "id", "person", "style", "author", "platform", "voiceLanguage"}
 
 
 # a simulation shot (pipeline/simulacion.py): only what is read on screen is translated — never the names the
@@ -487,6 +487,15 @@ def sat_credits(timeline: dict[str, Any], lang: str) -> None:
         g = group.get("graphic")
         if isinstance(g, dict) and g.get("type") == "atlas" and isinstance(g.get("sat"), dict) and g["sat"].get("credit"):
             g["sat"]["credit"] = SAT_CREDIT.get(lang[:2], SAT_CREDIT["en"])
+
+
+def quote_subtitles(timeline: dict[str, Any], lang: str) -> None:
+    """A real statement keeps its own voice in every version: subtitled unless it already is in this one's language."""
+
+    for group in timeline["groups"]:
+        g = group.get("graphic")
+        if isinstance(g, dict) and g.get("type") == "quote" and "subtitled" in g:
+            g["subtitled"] = g.get("voiceLanguage") != lang[:2].lower()
 
 
 def apply_texts(timeline: dict[str, Any], texts: dict[str, str]) -> None:
@@ -774,6 +783,7 @@ def run(ctx: RunContext) -> None:
                                         user=json.dumps(batch, ensure_ascii=False)).get("texts", {}))
     apply_texts(timeline, {k: str(v) for k, v in translated.items() if k in texts and str(v).strip()})
     sat_credits(timeline, lang)
+    quote_subtitles(timeline, lang)
     if not (ctx.materials_dir / "titulo.txt").is_file():
         (ctx.materials_dir / "titulo.txt").write_text(timeline["title"] + "\n", encoding="utf-8")
     Timeline.model_validate(timeline)

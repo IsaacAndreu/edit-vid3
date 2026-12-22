@@ -38,7 +38,7 @@ from .material import chosen_material
 from .judge import (LETTERS, call_judge, contact_sheet, is_repeat, overused, own_event, ranked, seen_elsewhere, source_cap,
                     source_lines,
                     surrounding, used_elsewhere)
-from . import tope
+from . import imagen_ia, parecido, tope
 from .schemas import (
     Candidate,
     FallbackFile,
@@ -142,6 +142,10 @@ def inputs(ctx: RunContext) -> list:
             ctx.work_dir / "people.json"] + [p for p in (revision, auto) if p.is_file()]
 
 
+LOOKS_LIKE = "repite la imagen de"            # nearly the same frame, anywhere in the video
+SAME_TAKE = "repite la toma"                  # the same take within `repetidos.cerca_segundos` (pipeline/parecido.py)
+
+
 def run(ctx: RunContext) -> None:
     cfg = ctx.section("fallback")
     started = time.monotonic()
@@ -162,7 +166,32 @@ def run(ctx: RunContext) -> None:
     max_hamming = int(ctx.section("judge").get("max_phash_distance", 6))
     # fallback.repeat_frames (off: the look-alikes it sends back are searched again): two frames of every clip, at 30 %
     # and 70 %, compared like the revisor does — the middle frame alone missed half of newgym3-ideas2's «Repetido»
-    repeat_frames = bool(cfg.get("repeat_frames", False))
+    # `repetidos` is a section of its own (not in this stage's fingerprint): a video half made is not redone for it
+    again = dict(ctx.section("repetidos") or {})
+    repeat_frames = bool(cfg.get("repeat_frames", False) or again.get("activo", False))
+    near_seconds = float(again.get("cerca_segundos", 45)) if again.get("activo", False) else 0.0
+    near_left = int(again.get("max_cambios", 20))         # each one sent back is searched again: a ceiling per video
+    takes: list[tuple[str, float, Any]] = []              # (shot, its second, the signatures of its clip)
+
+    def take_near(shot_id: str, mine: Any, skip: str | None = None) -> str | None:
+        """The shot within `repetidos.cerca_segundos` that shows this same take (cropped, mirrored, another logo or
+        another second of a fixed camera): what a viewer sees as «that picture again»."""
+
+        at = shots[shot_id].start
+        base = shot_id.split("-")[0]
+        return next((sid for sid, other_at, other in list(takes) if sid.split("-")[0] != base and sid != skip
+                     and abs(other_at - at) <= near_seconds and parecido.same_take(mine, other)), None)
+
+    def runs_on(shot_id: str, twin: str) -> bool:
+        """One action running across the cut (judge.continuation): the seconds right after the twin's, side by side."""
+
+        mine, other = selections.get(shot_id), selections.get(twin)
+        ids = list(shots)
+        return bool(mine and other and mine.candidateId and mine.candidateId == other.candidateId
+                    and mine.start is not None and other.end is not None
+                    and abs(ids.index(shot_id) - ids.index(twin)) == 1
+                    and abs(mine.start - (other.start + shots[twin].duration)) < 0.6)
+
     frames = (lambda path, kind: det.clip_dhashes(str(path), kind)) if repeat_frames else (lambda path, kind: [])
 
     # The judge compares fragments before download; different uploads of the same broadcast can
@@ -179,11 +208,21 @@ def run(ctx: RunContext) -> None:
         twin = next((sid for sid, other in seen if det.hamming(h, other) <= max_hamming), None) or next(
             (sid for sid, other in seen_frames if sid.split("-")[0] != media.shotId.split("-")[0]
              and det.near_frames(mine, other)), None)
+        signature = parecido.of_clip(ctx.root / media.path, media.kind) if near_seconds and media.shotId in shots else []
+        same = take_near(media.shotId, signature) if signature and not twin and near_left > 0 else None
+        if same and runs_on(media.shotId, same):
+            same = None
         chosen_by_hand = getattr(selections.get(media.shotId), "decidedBy", None) == "editor"
         if twin and not chosen_by_hand:                  # what you pick in the editor stays, repeated or not
             done.discard(media.shotId)
-            pending[media.shotId] = f"repite la imagen de {twin}"
+            pending[media.shotId] = f"{LOOKS_LIKE} {twin}"
+        elif same and not chosen_by_hand:
+            near_left -= 1
+            done.discard(media.shotId)
+            pending[media.shotId] = f"{SAME_TAKE} de {same}, muy cerca"
         else:
+            if signature:
+                takes.append((media.shotId, shots[media.shotId].start, signature))
             seen.append((media.shotId, h))
             seen_frames.append((media.shotId, mine))
 
@@ -310,8 +349,17 @@ def run(ctx: RunContext) -> None:
             if h := _frame_hash(ctx.root / old.path, old.kind):
                 on_screen.append(h)
             frames_on_screen.extend(frames(ctx.root / old.path, old.kind))
+            if near_seconds and old.source != "generated":
+                takes.append((shot_id, shot.start, parecido.of_clip(ctx.root / old.path, old.kind)))
             continue
         todo.append((shot_id, reason))
+
+    # drawn scenes (pipeline/imagen_ia.py), with the ones kept from an earlier pass counted
+    drawings = imagen_ia.Allowance(dict(ctx.section("imagen_ia") or {}),
+                                   [shots[i.shotId].start for i in items if i.source == "generated"])
+    if drawings.active and real_people and not ctx.env("OPENAI_API_KEY", required=False):
+        drawings.active = False
+        print("   Imágenes con IA: sin OPENAI_API_KEY, no se dibuja ninguna")
 
     # The pending shots at once (`fallback.parallel`): almost all the time is waiting on YouTube, the web and the
     # vision judge. What must stay in order is guarded: taking a clip (nothing twice on screen) and the identity
@@ -424,6 +472,8 @@ def run(ctx: RunContext) -> None:
                     continue
         return candidate_index.get(candidate_id)
 
+    from .budget import BudgetReached, VideoOverBudget
+
     def resolve(shot_id: str, reason: str) -> tuple[FallbackItem | None, list[str]]:
         nonlocal clip
         shot = shots[shot_id]
@@ -438,6 +488,9 @@ def run(ctx: RunContext) -> None:
         same_idea = {s.id for s in story.shots if shot.idea is not None and s.idea is not None
                      and s.idea.id == shot.idea.id}          # its own idea's uses of a source do not count
         # bloque 2.7: in the first seconds of a video planned by ideas nothing goes on screen unseen by the judge
+        # its own clip was right, only seen a moment ago: what replaces it must have the judge's yes (never unseen filler,
+        # stock or a drawing); without that it keeps its clip (keepOwn)
+        only_better = reason.startswith(SAME_TAKE)
         in_hook = idea_kind is not None and shot.start < float(judge_cfg.get("hook_seconds", 30))
         # bloque 2.4 (fallback.concept_stock, off): an ambient idea with no image of its own may take faceless concept
         # stock (hands, objects, places) written by the planner, always shown to the judge first
@@ -513,7 +566,11 @@ def run(ctx: RunContext) -> None:
                         if max_strikes and strikes[c.id] == max_strikes:
                             print(f"   {c.id}: descartado para el resto del vídeo ({why[:80]})")
                     continue
+                mine = parecido.of_clip(ctx.root / media.path, media.kind) if near_seconds else []
                 with claim:                    # another shot may have taken the same picture meanwhile
+                    if mine and (twin := take_near(shot_id, mine, exempt)):
+                        tried.append(f"{c.id}: misma toma que {twin}, muy cerca")
+                        continue               # not `dead`: in another part of the video it is fine
                     if looks_used(ctx.root / media.path, media.kind):
                         tried.append(f"{c.id}: ya está en pantalla")
                         continue
@@ -530,6 +587,8 @@ def run(ctx: RunContext) -> None:
                         on_screen.append(h)
                     frames_on_screen.extend(frames(ctx.root / media.path, media.kind))
                     committed.add(shot_id)
+                    if mine:
+                        takes.append((shot_id, shot.start, mine))
                 return FallbackItem(
                     shotId=shot_id, reason=reason, method=method, kind=media.kind, path=media.path,
                     source=c.source, candidateId=c.id, url=c.url, start=media.start, end=media.end,
@@ -581,7 +640,7 @@ def run(ctx: RunContext) -> None:
         # 1a'. An ambient idea (planner.ideas, bloque 2.3): the clip of the shot next to it in the same idea runs on
         # (its following seconds, after a short jump so the two never make one excerpt over 5 s) — the same moment,
         # chosen by the judge for this very idea — before any other source.
-        if item is None and idea_kind == "ambiente":
+        if item is None and idea_kind == "ambiente" and not only_better:
             options, neighbour_candidates, continued = neighbour_option(story.shots, shot, used, needed, known_candidate,
                                                                         cap=tope.seconds(ctx))
             item = vet_and_materialise(options, neighbour_candidates, "neighbour", vet=False, judged=True,
@@ -650,6 +709,8 @@ def run(ctx: RunContext) -> None:
             # another unused moment of the protagonist's own footage, as documentary channels do over narration,
             # rather than a text card. The identity check still applies; the judge does not (it would want the
             # exact scene again).
+            if only_better:
+                return item
             literal = shot.idea is not None and shot.idea.kind == "literal"
 
             def photo_of(person: str) -> FallbackItem | None:
@@ -704,7 +765,7 @@ def run(ctx: RunContext) -> None:
 
         # 2. Pexels (video, then photo), picked by CLIP — for a video about a person only when nothing of
         # them is left at all: anonymous stock is exactly what that format avoids.
-        if (item is None and cfg.get("pexels", True) and ctx.env("PEXELS_API_KEY", required=False)
+        if (item is None and not only_better and cfg.get("pexels", True) and ctx.env("PEXELS_API_KEY", required=False)
                 and not (in_hook and not cfg.get("judge_pexels", False) and not concept)   # unjudged stock: never in the hook
                 and (not real_people or cfg.get("pexels_for_person", True) or concept)):
             with models_lock:
@@ -782,11 +843,25 @@ def run(ctx: RunContext) -> None:
             item = protagonist_steps(item, judged=False)          # as always: after the stock
 
         # 3. Generated image — the last resort, never for a video about a real person.
-        if item is None and cfg.get("generate", True) and not real_people:
+        if item is None and cfg.get("generate", True) and not real_people and not only_better:
             try:
                 item = _generate(ctx, shot, reason, digest, out_dir, lut, cfg)
             except Exception as error:
                 tried.append(f"generada: {str(error)[:120]}")
+        # 3b. …which gets a plain drawing instead (imagen_ia), before the edit lends it a clip already on screen. Not for
+        # a second look at a take of its own (it keeps its clip) nor for a concrete moment that did happen on camera.
+        if (item is None and cfg.get("generate", True) and real_people and shot.broll and not shot.broll.moment
+                and not only_better and drawings.take(shot.start)):
+            try:
+                item = _generate(ctx, shot, reason, digest, out_dir, lut, cfg, drawn=imagen_ia.prompt(
+                    shot, [*names, *(e for e in shot.broll.entities if looks_like_person(e))],
+                    str((ctx.section("imagen_ia") or {}).get("estilo") or "")))
+            except (BudgetReached, VideoOverBudget):
+                raise
+            except Exception as error:            # never the video's problem: without it the shot is as it was before
+                drawings.give_back(shot.start)
+                print(f"   {shot_id}: imagen con IA no disponible ({type(error).__name__})")
+                tried.append("imagen con IA: no disponible")
 
         if item is not None and shot_id not in committed:      # Pexels / generated: taken here
             with claim:
@@ -798,7 +873,7 @@ def run(ctx: RunContext) -> None:
             print(f"   {shot_id}: {item.method} ({item.source}){' — ' + item.credit if item.credit else ''}")
         return item, tried
 
-    from .budget import BudgetReached, VideoOverBudget, guard
+    from .budget import guard
 
     def safely(job: tuple[str, str]) -> tuple[FallbackItem | None, list[str]]:
         try:
@@ -828,7 +903,18 @@ def run(ctx: RunContext) -> None:
     items.sort(key=lambda i: order.index(i.shotId) if i.shotId in order else len(order))
 
     youtube.close()
-    ctx.write_json(OUTPUT, FallbackFile(slug=ctx.slug, items=items, unresolved=unresolved).model_dump(exclude_none=True))
+    # A clip sent back only for looking like another and with nothing better: its own clip, not one lent by the edit
+    # (which is a copy of a neighbour for certain). Right beside its double, the edit may still do better.
+    keep_own = [sid for sid in unresolved if near_seconds and (
+        pending[sid].startswith(SAME_TAKE) or (pending[sid].startswith(LOOKS_LIKE) and (
+            twin := pending[sid].removeprefix(LOOKS_LIKE).strip()) in shots
+            and abs(shots[twin].start - shots[sid].start) > near_seconds))]
+    ctx.write_json(OUTPUT, FallbackFile(slug=ctx.slug, items=items, unresolved=unresolved,
+                                        keepOwn=keep_own).model_dump(exclude_none=True))
+    if near_seconds:
+        sent = [sid for sid, why in pending.items() if why.startswith((SAME_TAKE, LOOKS_LIKE))]
+        print(f"   Repetidos: {len(sent)} planos repetían imagen · {len([s for s in sent if s not in unresolved])} cambiados · "
+              f"{len(keep_own)} se quedan con su clip (no había nada mejor)")
     methods: dict[str, int] = {}
     for item in items:
         methods[item.method] = methods.get(item.method, 0) + 1
@@ -1109,7 +1195,7 @@ def _frame_hash(path: Path, kind: str) -> str | None:
 
 
 def _generate(ctx: RunContext, shot: Shot, reason: str, digest: str, out_dir: Path, lut: Path | None,
-              cfg: dict[str, Any], illustration: bool = False) -> FallbackItem:
+              cfg: dict[str, Any], illustration: bool = False, drawn: str | None = None) -> FallbackItem:
     """A generated still. `illustration`: a scene that never happened ("¿y si…?"), drawn as cinematic concept
     art — never a fake photo — and with no recognisable real person."""
 
@@ -1117,7 +1203,9 @@ def _generate(ctx: RunContext, shot: Shot, reason: str, digest: str, out_dir: Pa
 
     model = str(cfg.get("image_model", "gpt-image-2"))
     context = str(ctx.read_json("shots.json").get("context") or "")
-    if illustration:
+    if drawn:                                 # pipeline/imagen_ia.py wrote it whole
+        prompt = drawn
+    elif illustration:
         scene = (shot.broll.event or "").strip()
         scene = scene[len("WHAT IF"):].strip(" :,-") if scene.upper().startswith("WHAT IF") else scene
         prompt = (

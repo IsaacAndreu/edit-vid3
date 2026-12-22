@@ -5,13 +5,14 @@ import { condensedFamily, fontFamily, theme } from '../../theme';
 
 /**
  * Over a real statement (their own clip, their own voice): who is speaking in a name card at the lower left for the
- * first seconds, and what they say in Spanish as subtitles in the brand's accent colour along the bottom.
+ * first seconds, and what they say, when it is in another
+ * language than the video, as subtitles in the brand's accent colour along the bottom.
  */
 export const QuoteOverlay: FC<{ graphic: QuoteGraphic; durationInFrames: number }> = ({ graphic, durationInFrames }) => {
   const frame = useCurrentFrame();
   const card = interpolate(frame, [4, 12, Math.min(durationInFrames - 6, 105), Math.min(durationInFrames, 115)], [0, 1, 1, 0], {
     extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  const line = (graphic.lines ?? []).find((l) => l.from <= frame && frame < l.to);
+  const line = graphic.subtitled === false ? undefined : (graphic.lines ?? []).find((l) => l.from <= frame && frame < l.to);
   return (
     <AbsoluteFill style={{ pointerEvents: 'none' }}>
       <div style={{

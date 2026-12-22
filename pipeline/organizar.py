@@ -233,6 +233,14 @@ Reglas de retención (todo el vídeo, no solo el arranque):
 - Las explicaciones largas (contexto, antecedentes, cifras de fondo) van en la segunda mitad, nunca en los 3 primeros
   minutos.
 - Ningún momento muerto: cada frase añade algo nuevo.
+- Una sola cosa concreta queda a medias en los primeros 30 segundos (lo que alguien dijo al oído, lo que había en una
+  carta, quién lo delató) y se resuelve en el último minuto. Una, no varias, y siempre resuelta.
+- Cada cifra importante se traduce enseguida a algo que se pueda sentir: en qué puesto quedaría, cuánto tarda una persona
+  normal, a cuánto equivale en algo de casa. Una cifra sin comparación no se recuerda.
+- Relevo: dos o tres veces la voz deja la frase a punto y la termina el protagonista con sus palabras reales, en su propio
+  párrafo y entre comillas («Cuando le preguntaron si dolía, contestó:» y la cita). Solo citas que existan; si no estás
+  seguro de las palabras exactas, [COMPROBAR].
+- Justo antes de la mayor revelación, una frase muy corta y sola en su párrafo.
 - Nunca anuncies el final («para terminar», «por último», «en resumen») salvo para crear expectación por el desenlace.
 """.strip()
 ABRUPT_END = "- Cierra en seco tras la resolución: una sola frase final que lleve al siguiente vídeo, sin resumen ni despedida."
@@ -434,7 +442,7 @@ def draft_script(root: Path, channel: str, idea: dict[str, Any]) -> dict[str, An
         [title, str(idea.get("note") or ""), str(idea.get("angle") or ""), " ".join(idea.get("outline") or [])]))
     if existing:                                 # what can already be shown: the script leans on it
         brief.append(existing)
-    # guion.model (off): the drafts with another model than the planner's — claude-opus-5-5 writes them with Claude
+    # guion.model: the drafts with another model than the planner's
     section = "guion" if ctx.section("guion").get("model") else "planner"
     result = complete_json(ctx, stage="guiones", section=section, system=draft_system(ctx), user="\n\n".join(brief),
                            max_tokens=max(9000, int(words * 2.4)), use_cache=False)       # long documentaries too
@@ -514,7 +522,7 @@ def similar_ideas(root: Path, slug: str, count: int = 5, refresh: bool = False) 
     channel = next((v["channel"] for v in agenda.videos(root) if v["slug"] == slug), "")
     done = [v["title"] or v["slug"] for v in agenda.videos(root) if v["channel"] == channel]
     format_name = str(ctx.config.get("format") or "")
-    result = complete_json(ctx, stage="ideas", section="planner", max_tokens=1200, use_cache=False,
+    result = complete_json(ctx, stage="ideas", section="creativo", max_tokens=1200, use_cache=False,
                            system=SIMILAR_SYSTEM.replace("{count}", str(count)),
                            user=f"VÍDEO QUE FUNCIONÓ: {title}\nFORMATO: {format_name or '(el del canal)'}\n\nARRANQUE DEL GUION:\n{script}"
                                 f"\n\nTEMAS YA HECHOS (no repetir):\n" + "\n".join(f"- {t}" for t in done[-80:]))

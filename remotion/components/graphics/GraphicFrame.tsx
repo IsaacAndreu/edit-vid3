@@ -107,8 +107,45 @@ const Tech: FC<{ durationInFrames: number; seed: string; children: ReactNode }> 
   );
 };
 
+/** fluido: a disc opens from the centre in the two brand colours and the graphic comes in inside it, the camera never
+ * stops, and two diagonal bands of colour carry it away. Over the footage (`over`), only the camera. */
+const Fluido: FC<{ durationInFrames: number; over?: boolean; children: ReactNode }> = ({ durationInFrames, over, children }) => {
+  const frame = useCurrentFrame();
+  const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+  const push = 1 + 0.025 * (frame / Math.max(1, durationInFrames));
+  if (over) return <AbsoluteFill style={{ transform: `scale(${push})` }}>{children}</AbsoluteFill>;
+  // radii as a share of the half diagonal; each disc a few frames behind the one before
+  const open = (from: number) => interpolate(frame, [from, from + 13], [0, 104], { ...clamp, easing: Easing.inOut(Easing.cubic) });
+  const [first, second, third] = [open(-3), open(0), open(4)];
+  const settle = interpolate(frame, [4, 24], [1.14, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  const start = durationInFrames - 13;
+  const band = (delay: number) => interpolate(frame, [start + delay, start + delay + 9], [-4, 104], { ...clamp, easing: Easing.inOut(Easing.quad) });
+  const [lead, mid, tail] = [band(0), band(2), band(4)];
+  const leaving = frame >= start;
+  const ring = (inner: number, outer: number, color: string) =>
+    `radial-gradient(circle farthest-corner at 50% 50%, transparent ${inner}%, ${color} ${inner + 0.15}%, ${color} ${outer}%, transparent ${outer + 0.15}%)`;
+  const stripe = (from: number, to: number, color: string) =>
+    `linear-gradient(20deg, transparent ${from}%, ${color} ${from + 0.1}%, ${color} ${to}%, transparent ${to + 0.1}%)`;
+  const mask = leaving
+    ? `linear-gradient(20deg, transparent ${lead}%, #000 ${lead + 0.1}%)`
+    : third < 104 ? `radial-gradient(circle farthest-corner at 50% 50%, #000 ${third}%, transparent ${third + 0.15}%)` : undefined;
+  return (
+    <AbsoluteFill>
+      <AbsoluteFill style={{ maskImage: mask, WebkitMaskImage: mask }}>
+        <AbsoluteFill style={{ transform: `scale(${settle * push})` }}>{children}</AbsoluteFill>
+      </AbsoluteFill>
+      {third < 104 ? (
+        <AbsoluteFill style={{ backgroundImage: `${ring(third, second, theme.accent)}, ${ring(second, first, theme.accent2)}` }} />
+      ) : null}
+      {leaving ? (
+        <AbsoluteFill style={{ backgroundImage: `${stripe(mid, lead, theme.accent)}, ${stripe(tail, mid, theme.accent2)}` }} />
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
 /** The channel's way of bringing a graphic in and out (brand.motion), around any graphic. */
-export const GraphicFrame: FC<{ durationInFrames: number; seed: string; children: ReactNode }> = ({ durationInFrames, seed, children }) => {
+export const GraphicFrame: FC<{ durationInFrames: number; seed: string; over?: boolean; children: ReactNode }> = ({ durationInFrames, seed, over, children }) => {
   switch (theme.motion) {
     case 'sport':
       return <Sport durationInFrames={durationInFrames} seed={seed}>{children}</Sport>;
@@ -116,6 +153,8 @@ export const GraphicFrame: FC<{ durationInFrames: number; seed: string; children
       return <Editorial durationInFrames={durationInFrames}>{children}</Editorial>;
     case 'tech':
       return <Tech durationInFrames={durationInFrames} seed={seed}>{children}</Tech>;
+    case 'fluido':
+      return <Fluido durationInFrames={durationInFrames} over={over}>{children}</Fluido>;
     default:
       return <>{children}</>;
   }

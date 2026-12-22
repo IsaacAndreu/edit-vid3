@@ -728,7 +728,7 @@ async function videoPage(slug) {
     ${v.published ? '<div id="whyBox"></div>' : ""}
     <div class="tabs">${Object.entries(docs).map(([k, [name]]) => `<button class="${k === tab ? "on" : ""}" onclick="tab=${jsq(k)};window.tabPicked=1;route()">${name}</button>`).join("")}</div>
     <div class="card">${body}</div></div>
-    <aside class="vside">${v.hasVideo ? doing : ""}${ytView}<div class="row" id="pilotBox"></div><div id="pilotReport"></div>${titles}${thumbs}${shorts}</aside></div>`);
+    <aside class="vside">${v.hasVideo ? doing : ""}${ytView}<div class="row" id="testBox"></div><div id="testReport"></div><div class="row" id="pilotBox"></div><div id="pilotReport"></div>${titles}${thumbs}${shorts}</aside></div>`);
   window.mclipTags = {};
   window.mclipZone = tab === "material" && $("#mclips") ? wireDrop("mclips", {multiple: true, render: (f, i) =>
     `<input class="tags" id="mclip-tag-${i}" data-name="${esc(f.name)}" placeholder="Qué se ve: «Vice Beach de noche, persecución»"
@@ -751,6 +751,7 @@ async function videoPage(slug) {
     const box = $("#repBox");
     if (!box) return;
     const r = await api(`/api/video/${encodeURIComponent(slug)}/repeticion`);
+    if (r.copy) return fill(box, "");
     const mark = {ok: vMark("t-ok", "check", "Bien"), warn: vMark("t-warn", "alert", "Aviso"), skip: vMark("muted", "minus", "No se comprueba")};
     fill(box, `<h2>Riesgo de repetición: <span class="${{bajo: "t-ok", medio: "t-warn", alto: "t-bad"}[r.risk]}">${{bajo: "bajo", medio: "medio", alto: "alto"}[r.risk]}</span></h2>
       <div class="card small"><div class="muted mb-2">YouTube no castiga la voz de IA sino los vídeos que parecen copias unos de otros
@@ -864,6 +865,7 @@ async function videoPage(slug) {
   };
   const logBox = $("#log"); if (logBox) logBox.scrollTop = logBox.scrollHeight;
   pilotBox(v.slug, v);
+  testBox(v.slug, v);
   if (v.status === "haciendo") schedule(() => { apiCache.clear(); route(); }, 10000);
 }
 document.addEventListener("click", (e) => { if (!e.target.closest(".more")) document.querySelectorAll(".more.open").forEach((m) => m.classList.remove("open")); });
@@ -880,6 +882,37 @@ async function pilotBox(slug, v) {
   } else if (!p.others.length && !v.stagesDone) {
     fill(box, `<button title="Solo este vídeo buscará por escenas; el resto sigue igual" onclick="startPilot(${jsq(slug)}, ${esc(JSON.stringify(p.references))})">${icon("flask")} Hacer de piloto por escenas</button>`);
   }
+}
+// «Copia de prueba»: the same script and voice made again with today's engine, next to the original
+async function testBox(slug, v) {
+  const box = $("#testBox"); if (!box) return;
+  const p = await api(`/api/video/${encodeURIComponent(slug)}/prueba`).catch(() => null); if (!p) return;
+  if (p.of) {
+    fill(box, `<span class="pill">${icon("flask")} Copia de prueba de <a href="#/video/${encodeURIComponent(p.of)}">${esc(p.of)}</a> · no se sube</span>
+      ${!p.done ? "" : p.job.running ? "<span>Comparando…</span>" : `<button onclick="testCompare(${jsq(slug)})">Comparar con el original</button>`}
+      ${p.job.failed ? `<div class="notice">No se pudo comparar: ${esc(p.job.log.trim().split("\n").pop())}</div>` : ""}`);
+    if (p.report) showTest(p.report);
+    if (p.job.running) setTimeout(() => { if ($("#testBox") === box) testBox(slug, v); }, 5000);
+  } else if (p.copy) {
+    fill(box, `<a href="#/video/${encodeURIComponent(p.copy)}">${icon("flask")} Ver su copia de prueba</a>`);
+  } else if (v.status === "hecho") {
+    fill(box, `<button title="Mismo guion y voz, con el motor de hoy" onclick="testCopy(${jsq(slug)})">${icon("flask")} Copia de prueba</button>`);
+  }
+}
+window.testCopy = async (slug) => {
+  if (!await ask("Se montará otra vez este vídeo, con el mismo guion y la misma voz, para compararlos. Cuesta lo mismo que un vídeo sin la voz. No se sube a YouTube.", {ok: "Hacer la copia"})) return;
+  try { const r = await post(`/api/video/${encodeURIComponent(slug)}/prueba`); toast(`${r.video} está en la cola`, "ok"); route(); } catch (e) { oops(e); }
+};
+window.testCompare = async (slug) => {
+  try { await post(`/api/video/${encodeURIComponent(slug)}/prueba`, {report: true}); setTimeout(route, 800); } catch (e) { oops(e); }
+};
+function showTest(r) {
+  const show = (x) => x == null ? "—" : String(x).replace(".", ",");
+  fill($("#testReport"), `<div class="card"><b>Motor nuevo frente al original</b>
+    <div class="scroll-x mt-2"><table><tr><th></th><th>Original</th><th>Nuevo</th><th></th></tr>
+    ${r.rows.map((x) => `<tr><td>${esc(x.label)}</td><td>${show(x.original)}</td><td><b>${show(x.copy)}</b></td><td>${x.better == null ? "" : x.better ? vMark("t-ok", "check", "Mejor") : vMark("t-warn", "alert", "Peor")}</td></tr>`).join("")}
+    <tr><td>Gasto apuntado</td><td>${show(r.usd.original)} $</td><td>${show(r.usd.copy)} $</td><td></td></tr></table></div>
+    ${r.notes.map((p) => `<div class="notice">${esc(p)}</div>`).join("")}</div>`);
 }
 window.startPilot = async (slug, refs) => {
   const ref = await askText("Vídeo ya hecho de referencia, de tema y complejidad parecidos (escribe su nombre o elígelo de la lista):", "", {options: refs.slice(-15), ok: "Activar piloto"});

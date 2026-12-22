@@ -80,7 +80,7 @@ export const condensedFamily = "var(--ev-display, 'Oswald')";
 export const monoFamily = "var(--ev-mono, 'JetBrains Mono')";
 
 /** Motion packs: type and the way graphics come in and out, per channel (brand.motion). */
-export type Motion = 'clean' | 'sport' | 'editorial' | 'tech';
+export type Motion = 'clean' | 'sport' | 'editorial' | 'tech' | 'fluido';
 export const PACKS: Record<Motion, { body: string; title: string; display: string; mono: string; titleItalic: boolean; titleUpper: boolean }> = {
   clean: { body: "'Inter'", title: "'Inter'", display: "'Oswald'", mono: "'JetBrains Mono'", titleItalic: false, titleUpper: true },
   sport: { body: "'Barlow Condensed', 'Inter'", title: "'Barlow Condensed', 'Inter'", display: "'Barlow Condensed', 'Oswald'",
@@ -89,6 +89,7 @@ export const PACKS: Record<Motion, { body: string; title: string; display: strin
     mono: "'JetBrains Mono'", titleItalic: false, titleUpper: false },
   tech: { body: "'Space Grotesk', 'Inter'", title: "'JetBrains Mono', 'Inter'", display: "'Space Grotesk', 'Oswald'",
     mono: "'JetBrains Mono'", titleItalic: false, titleUpper: true },
+  fluido: { body: "'Inter'", title: "'Inter'", display: "'Inter'", mono: "'JetBrains Mono'", titleItalic: false, titleUpper: false },
 };
 
 /** Channel brand kit. Defaults below; each channel overrides them from config.yaml (`brand:`),
@@ -119,7 +120,8 @@ const DEFAULTS = {
   statStyle: 'panel',
   graphicsStyle: 'grid',
   // motion: 'clean' (neutral) | 'sport' (diagonal wipes, speed lines, condensed italic) | 'editorial' (soft fades,
-  // magazine rules, serif titles) | 'tech' (glitch, corner brackets, scanlines, mono type)
+  // magazine rules, serif titles) | 'tech' (glitch, corner brackets, scanlines, mono type) |
+  // 'fluido' (product-film motion: circles that open, letters out of a blur, a hand-drawn underline, no grid)
   motion: 'clean',
   // mapStyle: 'tilted' (dark map leaning back, glowing borders) | 'flat' (top-down flat colours, the highlighted
   // area filled solid with its name inside, as aviation/business explainers do); mapHighlight: that fill

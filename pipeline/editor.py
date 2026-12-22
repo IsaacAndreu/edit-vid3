@@ -340,6 +340,7 @@ TEMPLATES: list[dict[str, Any]] = [
         {"name": "Atleta A", "score": "15.000"}, {"name": "Atleta B", "score": "14.900"}, {"name": "Atleta C", "score": "14.800"}]}},
     {"type": "podium", "name": "Podio", "seconds": 6, "data": {"title": "Final", "places": [
         {"place": 1, "name": "Oro", "note": None}, {"place": 2, "name": "Plata", "note": None}, {"place": 3, "name": "Bronce", "note": None}]}},
+    {"type": "puntos", "name": "Puntos que se llenan", "seconds": 5, "data": {"title": None, "value": 412, "total": 500, "percent": False, "label": "plazas"}},
     {"type": "card", "name": "Carta de jugador", "seconds": 6, "data": {"name": "Atleta", "position": None,
                                                                          "headline": {"label": "Oros", "value": "2"},
                                                                          "stats": [{"label": "Mundiales", "value": "3"},

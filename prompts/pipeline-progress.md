@@ -1289,6 +1289,106 @@ El revisor sigue al modelo del juez, así que ahora va con Claude. El modelo del
   - Cookies: hay dos archivos en ~/.config/edit-vid3/cookies; 0 rechazos «auth», así que la reserva nunca tuvo motivo.
   - El banco no corrió: no cargaba `.env` y no veía el proxy (arreglado, `tests/test_sonda_bots.py`).
 
+## 21-12 · Opus 5.6 donde se decide el clic (`creativo`) y en los guiones
+
+- Sección nueva `creativo` en `config.yaml` (`claude-opus-5-6`, `effort: medium`). La usan las ideas (diarias, de
+  nicho, del piloto, de simulación y «otro como ese»), los títulos y textos de miniatura, y la revisión del gancho.
+  Antes iban con el planner (Haiku, sin razonar). Sin `creativo.model`, vuelven a ir con el planner.
+- `guion.model`: de `claude-sonnet-5-5` a `claude-opus-5-6`, y `guion.retencion: true` en todos los canales.
+- Siguen con Haiku: planner, juez, verificación de datos, gráficos, descripción y todo lo que mira fotogramas.
+- `pipeline/claude.py`:
+  - los modelos que no dejan apagar el razonamiento (Opus y Sonnet 5.5/5.6, Fable) ya no reciben `disabled`, que daba
+    un 400 al ponerlos en el planner o el juez, y tienen al menos 16 000 tokens de respuesta;
+  - `schema_enforcement_failed` cuenta como respuesta no válida: se repite, nunca se usa.
+- Precio de `claude-opus-5-6` en `anthropic.prices`. Ninguna etapa se rehace por el cambio de modelo.
+- Pruebas: `tests/test_opus_creativo.py`. Sin probar con la API real (el contenedor no tiene `ANTHROPIC_API_KEY`).
+- Volver atrás: `creativo: {model: claude-haiku-5-5, effort: none}` y `guion: {model: claude-sonnet-5-5,
+  retencion: false}` en `config.local.yaml`. Ojo: si ese archivo ya fija `guion.model`, manda sobre este cambio.
+
+## 21-12 · Movimiento «fluido», gráfico «puntos» y oportunidad en el radar semanal
+
+- `brand.motion: fluido` (apagado; por canal): los gráficos entran por un círculo que se abre con los dos colores de la
+  marca y salen con dos bandas diagonales; la cámara no se para; fondo liso, sin cuadrícula. Las frases cinéticas salen
+  letra a letra de un desenfoque, con un subrayado a mano bajo la palabra clave (`*así*`). Referencia: un vídeo de
+  producto del dueño (se copian las técnicas, no la marca).
+- Gráfico `puntos` (apagado: añadir a `graphics.types`): N de M o un porcentaje, un punto por cosa y un contador. Hasta
+  24, en línea; más, un graderío; por encima de 500, cada punto vale por varios. Las cifras tienen que decirse en el guion.
+- `radar.semanal_huecos: N` (apagado): los N mejores nichos de la semana se miden también en español (`huecos.py`, ~400
+  unidades cada uno) y salen ordenados por «oportunidad» (60 % hueco en español, 40 % probado en inglés; saturado o sin
+  demanda nunca pasa de 4). Si no llega la cuota, sigue la noche siguiente. Cinco semillas nuevas.
+- Pruebas: `tests/test_graficos_puntos.py`. Sin probar con la API real de YouTube (el contenedor no tiene clave) ni en
+  un vídeo completo.
+- Activado por el dueño (21-12): `fluido` y `puntos` en `canales/gimnasia.yaml`; `radar.semanal: true` y
+  `semanal_huecos: 6` en `config.yaml`.
+
+## 21-12 · Transiciones, sonido y música; estudio de canales sin cara con metraje ajeno
+
+- Estudio: 8 guiones enteros con sus tiempos (The Tri Files, Jumpman, Fight Films, IceFlix, CinemaStix, The Iron Historian
+  y otros dos) y el montaje y el sonido de 2 (primeros 3 min de `prwDzSGfdm8` y `Fi54FOWFHgI`). El resto del montaje no se
+  vio: NexLev llegó a su tope diario de «ver vídeo» y de fotogramas.
+- Lo que hacen: casi todo corte seco (~3 s por plano el primer minuto, 3-6 después); la voz se calla ante la narración
+  original; una sola cosa concreta a medias desde el segundo 15 hasta el final; cada cifra traducida a algo que se siente;
+  la voz deja la frase a punto y la termina el protagonista; golpe grave y silencio en la cifra clave.
+- Transiciones (`timeline.key_cuts`, `CutMotion.tsx`): cada corte por lo que cambia ahí (zoom, pull, black, flash, punch,
+  whip en tres direcciones con desenfoque solo en la dirección del movimiento). En el arranque, corte seco con un golpecito.
+- Sonido: `timeline.reveals` (4 por vídeo, 60 s entre dos): subida, 1,4 s de silencio de la música, golpe grave y la música
+  vuelve más alta. El silencio sale del propio golpe (`golpe-revelacion`): moverlo o borrarlo en el editor lo mueve o borra.
+  Pops que suben de tono en una fila, golpes y transiciones a distintos tonos, obturador en las fotos.
+- Música: un capítulo más largo que su canción sigue con otra del mismo tono (`music_relay`); 5 dB menos donde se entiende
+  la voz (`render.music_voice_room`).
+- Guion: 4 reglas más en `organizar.RETENTION` y el formato `dimension` («No entiendes lo rápido que es de verdad…»).
+- Pruebas: `tests/test_montaje_revelaciones.py`; fotogramas de las 7 transiciones y niveles de la mezcla mirados. Sin
+  probar: un vídeo completo del canal ni una escucha (el contenedor no puede oír).
+
+## 21-12 · Declaraciones reales: 4 en gimnasia, también en mitad del vídeo, subtítulos solo si hacen falta
+
+- `canales/gimnasia.yaml`: `quotes.count: 4` (los demás canales, igual que antes).
+- `quotes.testimonies` (de serie): si faltan citas literales, quien vivió lo que cuenta el guion contándolo en una
+  entrevista. Se busca primero una para el tercio central; 30 s mínimos entre dos (`min_gap`).
+- Subtítulos solo cuando habla en otro idioma que el del vídeo (`quotes.subtitles: auto`; idioma según YouTube, si lo da),
+  cada línea a su tiempo. Cada doblaje lo decide para el suyo. Si no se sabe el idioma, con subtítulos.
+- Fallo arreglado (`timeline.with_moments`): con un momento de sonido original más adelante, la declaración salía varios
+  segundos tarde y `voiceGaps` quedaba desordenado (voz descolocada). Con un panel en pantalla, espera a la frase siguiente
+  (hasta 12 s) en vez de perderse.
+- Sin probar con YouTube ni con el modelo de verdad. Un testimonio se elige por la transcripción, que no dice quién habla:
+  conviene mirar los primeros.
+
+## 21-12 · Imágenes repetidas muy seguidas, planos que no son lo que se dice, y escenas dibujadas con IA
+
+Causas encontradas en el código:
+
+1. Un plano sin clip recibía prestado el más cercano (≤ 40 s): solo se evitaban el de antes y el de después, así que
+   salía A, B, A. Ahora, primero uno que no se vea a menos de 12 s (`timeline.borrow_apart_seconds`).
+2. Un plano devuelto por parecerse a otro, sin sustituto, acababa en ese mismo préstamo. Ahora conserva su clip (`keepOwn`).
+3. El detector comparaba el fotograma entero. Con 114 imágenes de prueba (metraje de scikit-video/scikit-image y
+   referencias/atlas), casos reconocidos hoy → nuevo: recorte al 85 % 1 → 107, espejo 0 → 109, rótulos encima 9 → 108;
+   copia en 360p muy comprimida 114 → 54. Por eso se usan los dos (`pipeline/parecido.py`, ORB + RANSAC).
+4. El revisor estaba apagado, y sin `planner.ideas` nunca corregía «no tiene que ver con la frase».
+
+| Qué | Dónde |
+|---|---|
+| Misma toma a menos de 45 s: se busca otra, y solo entra si el juez la acepta; si no, conserva su clip | `repetidos` en config.yaml |
+| Revisor encendido en todos los canales, con otro modelo que el juez; «no tiene que ver» vuelve con ≥ 90 % de seguridad | `revisor` |
+| El juez ve hasta 6 opciones (antes 3) fuera del gancho | `judge.rounds_rest: 2` |
+| Escenas dibujadas en vídeos de personas reales: sin caras ni nombres, con rótulo, máx. 12 y a ≥ 20 s; nunca para un momento concreto (`broll.moment`) | `imagen_ia`, `pipeline/imagen_ia.py` |
+| Al subir, `containsSyntheticMedia` si hay imágenes generadas | `pipeline/youtube_upload.py` |
+| «La misma toma muy seguida» en el informe del revisor (solo se cuenta) | `pipeline/revisor.py` |
+
+- `repetidos`, `imagen_ia` y `revisor` no están en la huella de ninguna etapa: no rehacen vídeos a medias.
+- Sin medir en un vídeo real: comparar `python -m pipeline.revisor <antes> <después> --base`.
+
+## 22-12 · Copia de prueba: el mismo vídeo con el motor de hoy, al lado del original
+
+`pipeline/prueba.py`. En la ficha de un vídeo hecho, «Copia de prueba» crea `<vídeo>-prueba` con el mismo guion, voz y
+ajustes; la cola lo hace. En la ficha de la copia, «Comparar con el original» pasa el mismo revisor por los dos
+(repetidos, planos que no encajan, huecos tapados, gasto) → `out/<vídeo>-prueba/prueba.md`. Por consola: `--prueba` y
+`--informe-prueba`.
+
+- No sale del servidor: ni subida, ni doblajes, ni Shorts, ni miniaturas, ni calendario, ni compilaciones; tampoco se
+  confunde con el original al buscar por título lo ya subido.
+- Puede usar los clips del original (`judge.avoid_other_videos` se los prohibía) y los suyos no cuentan como usados.
+- Vale solo para vídeos largos con metraje, terminados y con sus archivos en disco.
+
 ## 21-12 · Estudio: más rápido y más limpio
 
 - Medido con un estudio de mentira (400 vídeos, 38 canales) en una máquina sin carga; en la VPS está sin medir

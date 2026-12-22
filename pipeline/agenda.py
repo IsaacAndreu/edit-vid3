@@ -170,7 +170,8 @@ def videos(root: Path) -> list[dict[str, Any]]:
             continue
         if not any((folder / n).is_file() for n in VIDEO_FILES):      # a channel's folder with only its config
             continue
-        if (_json_yaml(folder / "config.yaml").get("dub") or {}).get("of"):   # a dubbed copy goes with its original
+        config = _json_yaml(folder / "config.yaml")
+        if (config.get("dub") or {}).get("of") or config.get("prueba"):   # a dub goes with its original; a test copy never goes out
             continue
         slug = folder.name
         published = housekeeping.published(root, slug)
