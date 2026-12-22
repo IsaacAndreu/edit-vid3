@@ -111,6 +111,7 @@ function get(st, path, query, who) {
   if (path === "/api/overview") return D.overview(st, who);
   if (path === "/api/upload/dates") { const dates = D.uploadDates(st); return mine ? Object.fromEntries(Object.entries(dates).filter(([k]) => mine.includes((st.videos.find((v) => v.slug === k) || {}).channel))) : dates; }
   if (path === "/api/upload") return mine ? {videos: D.toUpload(st, mine), compilations: [], compilationJob: null} : {videos: D.toUpload(st), compilations: D.compilations(st), compilationJob: IDLE()};
+  if (path === "/api/youtube") return {client: true, channels: (mine || CHANNELS).map((c) => ({channel: c, authorized: false})), videos: {}, jobs: {}, uploadsToday: 0, uploadsPerDay: 20, dryRun: false};
   if (path === "/api/agenda") return agendaAnswer(st, mine);
   if (path === "/api/canales") return canalesAnswer(st, mine);
   if (path === "/api/scripts") { const days = parseInt(query.get("days") || "14", 10); return {channels: D.scriptsNeeded(st, days, mine).map(({_r, ...e}) => e), days}; }

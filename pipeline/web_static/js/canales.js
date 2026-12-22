@@ -60,7 +60,7 @@ function canalesPaint() {
         <div class="strip14">${c.next.map((d) => `<span class="${d.kind || "none"}" title="${esc(DAY(d.date))}${d.kind ? ": " + SLOT[d.kind] : ""}${d.video ? " · " + esc(d.video) : ""}"></span>`).join("")}</div></div>
       <div><div class="small muted mb-1">Visitas de lo subido cada semana · 8 semanas</div>
         <div class="weeks" style="--c:${chColor(c.channel)}" role="img" aria-label="Visitas por semana: ${c.weeks.map(kfmt).join(", ")}">${c.weeks.map((w, i) => `<i class="${i === 7 ? "now" : ""}" style="--v:${Math.max(w ? 6 : 2, Math.round(100 * w / top))}%" title="${kfmt(w)}"></i>`).join("")}</div></div>
-      <div class="actions mt-0"><a class="btn sm" href="#/calendario" onclick="setStudioChannel(${jsq(c.channel)})">${icon("calendar")} Calendario</a>
+      <div class="actions"><a class="btn sm" href="#/calendario" onclick="setStudioChannel(${jsq(c.channel)})">${icon("calendar")} Calendario</a>
         ${c.gaps ? `<a class="btn sm" href="#/guiones" onclick="setStudioChannel(${jsq(c.channel)})">${icon("pen")} Guiones</a>` : ""}
         <a class="btn sm" href="#/canal" onclick="setStudioChannel(${jsq(c.channel)})">${icon("trend")} Mi canal</a></div>
     </article>`;

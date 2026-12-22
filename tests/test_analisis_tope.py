@@ -69,3 +69,84 @@ def test_the_stage_reads_both_settings():
     source = (Path(__file__).resolve().parents[1] / "pipeline" / "analysis" / "__init__.py").read_text("utf-8")
     assert 'cfg.get("give_up_windows", 100)' in source and 'cfg.get("fine_max_minutes", 120)' in source
     assert "watch.arrived(result)" in source and "watch.out_of_time()" in source
+
+
+# --- the limits are not what an analysis depends on ------------------------------------------------------------------
+# Added to config.yaml on 21-12, they made every analysis done before out of date: gym29 and gym1.2, already in the
+# render, went back to asking YouTube for hundreds of windows.
+
+LIMITS = {"give_up_windows": 100, "fine_max_minutes": 120}
+
+
+def _marked(tmp_path, monkeypatch, made_with: dict, now: dict) -> bool:
+    """Is an analysis whose marker was written with `made_with` (as the code hashed it then) up to date with `now`?"""
+
+    import hashlib
+    import json
+
+    from pipeline import runner
+    from pipeline.context import RunContext
+
+    ctx = RunContext.create("v", root=tmp_path, config={"analysis": now})
+    stage = next(s for s in runner.STAGES if s.name == "analysis")
+    ctx.write_json("shots.json", {"a": 1})
+    ctx.write_json("candidates/s001.json", {"b": 1})
+    ctx.write_json("scores/s001.json", {})
+    digest = hashlib.sha256()
+    for path in stage.inputs(ctx):
+        runner._hash_path(digest, path)
+    digest.update(json.dumps(runner._without_speed({**ctx.section("analysis"), **made_with}
+                                                   if made_with else {k: v for k, v in ctx.section("analysis").items()
+                                                                      if k not in LIMITS}), sort_keys=True).encode())
+    marker = ctx.work_dir / ".stages" / "analysis.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"stage": "analysis", "inputsHash": digest.hexdigest()}))
+    return runner.is_up_to_date(ctx, runner.Stage("analysis", stage.outputs, stage.inputs, stage.run, None, ("analysis",)))
+
+
+def test_an_analysis_done_before_the_limits_is_not_done_again(tmp_path, monkeypatch):
+    assert _marked(tmp_path, monkeypatch, {}, {"fine_windows": 2, **LIMITS})
+
+
+def test_nor_one_done_with_them_before_this_fix(tmp_path, monkeypatch):
+    assert _marked(tmp_path, monkeypatch, LIMITS, {"fine_windows": 2, **LIMITS})
+
+
+def test_a_real_change_still_does_it_again(tmp_path, monkeypatch):
+    assert not _marked(tmp_path, monkeypatch, {"fine_windows": 3}, {"fine_windows": 2, **LIMITS})
+
+
+@pytest.mark.parametrize("before,again", [({"fine_windows": 2}, 0), ({"fine_windows": 2, **LIMITS}, 0), ({"fine_windows": 1}, 1)])
+def test_the_shots_already_analysed_are_kept(tmp_path, monkeypatch, before, again):
+    from pipeline import analysis
+    from pipeline.analysis import key
+    from pipeline.context import RunContext
+    from pipeline.schemas import ShotCandidates, ShotsFile
+    from test_analysis_adaptive import _candidate, _shot
+
+    ctx = RunContext.create("v", root=tmp_path, config={"analysis": {"fine_windows": 2, **LIMITS}})
+    shot = _shot(1)
+    ctx.write_json("shots.json", ShotsFile.model_validate({
+        "slug": "v", "title": "v", "durationSeconds": 4.0, "chapters": [{"title": "c", "startWord": 0, "fromScript": False}],
+        "shots": [shot.model_dump()]}).model_dump(by_alias=True))
+    pool = ShotCandidates(shotId="s001", specHash="h", queries={}, candidates=[_candidate(1)])
+    ctx.write_json("candidates/s001.json", pool.model_dump())
+    # hashed as the code did before: with the whole section
+    shot = ShotsFile.model_validate(ctx.read_json("shots.json")).shots[0]
+    pool = ShotCandidates.model_validate(ctx.read_json("candidates/s001.json"))
+    done = key(shot.model_dump(), pool.model_dump(), key(before, analysis.VERSION))
+    ctx.write_json("scores/s001.json", {"shotId": "s001", "inputsHash": done, "needed": 4.0, "prompts": [], "options": [], "notes": []})
+    asked = []
+
+    def models(ctx):
+        asked.append(1)
+        raise SystemExit("would analyse again")
+
+    monkeypatch.setattr(analysis, "make_models", models)
+    monkeypatch.setattr(analysis, "_write_summary", lambda ctx, shots: None)
+    if again:
+        with pytest.raises(SystemExit):
+            analysis.analyse(ctx)
+    else:
+        analysis.analyse(ctx)
+    assert len(asked) == again

@@ -15,6 +15,7 @@ está simulado sale en «Sin mock».
 | `audit.js` | botones y enlaces sin nombre, campos sin etiqueta, imágenes sin alt, clics sin teclado |
 | `behave.js` | un refresco con los mismos datos no toca el DOM; navegación rápida; texto y foco conservados |
 | `dialogs.js` | avisos y diálogos propios: foco dentro, Esc, foco devuelto, ningún diálogo nativo |
+| `fresh.js` | al abrir se ve lo de la última vez y «Actualizando…» hasta que llega lo nuevo; sin respuesta lo dice; nada guardado al salir |
 | `paint.test.js` | `paint.js` por sí solo (sin servidor) |
 
 ## Arrancar la app

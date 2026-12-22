@@ -29,7 +29,7 @@ const ctx = {
   document: {addEventListener() {}, querySelectorAll: () => [], body: {classList: {remove() {}, toggle() {}, contains: () => false}}, title: ""},
   $: (q) => nodes[q] || (q === "#loadingNote" ? (app.firstElementChild ? note : null) : el()),
   paint: (target, html) => { target.html = html; target.firstElementChild = {}; if (html.includes('id="loadingNote"')) note.textContent = "Cargando…"; },
-  syncChannelFilters() {}, partnerMay: () => true, show() {}, esc: (s) => String(s),
+  syncChannelFilters() {}, openMenuSection() {}, partnerMay: () => true, show() {}, esc: (s) => String(s),
 };
 let release;
 ctx.calendarPage = () => new Promise((ok) => { release = ok; });
