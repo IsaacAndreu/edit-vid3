@@ -1376,3 +1376,15 @@ Causas encontradas en el código:
 
 - `repetidos`, `imagen_ia` y `revisor` no están en la huella de ninguna etapa: no rehacen vídeos a medias.
 - Sin medir en un vídeo real: comparar `python -m pipeline.revisor <antes> <después> --base`.
+
+## 22-12 · Copia de prueba: el mismo vídeo con el motor de hoy, al lado del original
+
+`pipeline/prueba.py`. En la ficha de un vídeo hecho, «Copia de prueba» crea `<vídeo>-prueba` con el mismo guion, voz y
+ajustes; la cola lo hace. En la ficha de la copia, «Comparar con el original» pasa el mismo revisor por los dos
+(repetidos, planos que no encajan, huecos tapados, gasto) → `out/<vídeo>-prueba/prueba.md`. Por consola: `--prueba` y
+`--informe-prueba`.
+
+- No sale del servidor: ni subida, ni doblajes, ni Shorts, ni miniaturas, ni calendario, ni compilaciones; tampoco se
+  confunde con el original al buscar por título lo ya subido.
+- Puede usar los clips del original (`judge.avoid_other_videos` se los prohibía) y los suyos no cuentan como usados.
+- Vale solo para vídeos largos con metraje, terminados y con sus archivos en disco.

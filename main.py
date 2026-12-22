@@ -142,6 +142,10 @@ def _parser() -> argparse.ArgumentParser:
                         help="Activa la búsqueda por escenas solo en ese vídeo (piloto), con --referencia <vídeo hecho>.")
     target.add_argument("--informe-piloto", metavar="VIDEO",
                         help="Piloto frente a su referencia con lo que pasó de verdad → out/<vídeo>/piloto.md.")
+    target.add_argument("--prueba", metavar="VIDEO",
+                        help="Copia un vídeo hecho (mismo guion y voz) para rehacerlo con el motor de hoy y comparar. No se sube.")
+    target.add_argument("--informe-prueba", metavar="VIDEO",
+                        help="Compara una copia de prueba terminada con su original (paga la revisión de los dos).")
     target.add_argument("--quitar-piloto", metavar="VIDEO", help="Vuelve ese vídeo a la búsqueda por plano.")
     parser.add_argument("--referencia", metavar="VIDEO", help="Con --piloto-escenas / --informe-piloto: el vídeo hecho de referencia.")
     target.add_argument("--doblar", action="store_true",
@@ -2159,6 +2163,18 @@ def main() -> None:
         from pipeline import proteccion
 
         print("\n".join(proteccion.report(PROJECT_ROOT)))
+        return
+    if args.prueba or args.informe_prueba:
+        from pipeline import prueba
+
+        try:
+            if args.prueba:
+                made = prueba.create(PROJECT_ROOT, args.prueba)
+                print(f"{made['video']} creado: la cola lo hará en su turno. No se sube, ni se dobla, ni saca Shorts.")
+            else:
+                print(prueba.markdown(prueba.report(PROJECT_ROOT, args.informe_prueba)))
+        except (ValueError, FileNotFoundError) as error:
+            raise SystemExit(str(error)) from None
         return
     if args.piloto_escenas or args.informe_piloto or args.quitar_piloto:
         from pipeline import piloto

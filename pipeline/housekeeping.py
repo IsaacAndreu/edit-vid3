@@ -348,13 +348,14 @@ def find_uploads(root: Path) -> list[str]:
 
     from .context import video_folders
     from .mychannel import handle_for
+    from .prueba import is_copy
     from .web import _channel_of
     from .ytapi import YouTubeAPI
 
     pending: dict[str, list[str]] = {}
     for folder in video_folders(root):
         slug = folder.name
-        if (root / "out" / slug / "video-final.mp4").is_file() and not published(root, slug):
+        if (root / "out" / slug / "video-final.mp4").is_file() and not published(root, slug) and not is_copy(root, slug):
             pending.setdefault(_channel_of(root, folder), []).append(slug)
     marked = []
     for channel, slugs in pending.items():

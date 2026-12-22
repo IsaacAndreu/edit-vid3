@@ -2545,7 +2545,10 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                 if match := re.fullmatch(r"/api/video/([^/]+)/repeticion", path):    # title, thumbnail and footage vs the channel
                     from . import repeticion
 
-                    return self._ok(repeticion.check(root, urllib.parse.unquote(match.group(1))))
+                    from .prueba import is_copy
+
+                    slug = urllib.parse.unquote(match.group(1))       # a test copy repeats its original on purpose
+                    return self._ok({"copy": True} if is_copy(root, slug) else repeticion.check(root, slug))
                 if match := re.fullmatch(r"/api/video/([^/]+)/porque", path):        # views against the channel's normal
                     from . import porque
 
@@ -2585,6 +2588,11 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     return self._ok({"pilot": registry.get(slug), "others": sorted(set(registry) - {slug}),
                                      "references": [v for v in piloto.finished(root) if v != slug],
                                      "report": _json(root / "out" / slug / "piloto.json")})
+                if match := re.fullmatch(r"/api/video/([^/]+)/prueba", path):       # the test copy (pipeline/prueba.py)
+                    from . import prueba
+
+                    slug = urllib.parse.unquote(match.group(1))
+                    return self._ok({**prueba.state(root, slug), "job": job_state(root, f"prueba-{slug}")})
                 if path == "/api/tiempos":                 # where the hours go, stage by stage (pipeline/tiempos.py)
                     from . import tiempos
 
@@ -2947,6 +2955,15 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     if body.get("report"):
                         return self._ok(piloto.report(root, slug, body.get("reference") or None))
                     return self._ok(piloto.enable(root, slug, body.get("reference") or None))
+                if match := re.fullmatch(r"/api/video/([^/]+)/prueba", path):     # {} make the copy · {report}: compare
+                    from . import prueba
+
+                    slug = urllib.parse.unquote(match.group(1))
+                    if body.get("report"):
+                        if not prueba.state(root, slug)["of"]:
+                            raise ValueError("Ese vídeo no es una copia de prueba")
+                        return self._ok(background(root, f"prueba-{slug}", [f"--informe-prueba={slug}"]))
+                    return self._ok(prueba.create(root, slug))
                 if path == "/api/update":
                     return self._ok(update_code(root))
                 if path == "/api/youtube":                 # {action: connect | code | upload | approve | reject, …}
