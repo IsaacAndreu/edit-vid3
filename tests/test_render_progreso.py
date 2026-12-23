@@ -61,3 +61,27 @@ def test_a_failure_brings_the_end_of_its_output():
 def test_the_render_asks_remotion_for_its_progress():
     source = render.Renderer.remotion.__code__.co_consts
     assert "--log=info" in source and "--log=error" not in source
+
+
+# what Remotion 4 prints when one clip cannot be read (a real render of a cut mp4, 23-12), stack shortened
+BROKEN_CLIP = r"""Rendered 4728/7811, time remaining: 9m
+[http://localhost:3000/proxy?src=http%3A%2F%2Flocalhost%3A3000%2Fpublic%2Fs062.mp4&time=1.25&transparent=false&toneMapped=true] Failed to load resource: the server responded with a status of 500 (Internal Server Error)
+
+An error occurred while rendering frame 4731:
+ Error  Compositor error: No frame found at position 38400
+    at Socket.onData (/x/node_modules/@remotion/streaming/dist/make-streamer.js:177:20)
+""" + "    at addChunk (node:internal/streams/readable:561:12)\n" * 30 + r"""
+at node_modules/remotion/dist/esm/index.mjs:12999
+12999 │     const cleanedUpErrorMessage = json.error.replace(/^Error: /, "");
+13000 │     throw new Error(cleanedUpErrorMessage);
+"""
+
+
+def test_a_clip_that_cannot_be_read_is_named_with_its_frame_and_its_cause():
+    said = []
+    with pytest.raises(RuntimeError) as failure:
+        render.run_remotion(_fake(f"import sys\nprint({BROKEN_CLIP!r})\nsys.exit(1)\n"), ".", "Documentary",
+                            limit_seconds=60, stall_seconds=30, every_seconds=0, log=said.append)
+    assert str(failure.value) == ("Falló el render de Remotion (Documentary): fotograma 4731 · clip s062.mp4 (segundo 1.2) · "
+                                  "Compositor error: No frame found at position 38400")
+    assert "make-streamer.js" in said[-1]                 # the whole of it stays in the log
