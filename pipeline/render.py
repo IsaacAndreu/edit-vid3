@@ -541,6 +541,38 @@ def _stop_tree(process: subprocess.Popen) -> None:
             pass
 
 
+REMOTION_FRAME = re.compile(r"An error occurred while rendering frame (\d+)")
+REMOTION_CLIP = re.compile(r"/proxy\?src=([^&\s]+)(?:&time=([\d.]+))?")
+
+
+def remotion_error(lines: list[str]) -> str:
+    """What broke, in one line: «fotograma 4731 · clip s062.mp4 (segundo 1.2) · moov atom not found». Remotion says it
+    BEFORE a long stack and a piece of its own source, so the last 1500 characters held only «throw new
+    Error(cleanedUpErrorMessage)» (22-12: gym29 failed three times and nobody could tell why). '' = not recognised."""
+
+    from urllib.parse import unquote
+
+    start = next((i for i, line in enumerate(lines) if REMOTION_FRAME.search(line)), None)
+    if start is None:
+        return ""
+    said = []
+    for line in lines[start + 1:]:
+        text = line.strip()
+        if re.match(r"at (\S+ \(|async |\S+:\d+)", text) or re.match(r"\d+ │", text):
+            break                                        # the stack: nothing about the cause from here on
+        if text:
+            said.append(re.sub(r"^(?:Error\s+)+", "", text))
+    if len(said) > 1 and said[0].startswith("Command failed"):
+        said = said[1:]                                  # the ffprobe command line itself: what ffprobe said comes after
+    # the clip whose request was refused (the error may name only a temporary copy)
+    refused = next((m for line in reversed(lines[:start]) if "status of 500" in line and (m := REMOTION_CLIP.search(line))), None)
+    parts = [f"fotograma {REMOTION_FRAME.search(lines[start]).group(1)}"]
+    if refused:
+        parts.append(f"clip {unquote(refused.group(1)).split('/')[-1]}"
+                     + (f" (segundo {float(refused.group(2)):.1f})" if refused.group(2) else ""))
+    return " · ".join([*parts, " ".join(said)[:500] or "sin más detalle"])
+
+
 def run_remotion(cmd: list[str], cwd: str, what: str, limit_seconds: float, stall_seconds: float,
                  every_seconds: float = 300, log: Any = print) -> None:
     """A Remotion render with its progress read as it goes (21-12: gym1.2 rendered 6 h, 8.620 frames, and its log
@@ -550,7 +582,7 @@ def run_remotion(cmd: list[str], cwd: str, what: str, limit_seconds: float, stal
 
     process = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                errors="replace", bufsize=1, start_new_session=hasattr(os, "killpg"))
-    tail: deque[str] = deque(maxlen=200)
+    tail: deque[str] = deque(maxlen=400)
     state = {"phase": "", "frames": 0, "total": 0, "moved": time.monotonic()}
 
     def read() -> None:
@@ -592,6 +624,10 @@ def run_remotion(cmd: list[str], cwd: str, what: str, limit_seconds: float, stal
             log(f"   Remotion {what}: {reached()} · {(now - started) / 60:.0f} min")
     reader.join(10)
     if process.returncode != 0:
+        why = remotion_error(list(tail))
+        if why:                                          # all it said, in the log; what failed, in the error itself
+            log("\n".join(tail)[-6000:])
+            raise RuntimeError(f"Falló el render de Remotion ({what}): {why}")
         raise RuntimeError(f"Falló el render de Remotion ({what}):\n" + "\n".join(tail)[-1500:])
 
 

@@ -8,9 +8,11 @@ kept in out/_cortacircuitos.json so a new round of the watcher remembers them):
   NameError, a whole night);
 - any other exception, grouped the same way, `queue.breaker_same_failure` (3) times in at least two videos, whatever
   the stage (27-11: eight videos failing alike at alternating stages never tripped it);
-- `queue.breaker_same_stage` (3) failures in a row, without a success between them, in the same stage (0: off);
+- `queue.breaker_same_stage` (3) failures in a row, without a success between them, in the same stage, of at least two
+  videos (0: off): one video failing alike on each retry is that video's fault, and its own retries have a limit
+  (22-12: gym29 failed its render three times, «3 vídeos seguidos», and the whole queue stopped);
 - a failure rate: `queue.breaker_rate` (0.8) of at least `queue.breaker_min_attempts` (6) attempts failed, even with a
-  success now and then (0: off).
+  success now and then, also of at least two videos (0: off).
 A cut connection or a busy API is never counted, nor a video that stopped for what its story has (the judge turned
 down most of its footage: «No sigo descargando: el juez rechazó…»). When it trips, the count starts again from zero.
 
@@ -181,13 +183,13 @@ class Breaker:
                 break
             streak.insert(0, event)
         stage = str(failures[-1].get("stage") or "?")
-        if self.same_stage > 0 and len(streak) >= self.same_stage and stage != "?":
-            videos = list(dict.fromkeys(str(e.get("slug") or "?") for e in streak))
-            return f"{len(streak)} vídeos seguidos fallaron en la etapa {stage} (último: {detail.strip()[:200]})", videos
+        videos = list(dict.fromkeys(str(e.get("slug") or "?") for e in streak))
+        if self.same_stage > 0 and len(streak) >= self.same_stage and stage != "?" and len(videos) >= 2:
+            return f"{len(streak)} intentos seguidos de {len(videos)} vídeos fallaron en la etapa {stage} (último: {detail.strip()[:200]})", videos
+        videos = list(dict.fromkeys(str(e.get("slug") or "?") for e in failures))
         attempts = [e for e in events if isinstance(e.get("ok"), bool)]
         if self.rate > 0 and len(attempts) >= max(1, self.min_attempts) and \
-                len(failures) / len(attempts) >= self.rate:
-            videos = list(dict.fromkeys(str(e.get("slug") or "?") for e in failures))
+                len(failures) / len(attempts) >= self.rate and len(videos) >= 2:
             return (f"{len(failures)} de {len(attempts)} intentos fallaron en las últimas "
                     f"{self.window / 3600:.0f} h (último: {detail.strip()[:200]})"), videos
         return None

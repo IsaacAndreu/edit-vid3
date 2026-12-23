@@ -96,3 +96,20 @@ def test_the_parallel_queue_stops_on_an_api_without_balance(monkeypatch, tmp_pat
     monkeypatch.setattr(main.time, "sleep", lambda s: nap(min(s, 0.02)))
     results = main.run_parallel(["v1", "v2", "v3"], 1, force=set(), until=None, review=False, root=tmp_path)
     assert started == ["v1"] and results[0][1] == "en espera" and "sin saldo" in told[0]
+
+
+def test_one_video_failing_on_each_retry_does_not_stop_the_others(tmp_path):
+    """22-12: gym29 failed its render three times, «3 vídeos seguidos fallaron», and the queue stopped for 13 h."""
+
+    import json
+
+    from pipeline.cortacircuitos import Breaker
+
+    def at_render(slug):
+        (tmp_path / "work" / slug).mkdir(parents=True, exist_ok=True)
+        (tmp_path / "work" / slug / "current.json").write_text(json.dumps({"stage": "render"}))
+        return breaker.failed(slug, "RuntimeError: Falló el render de Remotion (Documentary)")
+    breaker = Breaker(tmp_path)
+    assert [at_render("gym29") for _ in range(7)] == [None] * 7
+    why, videos = at_render("pati1_4")                    # a second video failing at the same place: that is ours
+    assert videos == ["gym29", "pati1_4"] and "etapa render" in why
