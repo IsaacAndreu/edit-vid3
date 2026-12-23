@@ -599,7 +599,7 @@ def upload(root: Path, slug: str, *, http: Any = None, notify: Callable[[str], A
             **({"held": True, "heldReason": held} if held else {}),
         }
         _write(out / MARKER, value)            # the video is on YouTube: written before anything else can fail
-        _count_upload(root)
+        _count_upload(root, now)
         note = ""
         thumbnail = thumbnail_file(root, slug)
         if thumbnail is not None:

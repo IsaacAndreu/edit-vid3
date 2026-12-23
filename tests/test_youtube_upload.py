@@ -124,7 +124,7 @@ def test_an_upload_is_private_and_scheduled_at_the_channels_time(tmp_path):
     assert value["publishAt"] == "2026-12-21T17:00:00Z" == web.videos["VID1"]["publishAt"]      # 18:00 in Madrid, today
     assert web.videos["VID1"]["_snippet"]["categoryId"] == "26" and web.thumbnails == ["VID1"] and value["thumbnailSet"]
     assert json.loads((out / "publicado.json").read_text())["url"].endswith("VID1")
-    assert yt.uploads_today(root) == 1 and not (out / ".subiendo").exists()
+    assert yt.uploads_today(root, NOW) == 1 and not (out / ".subiendo").exists()
     assert yt.upload(root, "v1", http=web, now=NOW) == value and len(web.videos) == 1           # never twice
 
 
