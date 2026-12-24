@@ -74,8 +74,26 @@ def _ts(seconds: float) -> str:
     return f"{int(seconds // 3600)}:{int(seconds % 3600 // 60):02d}:{seconds % 60:05.2f}"
 
 
-def ass(subtitles: list[dict[str, Any]], fps: int, width: int, height: int, font: str = "Inter") -> str:
-    """El archivo de libass: blanco sobre franja negra translúcida, la palabra clave en amarillo."""
+KEY_COLOUR = "#ffd400"        # la palabra clave cuando el canal no tiene color de marca
+
+
+def ass_colour(colour: Any) -> str:
+    """«#rrggbb» → el &HBBGGRR& de libass; lo que no sea un color así, el amarillo de siempre."""
+
+    import re
+
+    value = str(colour or "").strip()
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+        value = KEY_COLOUR
+    return f"&H{value[5:7]}{value[3:5]}{value[1:3]}&".upper()
+
+
+def ass(subtitles: list[dict[str, Any]], fps: int, width: int, height: int, font: str = "Inter",
+        accent: Any = None) -> str:
+    """El archivo de libass: blanco sobre franja negra translúcida, la palabra clave en el color del canal
+    (`accent`: brand.accent; sin él, amarillo)."""
+
+    key_colour = ass_colour(accent)
 
     from .shorts import _ass_text, key_word
 
@@ -91,7 +109,7 @@ def ass(subtitles: list[dict[str, Any]], fps: int, width: int, height: int, font
     for cue in subtitles:
         words = str(cue["text"]).split()
         key = key_word(words)
-        text = " ".join("{\\c&H00D4FF&}" + _ass_text(w.replace("*", "")) + "{\\c&HFFFFFF&}" if i == key
+        text = " ".join("{\\c" + key_colour + "}" + _ass_text(w.replace("*", "")) + "{\\c&HFFFFFF&}" if i == key
                         else _ass_text(w.replace("*", "")) for i, w in enumerate(words))
         start = cue["from"] / fps
         lines.append(f"Dialogue: 0,{_ts(start)},{_ts(start + cue['durationInFrames'] / fps)},Sub,,0,0,0,,{text}")
@@ -110,8 +128,9 @@ def burn(ctx: Any, final: Path, timeline: dict[str, Any], encoder: list[str] | N
 
     work = final.parent / "_subs"
     work.mkdir(parents=True, exist_ok=True)
-    (work / "subs.ass").write_text(ass(subtitles, int(timeline["fps"]), int(timeline["width"]), int(timeline["height"])),
-                                   encoding="utf-8")
+    brand = timeline.get("brand") or ctx.section("brand") or {}
+    (work / "subs.ass").write_text(ass(subtitles, int(timeline["fps"]), int(timeline["width"]), int(timeline["height"]),
+                                       accent=brand.get("accent")), encoding="utf-8")
     fonts = work / "fonts"
     fonts.mkdir(exist_ok=True)
     for f in font_dir(ctx).glob("*.ttf"):
