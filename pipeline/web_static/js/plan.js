@@ -771,7 +771,7 @@ function bloquesView(slug, b) {
       <td class="nw"><button class="small" onclick="${act(i, "quitar")}">Quitar</button>${x.type === "declaracion" ? ` <button class="small" onclick="${act(i, "cambiar")}">Cambiar</button>` : ""}</td></tr>`).join("")}</table></div></section>`;
 }
 
-// «Radar semanal» (pipeline/radar_semanal.py): new English channels that work, grouped into niche-formulas. A box per
+// «Radar semanal» (pipeline/radar_semanal.py): new channels that work, grouped into niche-formulas. A box per
 // format with the thumbnails of its videos, or every video in one wall. What the model says (names, topic, title
 // pattern, «sin cara») is marked apart from what the API measured.
 let rsView = "formatos", rsFilter = "todos", rsSort = "visitas", rsAll = false;
@@ -790,27 +790,36 @@ async function rsMark(kind, key, mark) {
 }
 const rsMarks = (kind, key, mark, name) => `<button class="icon ${mark === "favorito" ? "on" : "ghost"} sm" title="${mark === "favorito" ? "Quitar de favoritos" : "Favorito"}" aria-label="${mark === "favorito" ? "Quitar de favoritos" : "Marcar como favorito"}: ${esc(name)}" aria-pressed="${mark === "favorito"}" onclick="rsMark(${jsq(kind)},${jsq(key)},${jsq(mark === "favorito" ? "" : "favorito")})">${icon("star")}</button>
   <button class="ghost sm" onclick="rsMark(${jsq(kind)},${jsq(key)},${jsq(mark === "descartado" ? "" : "descartado")})">${mark === "descartado" ? "Recuperar" : "Descartar"}</button>`;
+// a topic that travels (pipeline/radar_diario.py): favourite, discard, and a draft of an own video on it
+async function rsTopicMark(key, mark) {
+  try { await post("/api/radar-diario/marca", {key, mark}); toast(mark === "favorito" ? "En favoritos" : mark ? "Descartado: no se mide más" : "Marca quitada", "ok"); radarSemanalPage(); } catch (e) { oops(e); }
+}
+async function radarDaily(units) {
+  if (!await ask(`Mira ahora los canales recién nacidos y los temas que viajan, con lo que quede del tope de hoy (${fmt(units)} unidades de la API de YouTube). No toca lo reservado para los vídeos.`, {ok: "Mirar ahora"})) return;
+  try { await post("/api/radar-diario/ahora"); radarSemanalPage(); } catch (e) { oops(e); }
+}
 // «Copiar formato»: a draft with the same formula and a new topic, for one of the own channels
-let rsFormats = {}, rsOwn = [];
+let rsFormats = {}, rsOwn = [], rsTopics = {};
 async function rsCopy(key, more) {
-  const n = rsFormats[key]; if (!n) return;
+  const n = rsFormats[key] || rsTopics[key]; if (!n) return;
+  const topic = !rsFormats[key], own = n.own || rsOwn;
   let box = document.getElementById("modal");
-  if (!box) { box = document.createElement("dialog"); box.id = "modal"; box.className = "dialog sheet"; box.setAttribute("aria-label", "Copiar formato");
+  if (!box) { box = document.createElement("dialog"); box.id = "modal"; box.className = "dialog sheet"; box.setAttribute("aria-label", topic ? "Hacer el tema" : "Copiar formato");
     box.onclick = (e) => e.target === box && closeIdeas(); box.oncancel = (e) => { e.preventDefault(); closeIdeas(); };
     document.body.appendChild(box); box.showModal();
-    const start = rsOwn.includes(n.closest) ? n.closest : "";
-    box.innerHTML = `<div><div class="row between top nowrap"><h1 class="m-0">Copiar formato · ${esc(n.name)}</h1><button class="icon" title="Cerrar" aria-label="Cerrar" onclick="closeIdeas()">${icon("x")}</button></div>
-      <p class="small muted mt-2">Un borrador con la misma fórmula y un tema nuevo: título, gancho, estructura y prompt de la miniatura. Lo escribe un modelo: comprueba los datos antes de publicar.</p>
-      <div class="row"><label for="rsCopyTo">Para el canal</label><select id="rsCopyTo"><option value="">Elige…</option>${rsOwn.map((c) => `<option ${c === start ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+    const start = own.includes(n.closest) ? n.closest : "";
+    box.innerHTML = `<div><div class="row between top nowrap"><h1 class="m-0">${topic ? "Hacer el tema" : "Copiar formato"} · ${esc(n.name)}</h1><button class="icon" title="Cerrar" aria-label="Cerrar" onclick="closeIdeas()">${icon("x")}</button></div>
+      <p class="small muted mt-2">${topic ? "Un borrador de un vídeo tuyo sobre el mismo tema, con otro enfoque" : "Un borrador con la misma fórmula y un tema nuevo"}: título, gancho, estructura y prompt de la miniatura. Lo escribe un modelo: comprueba los datos antes de publicar.</p>
+      <div class="row"><label for="rsCopyTo">Para el canal</label><select id="rsCopyTo"><option value="">Elige…</option>${own.map((c) => `<option ${c === start ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
         <button class="main" id="rsCopyGo" onclick="rsCopy(${jsq(key)})">Hacer el borrador</button></div><div id="rsDrafts" class="mt-2"></div></div>`;
     return; }
   const channel = box.querySelector("#rsCopyTo").value, out = box.querySelector("#rsDrafts"), go = box.querySelector("#rsCopyGo");
   if (!channel) { toast("Elige el canal", "bad"); return; }
   go.disabled = true; out.insertAdjacentHTML("afterbegin", '<div class="notice" id="rsWait">Escribiendo el borrador… (~20-40 s)</div>');
   try {
-    const r = await post("/api/radar-semanal/copiar", {key, channel, more: !!more});
+    const r = await post(topic ? "/api/radar-diario/hacer" : "/api/radar-semanal/copiar", {key: key.split(":")[0], channel, more: !!more});
     out.innerHTML = r.drafts.map((d) => ideaCard(d, channel) + (d.titles.length ? `<div class="small"><b>Otros títulos:</b> ${d.titles.map(esc).join(" · ")}</div>` : "") + (d.thumbnail ? copyBox("Prompt de la miniatura", d.thumbnail, 5) : "")).join("")
-      + `<div class="actions"><button onclick="rsCopy(${jsq(key)}, true)">Otro tema</button></div>`;
+      + `<div class="actions"><button onclick="rsCopy(${jsq(key)}, true)">${topic ? "Otro enfoque" : "Otro tema"}</button></div>`;
   } catch (e) { const w = document.getElementById("rsWait"); if (w) { w.className = "notice bad"; w.textContent = e.message; } }
   go.disabled = false;
 }
@@ -842,7 +851,7 @@ function formatShots(videos) {
   return [...first, ...videos.filter((v) => !first.includes(v))].slice(0, 4);
 }
 async function radarDeep(searches) {
-  if (!await ask(`Busca en inglés otros canales que hagan lo mismo que los formatos ya encontrados: ${searches} búsquedas (unas ${fmt(searches * 100)} unidades de la API de YouTube), unas 2 más por cada canal nuevo y unas 400 por cada formato nuevo que se mida en español. No pasa del tope de la semana ni toca lo reservado para los vídeos.`, {ok: "Buscar a fondo"})) return;
+  if (!await ask(`Busca otros canales que hagan lo mismo que los formatos ya encontrados: ${searches} búsquedas (unas ${fmt(searches * 100)} unidades de la API de YouTube), unas 2 más por cada canal nuevo y unas 400 por cada formato nuevo que se mida en español. No pasa del tope de la semana ni toca lo reservado para los vídeos.`, {ok: "Buscar a fondo"})) return;
   try { await post("/api/radar-semanal/ahora", {deep: true}); radarSemanalPage(); } catch (e) { oops(e); }
 }
 async function radarSemanalPage() {
@@ -868,18 +877,20 @@ async function radarSemanalPage() {
       <div class="body"><div class="row nowrap">${face(ch)}<div><h3>${channelName(ch)}</h3><div class="small muted">${esc(format)}</div></div></div>
         <div class="nums"><div><b>${kfmt(ch.median)}</b><span>mediana</span></div><div><b>${ch.subscribers == null ? "—" : kfmt(ch.subscribers)}</b><span>subs</span></div>
           <div><b>${monthsOld(ch.created) ?? "—"}</b><span>meses</span></div><div><b>${ch.long ?? "—"}</b><span>vídeos largos</span></div></div>
-        <div class="row">${channelMove(ch)}${ch.subscribers && ch.median ? `<span class="pill ${ch.median > ch.subscribers ? "ok" : ""}" title="Mediana de visitas entre suscriptores: por encima de 1, YouTube lo enseña más allá de su público">${fmt(ch.median / ch.subscribers)} visitas por sub</span>` : ""}</div>
+        <div class="row">${langPill(ch.language)}${channelMove(ch)}${ch.subscribers && ch.median ? `<span class="pill ${ch.median > ch.subscribers ? "ok" : ""}" title="Mediana de visitas entre suscriptores: por encima de 1, YouTube lo enseña más allá de su público">${fmt(ch.median / ch.subscribers)} visitas por sub</span>` : ""}</div>
         <div class="small muted">${[ch.max && `el mejor ${kfmt(ch.max)}`, ch.perWeek && `${fmt(ch.perWeek)} vídeos/semana`, ch.minutes && `${fmt(ch.minutes)} min`,
           ch.lastUpload && `último ${esc(ch.lastUpload.slice(0, 10))}`].filter(Boolean).join(" · ")}</div>
         ${ch.source ? `<div class="small muted">Encontrado por: ${esc(ch.source)}</div>` : ""}</div></article>`; };
   const every = w.niches || [], all = every.filter((n) => n.mark !== "descartado"), gone = every.filter((n) => n.mark === "descartado"), kind = (n) => (n.trend || {}).label;
   rsFormats = Object.fromEntries(every.map((n) => [n.key, n])); rsOwn = r.own || [];
   const rpm = r.rpm || {channels: {}}, chMark = r.marks || {};
-  const LANG = {es: "español", en: "inglés", pt: "portugués", de: "alemán", fr: "francés", it: "italiano"};
+  const LANG = {es: "español", en: "inglés", pt: "portugués", de: "alemán", fr: "francés", it: "italiano", ru: "ruso"};
+  const tongue = (l) => LANG[l || "en"] || l;
+  const langPill = (l) => `<span class="pill" title="Idioma original">${esc(tongue(l))}</span>`;
   const CROWD = {"a tiempo": "ok", "llenándose": "warn", tarde: "error"}, CAN = {"sí": "ok", "en parte": "warn", no: "error"};
-  const crowd = (n) => n.crowd ? `<span class="pill ${CROWD[n.crowd.verdict] || ""}" title="Canales que han subido vídeos así en inglés en 30 días: ${n.crowd.channels}">${esc(n.crowd.verdict)}</span>` : "";
+  const crowd = (n) => n.crowd ? `<span class="pill ${CROWD[n.crowd.verdict] || ""}" title="Canales que han subido vídeos así en ${tongue(n.lang)} en 30 días: ${n.crowd.channels}">${esc(n.crowd.verdict)}</span>` : "";
   const money = (n) => n.income ? `<div class="small">Un vídeo con esas visitas te dejaría <b>${fmt(n.income.perVideo)} ${esc(n.income.currency)}</b> <span class="muted">(RPM ${fmt(n.income.rpm)}: ${esc(n.income.source)})</span></div>` : "";
-  const saturated = (n) => n.crowd ? `<div class="small">En inglés lo hacen <b>${n.crowd.channels}${n.crowd.full ? " canales o más" : " canales"}</b> este mes · ${Math.round(n.crowd.worked * 100)} % de sus vídeos pasa de 10 mil visitas</div>` : "";
+  const saturated = (n) => n.crowd ? `<div class="small">En ${tongue(n.lang)} lo hacen <b>${n.crowd.channels}${n.crowd.full ? " canales o más" : " canales"}</b> este mes · ${Math.round(n.crowd.worked * 100)} % de sus vídeos pasa de 10 mil visitas</div>` : "";
   const tongues = (n) => n.langs ? `<div class="langs small">${n.langs.rows.map((x) => `<span class="pill ${/^hueco/.test(x.verdict) ? "ok" : /saturado|sin demanda/.test(x.verdict) ? "error" : ""}" title="Mediana ${kfmt(x.demand)} · ${x.recent} vídeos en 30 días · buscado como «${esc((n.langs.queries || {})[x.lang] || "")}»">${esc(LANG[x.lang] || x.lang)}: ${esc(x.verdict)}</span>`).join("")}</div>` : "";
   const made = (n) => { const l = n.look; if (!l) return "";
     return `<div class="small"><b>Cómo está hecho</b> <span class="muted">(según el modelo, mirando ${l.videos} vídeos)</span><br>${esc(l.made)}</div>
@@ -903,7 +914,7 @@ async function radarSemanalPage() {
     return `<article class="card fmt">
       ${shots.length ? `<div class="mosaic n${shots.length}">${shots.map((v, i) => viralShot(v, i === 0)).join("")}</div>` : ""}
       <div class="body">
-        <div class="row between nowrap top"><div class="row">${trend(n.trend)}${crowd(n)}${f.strong ? '<span class="pill warn" title="Tres canales nuevos o más, o uno muy fuerte">★ fuerte</span>' : ""}${n.opportunity != null ? `<span class="pill ${n.opportunity >= 6 ? "ok" : ""}">oportunidad ${fmt(n.opportunity)}/10</span>` : ""}</div><div class="row nowrap">${rsMarks("formato", n.key, n.mark, n.name)}</div></div>
+        <div class="row between nowrap top"><div class="row">${langPill(n.lang)}${trend(n.trend)}${crowd(n)}${f.strong ? '<span class="pill warn" title="Tres canales nuevos o más, o uno muy fuerte">★ fuerte</span>' : ""}${n.opportunity != null ? `<span class="pill ${n.opportunity >= 6 ? "ok" : ""}">oportunidad ${fmt(n.opportunity)}/10</span>` : ""}</div><div class="row nowrap">${rsMarks("formato", n.key, n.mark, n.name)}</div></div>
         <h3>${esc(n.name)}</h3>
         ${n.pattern ? `<div class="formula" title="La fórmula del título, según el modelo">${esc(n.pattern)}</div>` : ""}
         <div class="nums"><div><b>${kfmt(f.median)}</b><span title="La mitad de sus vídeos pasa de esta cifra">visitas (mediana)</span></div><div><b>${f.channelCount ?? "—"}</b><span>canal${f.channelCount === 1 ? "" : "es"}</span></div>
@@ -943,6 +954,7 @@ async function radarSemanalPage() {
       <div class="body"><div class="row between nowrap top"><div class="row nowrap">${face(ch)}<div><h3>${channelName(ch)}</h3>${shots[0] ? `<div class="small muted">${esc(shots[0].title)}</div>` : ""}</div></div><div class="row nowrap">${rsMarks("canal", ch.id, chMark[ch.id] || "", ch.title || ch.id)}</div></div>
         <div class="nums"><div><b>${ch.ageDays}</b><span title="Desde su primer vídeo">días</span></div><div><b>${ch.long}</b><span>vídeo${ch.long === 1 ? " largo" : "s largos"}</span></div>
           <div><b>${kfmt(ch.max)}</b><span>el mejor</span></div><div><b>${ch.subscribers == null ? "—" : kfmt(ch.subscribers)}</b><span>subs</span></div></div>
+        <div class="row">${langPill(ch.language)}</div>
         ${shots[0] ? `<div class="row">${seedButton({kind: "video", id: shots[0].id, title: shots[0].title, author: ch.title, views: shots[0].views, ratio: null}, icon("bulb") + " Ideas como este")}</div>` : ""}
         ${ch.source ? `<div class="small muted">Encontrado por: ${esc(ch.source)}</div>` : ""}</div></article>`; };
   const change = (e) => { const pic = (f) => `<img src="/api/radar-semanal/mini/${esc(encodeURIComponent(f))}" alt="" loading="lazy" width="320" height="180">`;
@@ -952,18 +964,58 @@ async function radarSemanalPage() {
   const singles = radarVideos((w.singles || []).filter((c) => !young.some((y) => y.id === c.id) && chMark[c.id] !== "descartado"), ""), once = new Set();
   const explode = singles.filter((v) => !once.has(v.channelId) && once.add(v.channelId)).slice(0, 12).map(tile).join("");
 
+  // --- every day: channels just born by views per hour, and topics that work in one language and not yet in the own ones
+  const d = r.daily || {young: [], topics: []}, dJob = r.dailyJob || {}, OPEN = {libre: "ok", "a tiempo": "ok", "llenándose": "warn", tarde: "error"};
+  const perHour = (x) => `${kfmt(x.perHour || 0)}/h`;
+  const bornBox = (ch) => { const shots = ch.top.map((v) => ({...v, times: null}));
+    return `<article class="card fmt"><div class="mosaic n${Math.min(4, shots.length)}">${shots.slice(0, 4).map((v, i) => viralShot(v, i === 0)).join("")}</div>
+      <div class="body"><div class="row nowrap">${face(ch)}<div><h3>${channelName(ch)}</h3><div class="small muted">${esc(shots[0].title)}</div></div></div>
+        <div class="nums"><div><b>${perHour(ch)}</b><span title="${ch.measured ? "Medidas entre las dos últimas lecturas" : "Media desde que salió el vídeo: mañana se mide de verdad"}">${ch.measured ? "visitas por hora" : "por hora, de media"}</span></div>
+          <div><b>${ch.ageDays}</b><span title="Desde su primer vídeo">días</span></div><div><b>${ch.long}</b><span>vídeo${ch.long === 1 ? " largo" : "s largos"}</span></div>
+          <div><b>${ch.subscribers == null ? "—" : kfmt(ch.subscribers)}</b><span>subs</span></div></div>
+        <div class="row">${langPill(ch.language)}${ch.found === d.day ? '<span class="pill haciendo">visto hoy por primera vez</span>' : ""}</div>
+        <div class="row">${seedButton({kind: "video", id: shots[0].id, title: shots[0].title, author: ch.title, views: shots[0].views, ratio: null}, icon("bulb") + " Ideas como este")}</div>
+        <div class="small muted">Encontrado por: ${esc(ch.source)}</div></div></article>`; };
+  const born = d.young.filter((ch) => chMark[ch.id] !== "descartado");
+  rsTopics = {};
+  const topicBox = (t) => { const first = t.first, rows = Object.keys(t.queries).filter((l) => l !== first.lang), more = t.sources.filter((x) => x.id !== first.id);
+    const line = (l) => { const x = t.langs[l], mine = Object.keys(d.own || {}).filter((c) => d.own[c] === l), id = `${t.key}:${l}`;
+      rsTopics[id] = {name: t.name, own: mine, closest: (t.channels || {})[l] || (mine.length === 1 ? mine[0] : "")};
+      return `<li><div class="row between nowrap"><div class="row"><b>${esc(tongue(l))}</b>${x ? `<span class="pill ${OPEN[x.verdict] || ""}">${esc(x.verdict)}</span>` : '<span class="pill">sin medir aún</span>'}</div>
+          ${mine.length && (!x || x.verdict !== "tarde") ? `<button class="sm" onclick="rsCopy(${jsq(id)})">Hacerlo</button>` : ""}</div>
+        ${x ? `<div class="small muted">${x.copies ? `${x.copies} vídeo${x.copies === 1 ? "" : "s"} · el mejor <a href="https://www.youtube.com/watch?v=${esc(encodeURIComponent(x.best.id))}" target="_blank" rel="noopener">${kfmt(x.best.views)}</a> · el primero, ${esc(x.first)}` : "ninguno encontrado"}${x.unsure ? ` · ${x.unsure} sin idioma claro, no contados` : ""}</div>` : ""}</li>`; };
+    return `<article class="card fmt"><div class="mosaic n1">${viralShot({...first, times: null}, true)}</div>
+      <div class="body"><div class="row between nowrap top"><div class="row">${langPill(first.lang)}<span class="pill">hace ${t.days} día${t.days === 1 ? "" : "s"}</span>${t.open ? `<span class="pill ok">${t.open} idioma${t.open === 1 ? "" : "s"} abierto${t.open === 1 ? "" : "s"}</span>` : ""}</div>
+          <div class="row nowrap"><button class="icon ${t.mark === "favorito" ? "on" : "ghost"} sm" title="${t.mark === "favorito" ? "Quitar de favoritos" : "Favorito: se mide antes"}" aria-label="${t.mark === "favorito" ? "Quitar de favoritos" : "Marcar como favorito"}: ${esc(t.name)}" aria-pressed="${t.mark === "favorito"}" onclick="rsTopicMark(${jsq(t.key)},${jsq(t.mark === "favorito" ? "" : "favorito")})">${icon("star")}</button>
+            <button class="ghost sm" onclick="rsTopicMark(${jsq(t.key)},'descartado')">Descartar</button></div></div>
+        <h3>${esc(t.name)}</h3><div class="small">${esc(t.about)} <span class="muted">(según el modelo)</span></div>
+        <div class="small muted">${esc(first.title)} · ${esc(first.channel)}${first.subscribers == null ? "" : ` (${kfmt(first.subscribers)} subs)`}${first.perHour ? ` · ${perHour(first)}${first.measured ? "" : " de media"}` : ""}</div>
+        ${more.length ? `<div class="small">También: ${more.slice(0, 4).map((x) => `<a href="https://www.youtube.com/watch?v=${esc(encodeURIComponent(x.id))}" target="_blank" rel="noopener" title="${esc(x.title)}">${esc(tongue(x.lang))} ${kfmt(x.views)}</a>`).join(" · ")}</div>` : ""}
+        <ul class="plain">${rows.map(line).join("")}</ul></div></article>`; };
+  const topics = (d.topics || []).filter((t) => t.mark !== "descartado"), dropped = (d.topics || []).filter((t) => t.mark === "descartado");
+  const topicBoxes = topics.map(topicBox).join("");
+  const dayLine = `<div class="row between"><div class="small muted">${d.updated ? `Última pasada: ${esc(d.updated.slice(0, 16).replace("T", " "))} UTC · ${fmt(d.units || 0)} de ${fmt(s.dailyUnits || 0)} unidades${d.left ? ` · ${d.left} mediciones esperan a otro día` : ""}` : s.daily ? `Corre cada día a partir de las ${esc(String(s.dailyHour))}:00.` : "Apagado: actívalo con <code>radar.diario: true</code>."}</div>
+      <div class="row">${dJob.running ? '<span class="small">mirando…</span>' : dJob.failed ? '<span class="small t-bad">la última pasada falló (out/_tareas/radar-diario.log)</span>' : ""}<button class="sm" onclick="radarDaily(${+s.dailyUnits || 0})" ${dJob.running ? "disabled" : ""}>${icon("refresh")} Mirar ahora</button></div></div>
+    ${d.error ? `<div class="notice bad mt-2">${esc(d.error)}</div>` : ""}`;
   const tab = (value, current, label, set) => `<button class="${value === current ? "on" : ""}" aria-pressed="${value === current}" onclick="rsSet(()=>{${set}=${jsq(value)}})">${label}</button>`;
   const counts = Object.entries(watch).map(([key, n]) => `${n} ${STATUS[key] || key}`).join(" · ");
   show(`<div class="row between top"><div><h1>Radar semanal</h1>
-      <div class="small muted">Formatos nuevos en inglés que se están haciendo virales${w.week ? ` · semana ${esc(w.week)}` : ""}</div></div>
+      <div class="small muted">Formatos nuevos que se están haciendo virales en ${(s.origins || ["en"]).map(tongue).join(", ").replace(/, ([^,]*)$/, " y $1")}${w.week ? ` · semana ${esc(w.week)}` : ""}</div></div>
       <div class="row">${job.running ? `<span class="small">midiendo…</span>` : job.failed ? `<span class="small t-bad">la última pasada falló (out/_tareas/radar-semanal.log)</span>` : ""}
         <button id="rsGo" onclick="post('/api/radar-semanal/ahora').then(()=>radarSemanalPage()).catch(oops)" ${job.running ? "disabled" : ""}>${icon("refresh")} Pasada ahora</button>
         <button class="main" onclick="radarDeep(${+s.deepSearches || 0})" ${job.running ? "disabled" : ""}>${icon("search")} Buscar a fondo</button></div></div>
     ${c.deep ? `<div class="small muted">Última búsqueda a fondo: ${esc((c.deep.at || "").slice(0, 10))} · ${c.deep.searches} de ${c.deep.planned} búsquedas · ${c.deep.channels} canales nuevos en la lista</div>` : ""}
     ${c.week && !c.done ? `<div class="notice mt-2">Semana ${esc(c.week)} a medias: quedan ${c.left ?? "?"} canales${c.gapsLeft ? ` y ${c.gapsLeft} nichos` : ""} por medir.</div>` : ""}
-    ${w.week ? `<div class="row between"><div class="tabs">${tab("formatos", rsView, "Formatos", "rsView")}${tab("explotan", rsView, `Acaban de explotar (${young.length})`, "rsView")}${tab("videos", rsView, "Vídeos", "rsView")}${tab("canales", rsView, "Canales", "rsView")}${tab("cambios", rsView, `Cambios (${(r.changes || []).length})`, "rsView")}${tab("copiados", rsView, `Copiados (${copied.length})`, "rsView")}</div>
-      ${["explotan", "cambios", "copiados"].includes(rsView) ? "" : `<div class="tabs">${FILTERS.map(([value, label, keep]) => tab(value, chosen[0], `${label} (${all.filter(keep).length})`, "rsFilter")).join("")}</div>`}</div>` : ""}
-    ${rsView === "explotan" ? `<div class="small muted">Canales con menos de ${esc(String(s.newDays || 90))} días y un vídeo de más de ${kfmt(s.newHit || 100000)} visitas. Aún son pocos vídeos para llamarlo formato: es donde se llega antes.</div>
+    ${w.week || d.updated || s.daily ? `<div class="row between"><div class="tabs">${tab("formatos", rsView, "Formatos", "rsView")}${tab("viajeros", rsView, `Temas viajeros (${topics.length})`, "rsView")}${tab("nacidos", rsView, `Recién nacidos (${born.length})`, "rsView")}${tab("explotan", rsView, `Acaban de explotar (${young.length})`, "rsView")}${tab("videos", rsView, "Vídeos", "rsView")}${tab("canales", rsView, "Canales", "rsView")}${tab("cambios", rsView, `Cambios (${(r.changes || []).length})`, "rsView")}${tab("copiados", rsView, `Copiados (${copied.length})`, "rsView")}</div>
+      ${["viajeros", "nacidos", "explotan", "cambios", "copiados"].includes(rsView) ? "" : `<div class="tabs">${FILTERS.map(([value, label, keep]) => tab(value, chosen[0], `${label} (${all.filter(keep).length})`, "rsFilter")).join("")}</div>`}</div>` : ""}
+    ${rsView === "viajeros" ? `<div class="small muted">Vídeos de canales pequeños que han pasado de ${kfmt(s.travelHit || 100000)} visitas en un idioma, buscados en los idiomas de tus canales. Haz tu propio vídeo del tema, no una traducción del suyo.</div>${dayLine}
+      ${topicBoxes ? `<div class="formats mt-2">${topicBoxes}</div>` : '<div class="notice mt-2">Ninguno todavía.</div>'}
+      ${dropped.length ? `<details class="card mt small"><summary>Descartados (${dropped.length})</summary><ul class="plain">${dropped.map((t) => `<li class="row between"><span>${esc(t.name)}</span><button class="sm" onclick="rsTopicMark(${jsq(t.key)},'')">Recuperar</button></li>`).join("")}</ul></details>` : ""}
+      <details class="card mt small"><summary>Qué quiere decir cada etiqueta</summary><p><b>Libre</b>: la búsqueda no encuentra ningún vídeo del tema hecho en ese idioma en los últimos ${2 * (s.travelDays || 45)} días. <b>A tiempo</b>: 3 como mucho y ninguno pasa de ${kfmt(s.travelHit || 100000)} visitas. <b>Tarde</b>: 8 o más. Entre medias, <b>llenándose</b>.</p>
+        <p>Las visitas, las fechas y el idioma son de YouTube. Qué vídeos cuentan lo mismo lo decide un modelo leyendo los títulos: abre los enlaces antes de decidir. No se cuentan los vídeos extranjeros con el título traducido por YouTube.</p></details>`
+      : rsView === "nacidos" ? `<div class="small muted">Canales con menos de ${esc(String(s.newDays || 90))} días, ordenados por las visitas por hora de su vídeo más rápido. Se miran cada día.</div>${dayLine}
+      ${born.length ? `<div class="formats mt-2">${born.map(bornBox).join("")}</div>` : '<div class="notice mt-2">Ninguno todavía.</div>'}`
+      : rsView === "explotan" ? `<div class="small muted">Canales con menos de ${esc(String(s.newDays || 90))} días y un vídeo de más de ${kfmt(s.newHit || 100000)} visitas. Aún son pocos vídeos para llamarlo formato: es donde se llega antes.</div>
       ${young.length ? `<div class="formats mt-2">${young.map(youngBox).join("")}</div>` : '<div class="notice mt-2">Ninguno esta semana.</div>'}`
       : rsView === "copiados" ? `<div class="small muted">Tus vídeos hechos con «Copiar formato». «Te funciona» compara con lo normal de tu canal a la misma edad, no con el original, que suele tener más tiempo y más público.</div>
       ${copied.length ? `<div class="formats mt-2">${copied.map(copyRow).join("")}</div>` : '<div class="notice mt-2">Ninguno todavía: elige un formato y pulsa «Copiar formato» → «Crear vídeo».</div>'}`
@@ -996,11 +1048,11 @@ async function radarSemanalPage() {
     <details class="card mt small"><summary>Cómo se mide y estado de la vigilancia</summary>
       <p>Cuentan los canales nacidos hace menos de ${esc(String(s.months))} meses, con ${esc(String(s.minLong))}+ vídeos de ${esc(String(s.minMinutes))}+ min, mediana de ${kfmt(s.minMedian)}+ visitas y menos de ${kfmt(s.maxSubs)} suscriptores.
         Los números y las miniaturas son de YouTube; los nombres, el tema, la fórmula y «sin cara» los pone un modelo. ★ = tres canales nuevos o más, o uno muy fuerte. «3×» en una miniatura = tres veces la mediana de su canal.
-        ${s.gaps ? "Oportunidad = 60 % lo abierto que está en español + 40 % lo probado que está en inglés." : "Con <code>radar.semanal_huecos: 6</code> los mejores se miden también en español y salen ordenados por oportunidad."}</p>
-      <p>«A tiempo»: menos de 8 canales suben vídeos así este mes en inglés. «Tarde»: 20 o más y menos del 15 % de sus vídeos pasa de 10 mil visitas. Entre medias, «llenándose».</p>
+        ${s.gaps ? "Oportunidad = 60 % lo abierto que está en español + 40 % lo probado que está fuera." : "Con <code>radar.semanal_huecos: 6</code> los mejores se miden también en español y salen ordenados por oportunidad."}</p>
+      <p>«A tiempo»: menos de 8 canales suben vídeos así este mes en su idioma. «Tarde»: 20 o más y menos del 15 % de sus vídeos pasa de 10 mil visitas. Entre medias, «llenándose».</p>
       <p>${s.on ? `Corre solo cada ${DAY[+s.day] || esc(String(s.day))} desde las ${esc(String(s.hour))}:00, y sigue las noches siguientes si la cuota no llega.`
         : `Apagado: actívalo con <code>radar.semanal: true</code> en config.yaml, o haz una pasada a mano.`}
       ${c.week ? `Semana ${esc(c.week)}: ${c.units ?? 0} de ${s.units} unidades · ${c.watched ?? 0} canales vigilados.` : "Aún no ha corrido ninguna semana."}</p>
       ${counts ? `<p class="muted">${counts}${r.pending ? ` · ${r.pending} @canales por buscar` : ""}</p>` : ""}</details>`);
-  if (job.running) setTimeout(() => { if (location.hash === "#/radar-semanal") radarSemanalPage(); }, 8000);
+  if (job.running || dJob.running) setTimeout(() => { if (location.hash === "#/radar-semanal") radarSemanalPage(); }, 8000);
 }

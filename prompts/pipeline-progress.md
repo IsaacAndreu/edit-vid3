@@ -1455,3 +1455,21 @@ ajustes; la cola lo hace. En la ficha de la copia, «Comparar con el original» 
 | Seguimiento de formatos copiados | hecho: `formato.json` en la carpeta del vídeo; pestaña «Copiados» del radar semanal; lo que te funciona pesa al agrupar. Los borradores copiados antes de este cambio no llevan el formato guardado y no se siguen | `tests/test_analitica.py` |
 
 Sin probar con la API de verdad (aquí no hay claves). En el servidor: `python main.py --analitica`.
+
+## 27-12 · Radar diario: temas que viajan, recién nacidos y más idiomas de origen (`pipeline/radar_diario.py`)
+
+- **Temas viajeros**: vídeos de canales pequeños con 100.000+ visitas en ≤ 45 días en un idioma de `radar.semanal_origen`, buscados en
+  los idiomas de los canales propios (`align.language`). Por idioma: cuántos vídeos del mismo tema hay, el mejor y el primero →
+  `libre` (0) · `a tiempo` (≤ 3 y ninguno llega a 100.000) · `llenándose` · `tarde` (≥ 8). Solo cuentan los vídeos que de verdad
+  están en ese idioma (el que declara quien lo sube): los títulos traducidos por YouTube no son copias. El modelo nombra el tema,
+  traduce la búsqueda y elige qué resultados cuentan lo mismo; si no contesta por un idioma, queda «sin medir», nunca «libre».
+  Lo abierto se vuelve a mirar cada 4 días. «Hacerlo» escribe un borrador de un vídeo propio (no una traducción) para un canal
+  de ese idioma, y luego sale en «Copiados».
+- **Recién nacidos**: canales de menos de 90 días, cada día, por visitas por hora. Medidas entre dos lecturas (≥ 12 h); con una
+  sola es la media desde que salió el vídeo y la página lo dice. Los nuevos entran en la lista de vigilancia semanal.
+- **Más allá del inglés**: `radar.semanal_origen: [en, es, pt, ru]`. Semillas propias por idioma, listas de populares de sus países,
+  cada formato con su idioma (sus búsquedas a fondo y su saturación van en él). Los canales apartados por el idioma se vuelven a
+  mirar una vez al añadir idiomas: la primera semana gasta más, dentro de `semanal_units`.
+- **Cuota**: `radar.diario_units` 3.000 al día como mucho; nunca por debajo de `keep_for_queue`, ni de esas mismas búsquedas.
+- Telegram: 3 avisos al día como mucho; cada tema y cada canal, una sola vez (compartido con el semanal).
+- A mano: `python main.py --radar-diario`. Pruebas: `tests/test_radar_diario.py`. Sin probar con la API ni el modelo reales.

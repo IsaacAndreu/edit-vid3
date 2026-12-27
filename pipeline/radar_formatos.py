@@ -78,9 +78,11 @@ def age_days(channel: dict[str, Any], now: datetime) -> int | None:
 
 # --- 1 · just exploded -----------------------------------------------------------------------------------------------
 
-def newborn(api: Any, cfg: dict[str, Any], watch: dict[str, Any], purse: Any, queries: list[str], now: datetime) -> dict[str, int]:
+def newborn(api: Any, cfg: dict[str, Any], watch: dict[str, Any], purse: Any, queries: list[str], now: datetime,
+            niches: list[dict[str, Any]] | None = None) -> dict[str, int]:
     """Channels whose video of the last 30 days already runs, although they are far from the niche's floor."""
 
+    from .radar_semanal import language_of
     from .ytapi import NoKeysLeft
 
     floor = int(cfg.get("semanal_recientes_visitas", 20_000))
@@ -90,7 +92,7 @@ def newborn(api: Any, cfg: dict[str, Any], watch: dict[str, Any], purse: Any, qu
         if not purse.can(101):
             break
         try:
-            found = api.videos(api.search(query, days=30, order="viewCount", language="en"))
+            found = api.videos(api.search(query, days=30, order="viewCount", language=language_of(query, niches or [])))
         except NoKeysLeft:
             break
         done += 1
@@ -109,7 +111,7 @@ def exploded(channels: dict[str, dict[str, Any]], week: str, cfg: dict[str, Any]
         if age is None or age > days or not c.get("long") or int(c.get("max") or 0) < hit:
             continue
         out.append({**{k: c.get(k) for k in ("id", "title", "handle", "avatar", "created", "firstVideo", "subscribers", "long",
-                                             "median", "max", "perWeek", "minutes", "top", "source")}, "ageDays": age})
+                                             "median", "max", "perWeek", "minutes", "top", "source", "language")}, "ageDays": age})
     return sorted(out, key=lambda c: -c["max"])[:60]
 
 
@@ -124,7 +126,7 @@ def saturation_verdict(channels: int, worked: float) -> str:
 
 
 def saturation(api: Any, niche: dict[str, Any]) -> dict[str, Any] | None:
-    """This month's long videos in English on the format's own search (100 units): how many channels, how many work."""
+    """This month's long videos on the format's own search, in its language (100 units): how many channels, how many work."""
 
     from .huecos import relevant
     from .radar_semanal import pattern_query
@@ -132,7 +134,7 @@ def saturation(api: Any, niche: dict[str, Any]) -> dict[str, Any] | None:
     query = next((q for q in [*(niche.get("queries") or []), pattern_query(str(niche.get("pattern") or ""))] if q), "")
     if not query:
         return None
-    ids = api.search(query, days=30, order="date", language="en")
+    ids = api.search(query, days=30, order="date", language=str(niche.get("lang") or "en"))
     videos = [v for v in api.videos(ids) if v.get("duration", 0) >= 240 and v.get("live", "none") == "none" and relevant(v, query)]
     worked = sum(v["views"] >= 10_000 for v in videos) / len(videos) if videos else 0.0
     channels = len({v.get("channelId") for v in videos})
@@ -152,7 +154,7 @@ def languages(ctx: Any, root: Path, api: Any, niche: dict[str, Any], cfg: dict[s
     wanted = [str(l) for l in cfg.get("semanal_idiomas") or ["en", "es", "pt", "de", "fr"] if str(l) in idiomas.NAMES]
     budget = idiomas.Budget(root, api, {**cfg, "gaps_units_per_day": int(cfg.get("semanal_idiomas_units", 6000))})
     found = idiomas.table(api, budget, query, wanted, cfg, translate or (lambda q, langs: idiomas.translate(ctx, q, langs)),
-                          origin="en" if niche.get("queries") else "")
+                          origin=str(niche.get("lang") or "en") if niche.get("queries") else "")
     if not found["languages"]:
         return None
     return {"origin": found["origin"], "queries": found["queries"], "skipped": found["skipped"],
@@ -468,8 +470,8 @@ def income(niche: dict[str, Any], table: dict[str, Any]) -> dict[str, Any] | Non
 # --- 3 · copy a format -----------------------------------------------------------------------------------------------
 
 COPY_SYSTEM = """
-Eres el guionista de un creador de vídeos de YouTube sin cara (voz en off). Te paso un FORMATO que está funcionando en
-inglés y el CANAL donde se va a hacer. Escribe UN borrador que copie la fórmula (el tipo de promesa, el gancho, el orden)
+Eres el guionista de un creador de vídeos de YouTube sin cara (voz en off). Te paso un FORMATO que está funcionando
+(en inglés u otro idioma) y el CANAL donde se va a hacer. Escribe UN borrador que copie la fórmula (el tipo de promesa, el gancho, el orden)
 con un TEMA NUEVO que encaje en ese canal y que no esté entre los vídeos de la lista ni entre los temas ya propuestos.
 Todo en {language}. Devuelve SOLO JSON:
 {"title": "título, máx. 70 caracteres", "titles": ["otros 2 títulos"], "format": "uno de: {formats}, o vacío",
@@ -486,7 +488,6 @@ LANGUAGE_NAMES = {"es": "español", "en": "inglés", "pt": "portugués de Brasil
 
 def copy_format(root: Path, key: str, channel: str, more: bool = False,
                 ask: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
-    from .niche_ideas import _formats
     from .radar_semanal import report
 
     if channel not in own_channels(root):
@@ -495,19 +496,32 @@ def copy_format(root: Path, key: str, channel: str, more: bool = False,
     niche = next((n for n in week.get("niches") or [] if key_of(n) == key), None)
     if niche is None:
         raise ValueError("Ese formato ya no está en el radar")
-    path = root / COPIES / f"{key}-{hashlib.sha256(channel.encode()).hexdigest()[:8]}.json"
-    drafts = (_read(path) or {}).get("drafts") or []
-    if drafts and not more:
-        return {"drafts": drafts, "channel": channel, "name": niche["name"]}
-    ctx = RunContext.create("_ideas", root=root, channel=channel)
-    formats = _formats(root)
-    language = str(ctx.section("align").get("language", "es"))[:2]
     made = niche.get("look") or {}
     lines = [f"FORMATO: {niche['name']}", f"TEMA: {niche.get('topic') or ''}", f"FÓRMULA DEL TÍTULO: {niche.get('pattern') or ''}",
              f"POR QUÉ FUNCIONA: {niche.get('why') or ''}", f"MINIATURAS: {made.get('thumb_formula') or ''}",
              f"DURACIÓN: {(niche.get('figures') or {}).get('minutes') or '?'} minutos", "VÍDEOS QUE FUNCIONAN:"]
     lines += [f"- {v['title']} ({v['views']} visitas)" for v in best_videos(niche, week.get("channels") or {}, 12)]
-    lines += [f"CANAL: {channel}: {own_channels(root)[channel]}", "FORMATOS DE LA HERRAMIENTA:"]
+    return make_draft(root, key, channel, more, ask, system=COPY_SYSTEM, name=niche["name"], lines=lines,
+                      origin={"key": key, "name": niche["name"], "topic": niche.get("topic") or "", "pattern": niche.get("pattern") or "",
+                              "channels": niche["channels"], "median": (niche.get("figures") or {}).get("median"), "week": week.get("week")})
+
+
+def make_draft(root: Path, key: str, channel: str, more: bool, ask: Callable[..., dict[str, Any]] | None, *, system: str,
+               name: str, lines: list[str], origin: dict[str, Any]) -> dict[str, Any]:
+    """One draft more for `channel`, kept in COPIES with where it comes from (`origin`), or those already there."""
+
+    from .niche_ideas import _formats
+
+    if channel not in own_channels(root):
+        raise ValueError("Elige uno de tus canales")
+    path = root / COPIES / f"{key}-{hashlib.sha256(channel.encode()).hexdigest()[:8]}.json"
+    drafts = (_read(path) or {}).get("drafts") or []
+    if drafts and not more:
+        return {"drafts": drafts, "channel": channel, "name": name}
+    ctx = RunContext.create("_ideas", root=root, channel=channel)
+    formats = _formats(root)
+    language = str(ctx.section("align").get("language", "es"))[:2]
+    lines = [*lines, f"CANAL: {channel}: {own_channels(root)[channel]}", "FORMATOS DE LA HERRAMIENTA:"]
     lines += [f"- {k}: {v}" for k, v in formats.items()]
     lines += ["TEMAS YA PROPUESTOS (no repetir):", *([f"- {d['title']}" for d in drafts] or ["(ninguno)"])]
     if ask is None:
@@ -515,7 +529,7 @@ def copy_format(root: Path, key: str, channel: str, more: bool = False,
 
         def ask(**kw: Any) -> dict[str, Any]:
             return complete_json(ctx, stage=STAGE, section="creativo", max_tokens=4000, use_cache=False, **kw)
-    system = COPY_SYSTEM.replace("{language}", LANGUAGE_NAMES.get(language, language)).replace("{formats}", ", ".join(formats))
+    system = system.replace("{language}", LANGUAGE_NAMES.get(language, language)).replace("{formats}", ", ".join(formats))
     said = ask(system=system, user="\n".join(lines))
     if not str(said.get("title") or "").strip():
         raise ValueError("El modelo no devolvió un borrador: prueba otra vez")
@@ -525,11 +539,10 @@ def copy_format(root: Path, key: str, channel: str, more: bool = False,
     draft["titles"] = [str(t)[:120] for t in said.get("titles") or [] if t][:3] if isinstance(said.get("titles"), list) else []
     draft["outline"] = [str(x)[:300] for x in said.get("outline") or []][:8] if isinstance(said.get("outline"), list) else []
     draft["id"] = hashlib.sha256(f"{key}:{channel}:{draft['title']}:{time.time()}".encode()).hexdigest()[:12]
-    draft["from"] = {"key": key, "name": niche["name"], "topic": niche.get("topic") or "", "pattern": niche.get("pattern") or "",
-                     "channels": niche["channels"], "median": (niche.get("figures") or {}).get("median"), "week": week.get("week")}
+    draft["from"] = origin
     drafts = [draft, *drafts][:30]
-    _write(path, {"drafts": drafts, "channel": channel, "name": niche["name"]})
-    return {"drafts": drafts, "channel": channel, "name": niche["name"]}
+    _write(path, {"drafts": drafts, "channel": channel, "name": name})
+    return {"drafts": drafts, "channel": channel, "name": name}
 
 
 # --- the copied formats: do they work for YOU? -----------------------------------------------------------------------

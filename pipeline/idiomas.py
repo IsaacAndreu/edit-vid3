@@ -27,7 +27,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 LANGUAGES = ("es", "en", "pt", "de", "fr", "it")
-NAMES = {"es": "español", "en": "inglés", "pt": "portugués", "de": "alemán", "fr": "francés", "it": "italiano"}
+NAMES = {"es": "español", "en": "inglés", "pt": "portugués", "de": "alemán", "fr": "francés", "it": "italiano",
+         "ru": "ruso"}                   # ru: only read (radar.semanal_origen), not in LANGUAGES
 BUDGET_FILE = "out/_radar/cuota_idiomas.json"
 SEARCH_UNITS = 100
 UNITS_PER_LANGUAGE = 2 * SEARCH_UNITS + 5           # top of the year + last 30 days, plus videos/channels lookups
@@ -42,6 +43,8 @@ WORDS = {
     "fr": set("le la les de des du et en un une est pour pas que qui sur dans avec comment pourquoi ce".split()),
     "it": set("il lo la gli le di del della e che un una è per non con come perché più questo sono".split()),
 }
+CYRILLIC = re.compile(r"[\u0400-\u04ff]")
+NOT_RUSSIAN = re.compile(r"[іїєґўјљњћђџѓќ]")          # letters of Ukrainian, Belarusian, Serbian and Macedonian
 
 TRANSLATE_SYSTEM = """
 Te paso una búsqueda de YouTube sobre un tema. Escríbela como la escribiría alguien que busca ese tema en cada idioma
@@ -64,9 +67,14 @@ def in_language(video: dict[str, Any], lang: str) -> bool | None:
         value = str(video.get(field) or "").lower()
         if value and value not in ("zxx", "und"):
             return value.split("-")[0] == lang
-    words = re.findall(r"[^\W\d_]+", str(video.get("title") or "").casefold())
+    title = str(video.get("title") or "").casefold()
+    words = re.findall(r"[^\W\d_]+", title)
     if not words:
         return None
+    if 2 * len(CYRILLIC.findall(title)) > sum(map(len, words)):
+        return lang == "ru" and not NOT_RUSSIAN.search(title)
+    if lang == "ru":
+        return False
     hits = {code: sum(w in vocab for w in words) for code, vocab in WORDS.items()}
     best = max(hits.values())
     if best < 1:

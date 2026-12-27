@@ -177,6 +177,9 @@ def _parser() -> argparse.ArgumentParser:
     target.add_argument("--radar-semanal", action="store_true",
                         help="Radar semanal: canales nuevos en inglés que funcionan, agrupados en nichos-fórmula "
                              "(la parte de la semana que quepa en la cuota) → out/_radar/semanal/.")
+    target.add_argument("--radar-diario", action="store_true",
+                        help="Radar diario: canales recién nacidos por visitas por hora y temas que explotan en un idioma y aún "
+                             "no están en los de tus canales (lo que quede de radar.diario_units hoy) → out/_radar/diario.json.")
     target.add_argument("--analitica", action="store_true",
                         help="Lee ahora YouTube Analytics de los canales conectados: RPM, CTR y retención → out/_analitica.json.")
     target.add_argument("--importar-canales", metavar="ARCHIVO",
@@ -971,9 +974,15 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
                 try:
                     from pipeline import radar_semanal
 
-                    radar_semanal.run_if_due(root)               # radar.semanal: the weekly English radar
+                    radar_semanal.run_if_due(root)               # radar.semanal: the weekly radar
                 except Exception as error:
                     print(f"Radar semanal: {type(error).__name__}: {error}")
+                try:
+                    from pipeline import radar_diario
+
+                    radar_diario.run_if_due(root)                # radar.diario: newborn channels and topics that travel
+                except Exception as error:
+                    print(f"Radar diario: {type(error).__name__}: {error}")
                 try:
                     from pipeline import accidente_rapido
 
@@ -2284,6 +2293,17 @@ def main() -> None:
         for row in analitica.summary(PROJECT_ROOT):
             print(f"{row['channel']}: " + (f"RPM {row['rpm']} {row['currency']} ({row['longViews']} visitas de vídeos largos hasta {row['to']})"
                                            if row["rpm"] else row["error"] or row["why"] or "sin datos"))
+        return
+    if args.radar_diario:
+        from pipeline import radar_diario
+
+        radar_diario.run(PROJECT_ROOT)
+        got = radar_diario.report(PROJECT_ROOT)
+        for c in got["young"][:10]:
+            print(f"⚡ {c['title']} · {c['ageDays']} días · {c['perHour']:,} visitas/hora{'' if c['measured'] else ' (media desde que salió)'}")
+        for t in got["topics"][:15]:
+            print(f"🧭 {t['name']} · {t['first']['lang']} hace {t['days']} días · "
+                  + (" · ".join(f"{lang}: {x['verdict']} ({x['copies']})" for lang, x in t["langs"].items()) or "sin medir aún"))
         return
     if args.radar_semanal:
         from pipeline import radar_semanal

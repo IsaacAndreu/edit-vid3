@@ -862,7 +862,25 @@ function radarSemanal() {
     UCdepth: ch("UCdepth", "Depth Theory", "2026-04-02", 64000, 11, 743000, 2.5, ["Would a Shark Survive Every Prehistoric Ocean?", "Why You'd Never Want To Meet a Dunkleosteus", "How Deep Can a Human Go?"]),
     UCancient: ch("UCancient", "Ancient Routine", "2026-02-20", 41000, 7, 210000, 1, ["What Did Ancient Humans Actually Do All Day?", "A Day in the Life of a Roman Soldier", "What Ancient People Ate for Breakfast"]),
   };
-  return {current: {week: "2026-W49", done: true, left: 0, units: 2380, watched: 612, updated: "2026-12-01T03:12:00"},
+  const video = (id, title, lang, views, published, channel, subscribers, perHour) => ({id, title, lang, views, published: published + "T10:00:00Z", channel, channelId: "UC" + id, subscribers, perHour, measured: true});
+  const daily = {day: "2026-12-01", updated: "2026-12-01T09:06:00+00:00", units: 2874, searches: 8, left: 6, error: "", own: {gimnasia: "es", megaproyectos: "es", "atlas-pt": "pt", "atlas-it": "it", "atlas-de": "de"},
+    young: [
+      {id: "UCnacido1", title: "Profundo Demais", avatar: "https://yt3.ggpht.com/n1", language: "pt", subscribers: 5200, created: "2026-11-09", ageDays: 22, long: 6, max: 1240000, perHour: 8400, measured: true, found: "2026-12-01", source: "búsqueda «criaturas do fundo do mar»",
+        top: [["nacidopt001", "Por que nada passa de 130 km/h debaixo d'água", 1240000, 8400], ["nacidopt002", "O peixe que ninguém conseguiu filmar", 210000, 900], ["nacidopt003", "O que há no fundo do lago mais fundo do mundo", 64000, 210]].map(([id, title, views, perHour]) => ({id, title, views, perHour, measured: true, minutes: 14, published: "2026-11-25T10:00:00Z"}))},
+      {id: "UCnacido2", title: "Глубина", avatar: "", language: "ru", subscribers: null, created: "2026-11-20", ageDays: 11, long: 2, max: 96000, perHour: 1150, measured: false, found: "2026-11-30", source: "lista de vigilancia",
+        top: [{id: "nacidoru001", title: "Почему никто не может опуститься ниже", views: 96000, perHour: 1150, measured: false, minutes: 18, published: "2026-11-27T10:00:00Z"}]}],
+    topics: [
+      {key: "aaa000aaa000", mark: "", name: "Por qué nada puede pasar de 130 km/h bajo el agua", about: "El límite físico de velocidad dentro del agua, explicado con torpedos y peces.", why: "Física universal", days: 14, added: "2026-11-24", open: 2,
+        first: video("viajeen0001", "Why Nothing Can Go Faster Than 130 km/h Underwater", "en", 490000, "2026-11-17", "Deep Logic", 680, 1900), channels: {it: "atlas-it"},
+        sources: [video("viajeen0001", "Why Nothing Can Go Faster Than 130 km/h Underwater", "en", 490000, "2026-11-17", "Deep Logic", 680, 1900), video("nacidopt001", "Por que nada passa de 130 km/h debaixo d'água", "pt", 1240000, "2026-11-25", "Profundo Demais", 5200, 8400)],
+        queries: {es: "velocidad máxima bajo el agua", pt: "velocidade máxima debaixo d'água", it: "velocità massima sott'acqua", de: "höchstgeschwindigkeit unter wasser"},
+        langs: {it: {copies: 0, best: null, first: null, looked: 21, unsure: 2, verdict: "libre", at: "2026-12-01"}, es: {copies: 2, best: {id: "viajees0001", views: 38000}, first: "2026-11-26", looked: 30, unsure: 0, verdict: "a tiempo", at: "2026-12-01"},
+          de: {copies: 9, best: {id: "viajede0001", views: 20900}, first: "2026-11-21", looked: 28, unsure: 0, verdict: "tarde", at: "2026-12-01"}}},
+      {key: "bbb000bbb000", mark: "", name: "El pueblo que vive debajo de la autopista", about: "Una comunidad construida bajo un viaducto.", why: "", days: 3, added: "2026-12-01", open: 0,
+        first: video("viajeru0001", "Город под автомагистралью", "ru", 310000, "2026-11-28", "Глубина", null, 4300), channels: {}, sources: [video("viajeru0001", "Город под автомагистралью", "ru", 310000, "2026-11-28", "Глубина", null, 4300)],
+        queries: {es: "pueblo bajo autopista", it: "città sotto autostrada"}, langs: {}},
+      {key: "ccc000ccc000", mark: "descartado", name: "Tema descartado", about: "", why: "", days: 9, added: "2026-11-22", open: 0, first: video("viajeen0009", "X", "en", 120000, "2026-11-22", "X", 10, 100), channels: {}, sources: [], queries: {}, langs: {}}]};
+  return {daily, dailyJob: {running: false, failed: false, log: ""}, current: {week: "2026-W49", done: true, left: 0, units: 2380, watched: 612, updated: "2026-12-01T03:12:00"},
     week: {week: "2026-W49", done: true, channels,
       niches: [
         {name: "Océano profundo y fauna prehistórica", topic: "fauna marina prehistórica y criaturas del fondo del mar", pattern: "Why You'd Never Want To Meet a X", faceless: "sí", key: "aaa111", mine: {videos: 2, ratio: 2.29}, mark: "favorito", interest: "alto", closest: "megaproyectos", income: {perVideo: 891.6, rpm: 1.2, source: "tu RPM general", currency: "€"},
@@ -887,7 +905,7 @@ function radarSemanal() {
     changes: [{id: "UCfossil0", kind: "título", channel: "Fossil", before: "Megalodon Facts", after: "Why You'd Never Want To Meet a Megalodon", since: "2026-11-24", at: "2026-12-01", viewsBefore: 120000, views: 690000},
       {id: "UCfossil1", kind: "miniatura", channel: "Fossil", title: "How Long You'd Last in Every Prehistoric Ocean", before: "UCfossil1-0000000000.jpg", after: "UCfossil1-1111111111.jpg", since: "2026-11-24", at: "2026-12-01", viewsBefore: 90000, views: 410000}],
     job: {running: false, failed: false, log: ""},
-    settings: {deepSearches: 21, on: true, day: 0, hour: 2, units: 20000, minMedian: 50000, months: 18, minLong: 5, minMinutes: 7, maxSubs: 300000}};
+    settings: {origins: ["en", "es", "pt", "ru"], daily: true, dailyHour: 10, dailyUnits: 3000, travelHit: 100000, travelDays: 45, newDays: 90, deepSearches: 21, on: true, day: 0, hour: 2, units: 20000, minMedian: 50000, months: 18, minLong: 5, minMinutes: 7, maxSubs: 300000}};
 }
 module.exports = {radarSemanal, ORDER, NOW, TODAY, day, isoAt, rng, hashOf, CHANNELS, KINDS, FORMATS, PARTNERS, DUBBED, SUBJECTS, TEMPLATES, fill, SLUGS, SPECIAL, WEEKDAYS, IDLE, thumb, watch,
   buildState, overview, agendaVideos, plan, reserve, uploadDates, board, videoDetail, porque, repeticion, review, decisions, myChannel, stats, gasto, proxyReport, servidor, doctor,

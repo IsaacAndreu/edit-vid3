@@ -755,11 +755,14 @@ radar:                             # radar de competencia diario (estudio → Co
   # keep_for_queue: 3000           # unidades que siempre quedan para las búsquedas de los vídeos en cola
   # rpm: {}                        # lo que ganas por cada mil visitas, por idioma y categoría, de tus canales:
   #                                  {es: {deporte: 1.2}, pt: {deporte: 0.6}}. Vacía: las notas no inventan ingresos
-  semanal: true                    # radar SEMANAL (pipeline/radar_semanal.py): canales nuevos en inglés que funcionan,
+  semanal: true                    # radar SEMANAL (pipeline/radar_semanal.py): canales nuevos que funcionan,
                                    # vigilados cada semana y agrupados en nichos-fórmula (tema + patrón de título).
                                    # Estudio → Radar semanal; a mano: python main.py --radar-semanal
+  semanal_origen: [en, es, pt, ru] # idiomas cuyos canales cuentan (también de, fr, it); los que estaban apartados por el
+                                   # idioma se vuelven a mirar. Solo [en]: como antes
+  # semanal_busquedas_idioma: 3    # búsquedas sembradas por semana en cada idioma que no es el inglés
   semanal_huecos: 6                # los 6 mejores de la semana se miden también en ESPAÑOL (~400 unidades cada uno) y salen
-                                   # ordenados por oportunidad (0-10): probado en inglés y aún abierto en español
+                                   # ordenados por oportunidad (0-10): probado fuera y aún abierto en español
   # semanal_dia: 0                 # 0 = lunes … 6 = domingo (o «lunes»…); empieza ese día a partir de…
   # semanal_hora: 2                # …esta hora (tu zona); si la cuota no llega, sigue las noches siguientes
   semanal_units: 30000             # unidades de API a la semana como mucho (nunca por debajo de keep_for_queue)
@@ -778,13 +781,29 @@ radar:                             # radar de competencia diario (estudio → Co
   # semanal_cambios: true          # guardar título y miniatura de cada vídeo vigilado y avisar de lo que cambia
   # semanal_avisos: 5              # avisos de Telegram por pasada, como mucho (0: ninguno)
   # semanal_semillas: [...]        # esas búsquedas, en inglés (por defecto, documental sin cara: «what would happen if»…)
-  # semanal_paises: [US, GB]       # listas de «más populares» por país que se miran (1 unidad cada una)
+  # semanal_paises: [US, GB, ES, MX, BR, RU]  # listas de «más populares» por país (1 unidad cada una); por defecto, los
+                                   # de los idiomas de semanal_origen
   # semanal_meses: 18              # un canal cuenta si nació (o subió su primer vídeo) hace menos de esto…
   # semanal_min_largos: 5          # …tiene al menos estos vídeos largos…
   # semanal_min_minutos: 7         # …(de al menos estos minutos)…
   # semanal_min_mediana: 50000     # …con esta MEDIANA de visitas…
   # semanal_max_subs: 300000       # …y menos de estos suscriptores
   # semanal_max_vigilados: 1500    # canales medidos por semana como mucho (≈ 2 unidades cada uno)
+  diario: true                     # radar DIARIO (pipeline/radar_diario.py): canales recién nacidos por visitas POR HORA y temas
+                                   # que explotan en un idioma y aún no están en los de tus canales. Estudio → Radar semanal →
+                                   # «Temas viajeros» y «Recién nacidos»; a mano: python main.py --radar-diario
+  diario_units: 3000               # unidades de API al día como mucho (y nunca por debajo de keep_for_queue)
+  # diario_hora: 10                # a partir de esta hora (la cuota de YouTube se renueva sobre las 9 de España)
+  # diario_busquedas: 2            # búsquedas al día en cada idioma de semanal_origen (100 unidades cada una)
+  # diario_canales: 100            # canales recién nacidos mirados al día (2 unidades cada uno)
+  # diario_visitas_hora: 1000      # aviso de un canal recién nacido a partir de estas visitas por hora
+  # diario_avisos: 3               # avisos de Telegram al día, como mucho (0: ninguno)
+  # viajeros: true                 # buscar los temas en otros idiomas (false: solo recién nacidos)
+  # viajeros_idiomas: [es, pt]     # dónde buscarlos; por defecto, los idiomas de tus canales
+  # viajeros_visitas: 100000       # un vídeo de canal pequeño con estas visitas…
+  # viajeros_dias: 45              # …y como mucho estos días es candidato
+  # viajeros_nuevos: 25            # candidatos nuevos que lee el modelo al día
+  # viajeros_repetir: 4            # días hasta volver a mirar un idioma que seguía abierto
 
 mychannel:                         # análisis de tu canal (estudio → Mi canal; tu canal en Ajustes)
   timezone: Europe/Madrid
