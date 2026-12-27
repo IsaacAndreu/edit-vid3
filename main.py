@@ -177,6 +177,8 @@ def _parser() -> argparse.ArgumentParser:
     target.add_argument("--radar-semanal", action="store_true",
                         help="Radar semanal: canales nuevos en inglés que funcionan, agrupados en nichos-fórmula "
                              "(la parte de la semana que quepa en la cuota) → out/_radar/semanal/.")
+    target.add_argument("--analitica", action="store_true",
+                        help="Lee ahora YouTube Analytics de los canales conectados: RPM, CTR y retención → out/_analitica.json.")
     target.add_argument("--importar-canales", metavar="ARCHIVO",
                         help="Añade a la lista de vigilancia del radar semanal los canales de un CSV o texto "
                              "(enlaces, @handles o ids UC…).")
@@ -996,6 +998,12 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
                     youtube_upload.run_if_due(root)               # YouTube uploads, once an hour (docs/YOUTUBE.md)
                 except Exception as error:
                     print(f"Subida a YouTube: {type(error).__name__}: {error}")
+                try:
+                    from pipeline import analitica
+
+                    analitica.run(root)                           # RPM, CTR and retention of the connected channels, once a day
+                except Exception as error:
+                    print(f"Analítica: {type(error).__name__}: {error}")
                 try:
                     servidor.check_proxy(root)                    # the proxy balance, once an hour
                 except Exception as error:
@@ -2268,6 +2276,14 @@ def main() -> None:
                   f"al mes · hueco x{row['gap']}")
         for lang, why in item["idiomas"]["skipped"].items():
             print(f"{lang}: sin medir — {why}")
+        return
+    if args.analitica:
+        from pipeline import analitica
+
+        analitica.run(PROJECT_ROOT, force=True)
+        for row in analitica.summary(PROJECT_ROOT):
+            print(f"{row['channel']}: " + (f"RPM {row['rpm']} {row['currency']} ({row['longViews']} visitas de vídeos largos hasta {row['to']})"
+                                           if row["rpm"] else row["error"] or row["why"] or "sin datos"))
         return
     if args.radar_semanal:
         from pipeline import radar_semanal

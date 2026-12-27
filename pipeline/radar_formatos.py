@@ -197,6 +197,16 @@ Si algo no se repite entre las miniaturas, di «no se repite».
 """.strip()
 
 
+def seer(ctx: Any, stage: str) -> Callable[..., dict[str, Any]]:
+    """Asks the judge's model (Claude) about some pictures: see(system=, parts=[texts and images], schema=)."""
+
+    from . import claude
+
+    model = str(ctx.section("judge").get("model") or "")
+    model = model if claude.is_claude(model) else "claude-haiku-5-5"
+    return lambda **kw: claude.vision_json(ctx, stage=stage, model=model, cfg={}, max_tokens=2500, **kw)[0]
+
+
 def palette(images: list[bytes], count: int = 4) -> list[str]:
     """The dominant colours of the thumbnails together, as #rrggbb, most present first."""
 
@@ -245,15 +255,7 @@ def look(ctx: Any, niche: dict[str, Any], channels: dict[str, dict[str, Any]], f
             parts += ["Fotogramas del vídeo:", *frames]
     if not thumbs or not stills:                   # without stills it would be guessing from the thumbnail
         return None
-    if see is None:
-        from . import claude
-
-        model = str(ctx.section("judge").get("model") or "")
-        model = model if claude.is_claude(model) else "claude-haiku-5-5"
-
-        def see(**kw: Any) -> dict[str, Any]:
-            return claude.vision_json(ctx, stage=STAGE, model=model, cfg={}, max_tokens=1500, **kw)[0]
-    said = see(system=LOOK_SYSTEM, parts=parts, schema=LOOK_SCHEMA)
+    said = (see or seer(ctx, STAGE))(system=LOOK_SYSTEM, parts=parts, schema=LOOK_SCHEMA)
     style = said.get("style") if said.get("style") in ABILITY else "mezcla"
     can, why = ABILITY[style]
     return {**{k: str(said.get(k) or "")[:240] for k in LOOK_SCHEMA["required"]}, "style": style, "can": can, "canWhy": why,
@@ -384,10 +386,25 @@ def taste(root: Path) -> str:
         names += [f"el canal {v.get('title')}" for v in given["channels"].values() if v.get("mark") == mark]
         if names:
             lines.append(f"{label}: " + "; ".join(names[-30:]))
+    done: dict[str, list[float]] = {}
+    for v in _quiet(lambda: followed(root), []):
+        if v.get("ratio") and v["verdict"] != "aún pronto":
+            done.setdefault(v["format"], []).append(v["ratio"])
+    if done:
+        lines.append("FORMATOS QUE YA HA COPIADO (visitas frente a lo normal de su canal): "
+                     + "; ".join(f"{name}: {statistics.median(r):.1f}x" for name, r in done.items()))
     own = own_channels(root)
     if own:
         lines.append("SUS CANALES (para «closest»):\n" + "\n".join(f"- {name}: {about}" for name, about in own.items()))
     return "\n".join(lines)
+
+
+def _quiet(make: Callable[[], Any], default: Any) -> Any:
+    try:
+        return make()
+    except Exception as error:
+        print(f"   Radar semanal: {type(error).__name__}: {str(error)[:120]}")
+        return default
 
 
 def own_channels(root: Path) -> dict[str, str]:
@@ -405,8 +422,11 @@ def own_channels(root: Path) -> dict[str, str]:
 
 def rpm_table(root: Path) -> dict[str, Any]:
     data = _read(root / RPM) or {}
-    return {"currency": data.get("currency") if data.get("currency") in ("€", "$") else "€",
-            "general": data.get("general"), "channels": dict(data.get("channels") or {})}
+    from . import analitica
+
+    currency = data.get("currency") if data.get("currency") in ("€", "$") else "€"
+    return {"currency": currency, "general": data.get("general"), "channels": dict(data.get("channels") or {}),
+            "auto": {c: r for c, r in analitica.rpms(root).items() if r["currency"] == currency}}
 
 
 def save_rpm(root: Path, body: dict[str, Any]) -> dict[str, Any]:
@@ -429,12 +449,16 @@ def save_rpm(root: Path, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def income(niche: dict[str, Any], table: dict[str, Any]) -> dict[str, Any] | None:
-    """What a video would leave with the format's median views at YOUR RPM; None without one."""
+    """What a video would leave with the format's median views at YOUR RPM; None without one. In order: the one you
+    typed for the closest channel, the one YouTube gives for it, your general one, the mean of the ones YouTube gives."""
 
-    near = niche.get("closest") or ""
-    rpm = table["channels"].get(near)
-    source = near if rpm is not None else "tu RPM general"
-    rpm = rpm if rpm is not None else table.get("general")
+    near, auto = niche.get("closest") or "", table.get("auto") or {}
+    views = sum(r["longViews"] for r in auto.values())
+    rpm, source = next(((value, said) for value, said in (
+        (table["channels"].get(near), near), ((auto.get(near) or {}).get("rpm"), f"{near}, leído de YouTube"),
+        (table.get("general"), "tu RPM general"),
+        (round(sum(r["rpm"] * r["longViews"] for r in auto.values()) / views, 2) if views else None, "media de tus canales, leída de YouTube"),
+    ) if value is not None), (None, ""))
     median = int((niche.get("figures") or {}).get("median") or 0)
     if rpm is None or not median:
         return None
@@ -501,9 +525,55 @@ def copy_format(root: Path, key: str, channel: str, more: bool = False,
     draft["titles"] = [str(t)[:120] for t in said.get("titles") or [] if t][:3] if isinstance(said.get("titles"), list) else []
     draft["outline"] = [str(x)[:300] for x in said.get("outline") or []][:8] if isinstance(said.get("outline"), list) else []
     draft["id"] = hashlib.sha256(f"{key}:{channel}:{draft['title']}:{time.time()}".encode()).hexdigest()[:12]
-    drafts = [draft, *drafts][:10]
+    draft["from"] = {"key": key, "name": niche["name"], "topic": niche.get("topic") or "", "pattern": niche.get("pattern") or "",
+                     "channels": niche["channels"], "median": (niche.get("figures") or {}).get("median"), "week": week.get("week")}
+    drafts = [draft, *drafts][:30]
     _write(path, {"drafts": drafts, "channel": channel, "name": niche["name"]})
     return {"drafts": drafts, "channel": channel, "name": niche["name"]}
+
+
+# --- the copied formats: do they work for YOU? -----------------------------------------------------------------------
+
+ORIGIN = "formato.json"                    # materiales/…/<vídeo>/: the format it was copied from, as it was that day
+
+
+def origin_of(root: Path, idea_id: str) -> dict[str, Any] | None:
+    """The format behind a draft of «Copiar formato», by the draft's id (what the browser sends is not trusted)."""
+
+    for path in (root / COPIES).glob("*.json"):
+        for draft in (_read(path) or {}).get("drafts") or []:
+            if idea_id and draft.get("id") == idea_id:
+                return draft.get("from")
+    return None
+
+
+def followed(root: Path) -> list[dict[str, Any]]:
+    """Every video made with «Copiar formato»: its views against its own channel's normal at the same age (that is what
+    says whether it works for you) and against the format's median (videos older than yours, almost always)."""
+
+    from . import agenda, analitica, porque
+
+    origins = {p.parent.name: _read(p) for p in (root / "materiales").rglob(ORIGIN)} if (root / "materiales").is_dir() else {}
+    if not origins:
+        return []
+    curves = porque._read(root / porque.CURVES) or {}
+    out = []
+    for v in agenda.videos(root):
+        origin = origins.get(v["slug"])
+        if not origin:
+            continue
+        data = porque.compare(curves, v["slug"]) if v["slug"] in curves else {}
+        age, ratio = data.get("age"), data.get("ratio")
+        vid = (curves.get(v["slug"]) or {}).get("id") or ""
+        verdict = ("" if v["status"] != "subido" else "aún pronto" if age is None or age < 48 else "sin comparar" if ratio is None
+                   else "te funciona" if ratio >= 1.2 else "no te funciona" if ratio <= 0.8 else "como siempre")
+        own = analitica.video(root, v["channel"], vid) if vid else {}
+        out.append({"slug": v["slug"], "title": data.get("title") or v["title"] or v["slug"], "channel": v["channel"], "status": v["status"],
+                    "youtubeId": vid, "format": origin.get("name", ""), "formatChannels": origin.get("channels") or [],
+                    "formatMedian": origin.get("median"), "views": data.get("views"), "ageHours": round(age) if age else None,
+                    "usual": data.get("usual"), "ratio": ratio, "verdict": verdict, "revenue": own.get("revenue"), "currency": own.get("currency"),
+                    "ctr": own.get("ctr")})
+    return sorted(out, key=lambda r: (r["ratio"] is None, -(r["ratio"] or 0)))
 
 
 # --- 2 · Telegram ----------------------------------------------------------------------------------------------------
@@ -607,7 +677,14 @@ def dress(root: Path, week: dict[str, Any] | None) -> dict[str, Any] | None:
     if not week:
         return week
     given, table = marks(root), rpm_table(root)
-    niches = [{**n, "key": key_of(n), "mark": mark_of(n, given), "income": income(n, table)} for n in week.get("niches") or []]
+    done = _quiet(lambda: followed(root), [])
+
+    def mine(niche: dict[str, Any]) -> dict[str, Any] | None:
+        same = [v for v in done if _match(niche, [{"name": v["format"], "channels": v["formatChannels"]}])]
+        ratios = [v["ratio"] for v in same if v["ratio"] and v["verdict"] != "aún pronto"]
+        return {"videos": len(same), "ratio": round(statistics.median(ratios), 2) if ratios else None} if same else None
+
+    niches = [{**n, "key": key_of(n), "mark": mark_of(n, given), "income": income(n, table), "mine": mine(n)} for n in week.get("niches") or []]
     order = {"favorito": 0, "": 1, "descartado": 3}
     niches.sort(key=lambda n: order.get(n["mark"], 1) + (n["mark"] == "" and n.get("interest") == "bajo"))   # stable
     return {**week, "niches": niches}
@@ -616,5 +693,8 @@ def dress(root: Path, week: dict[str, Any] | None) -> dict[str, Any] | None:
 def page(root: Path) -> dict[str, Any]:
     """What the page needs besides the week."""
 
-    return {"marks": {k: v.get("mark") for k, v in marks(root)["channels"].items()},
+    from . import analitica
+
+    return {"copied": _quiet(lambda: followed(root), []), "analytics": _quiet(lambda: analitica.summary(root), []),
+            "marks": {k: v.get("mark") for k, v in marks(root)["channels"].items()},
             "changes": (_read(root / CHANGES) or {}).get("log") or [], "rpm": rpm_table(root), "own": list(own_channels(root))}

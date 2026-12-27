@@ -1444,3 +1444,14 @@ ajustes; la cola lo hace. En la ficha de la copia, «Comparar con el original» 
 - **Ingresos**: solo con el RPM que escribe el dueño en la página (`out/_radar/rpm.json`, nunca en el repositorio).
 - `radar.semanal_units` sube de 20.000 a 30.000 por semana. Todo tiene su tope en `radar:`; con 0 se apaga.
 - Tests: `tests/test_radar_formatos.py`. Falta probarlo con la API, el modelo y las imágenes de verdad.
+
+## 27-12 · Tus propias cifras (YouTube Analytics)
+
+| Punto | Estado | Test |
+|---|---|---|
+| RPM automático | hecho: `pipeline/analitica.py`, una vez al día por canal conectado, 28 días, solo vídeos largos (> 3 min); pide `yt-analytics-monetary.readonly` (solo al dueño: hay que volver a conectar). Lo escrito a mano para un canal manda. Sin permiso o sin ingresos lo dice y no pone cifra | `tests/test_analitica.py` |
+| Dónde se va la gente | hecho: la curva llega sola a los 4 y a los 28 días y pasa por `retencion.py`, que ahora señala el segundo de más caída, su frase y su plano; aviso por Telegram y curva en la pestaña «Retención». La API da ~100 puntos por vídeo: en uno de 10 min, la precisión es de ~6 s. No se analiza si el vídeo publicado no dura lo mismo que el montaje | `tests/test_analitica.py` |
+| Cambio de miniatura a las 48 h | hecho: `pipeline/rescate.py`; ≤ 0,7x lo normal del canal y al menos 3 vídeos con los que comparar → diagnóstico, 3 títulos y 2 prompts de miniatura. No cambia nada en YouTube | `tests/test_analitica.py` |
+| Seguimiento de formatos copiados | hecho: `formato.json` en la carpeta del vídeo; pestaña «Copiados» del radar semanal; lo que te funciona pesa al agrupar. Los borradores copiados antes de este cambio no llevan el formato guardado y no se siguen | `tests/test_analitica.py` |
+
+Sin probar con la API de verdad (aquí no hay claves). En el servidor: `python main.py --analitica`.

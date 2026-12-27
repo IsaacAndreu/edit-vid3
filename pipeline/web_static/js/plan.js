@@ -252,6 +252,7 @@ function youtubeCard(yt) {
       <span class="row end small"><span class="pill">${c.waiting} en espera</span><span class="pill hecho">${c.scheduled} programados</span>
         ${c.held ? `<span class="pill error">${c.held} retenidos</span>` : ""}<span class="muted">siguiente hueco: ${esc(when(c.nextSlot))}</span>
         <span class="muted">${c.auto ? "sube solo" : "subida a mano"}</span>
+        ${c.income || window.partner ? "" : '<span class="pill warn" title="Para leer el RPM de este canal, pulsa «Volver a conectar» y acepta también el permiso de ingresos">sin permiso de ingresos</span>'}
         <button class="sm" onclick="connectYoutube(${jsq(c.channel)})">Volver a conectar</button></span></div>`).join("")}
     ${others.length ? `<div class="row mt-3"><select class="w-auto" id="ytconnect" aria-label="Canal que conectar">${others.map((c) =>
       `<option value="${esc(c.channel)}">${esc(c.channel)}</option>`).join("")}</select>
@@ -886,6 +887,15 @@ async function radarSemanalPage() {
       <details><summary class="small">Patrón de sus miniaturas</summary>
         ${(l.palette || []).length ? `<div class="swatches" title="Colores que más ocupan, medidos en las miniaturas">${l.palette.filter((x) => /^#[0-9a-f]{6}$/.test(x)).map((x) => `<span style="background:${x}" title="${x}"></span>`).join("")}</div>` : ""}
         <ul class="small m-0">${[["Texto", l.thumb_text], ["Caras", l.thumb_faces], ["Flechas y marcas", l.thumb_marks], ["Composición", l.thumb_layout], ["Receta", l.thumb_formula]].filter((x) => x[1]).map((x) => `<li><b>${x[0]}:</b> ${esc(x[1])}</li>`).join("")}</ul></details>`; };
+  const copied = r.copied || [], linked = r.analytics || [], autoRpm = rpm.auto || {};
+  const did = (n) => n.mine ? `<div class="small"><b>Ya lo has copiado</b> en ${n.mine.videos} vídeo${n.mine.videos === 1 ? "" : "s"}${n.mine.ratio != null ? `: <span class="pill ${n.mine.ratio >= 1.2 ? "ok" : n.mine.ratio <= 0.8 ? "error" : ""}">${times(n.mine.ratio)} lo normal de tu canal</span>` : ", aún sin resultado"}</div>` : "";
+  const VERDICT = {"te funciona": "ok", "no te funciona": "error", "aún pronto": "haciendo"};
+  const copyRow = (v) => `<article class="card fmt">${v.youtubeId ? `<div class="mosaic n1">${viralShot({id: v.youtubeId, title: v.title, views: v.views || 0, times: v.ratio}, true)}</div>` : ""}
+      <div class="body"><div class="row">${v.verdict ? `<span class="pill ${VERDICT[v.verdict] || ""}">${esc(v.verdict)}</span>` : `<span class="pill">${esc(v.status)}</span>`}<span class="small muted">${esc(v.channel)}</span></div>
+        <h3><a href="#/video/${esc(encodeURIComponent(v.slug))}">${esc(v.title)}</a></h3><div class="small muted">Formato: ${esc(v.format)}</div>
+        <div class="nums"><div><b>${v.views == null ? "—" : kfmt(v.views)}</b><span>tus visitas</span></div><div><b>${v.usual == null ? "—" : kfmt(v.usual)}</b><span title="Mediana de tu canal a la misma edad">tu normal</span></div>
+          <div><b>${v.formatMedian ? kfmt(v.formatMedian) : "—"}</b><span title="Mediana de los canales originales el día que lo copiaste">el original</span></div></div>
+        <div class="small muted">${[v.ageHours != null && (v.ageHours < 48 ? `${v.ageHours} h publicado` : `medido a los ${Math.round(v.ageHours / 24)} días`), v.ctr != null && `CTR ${fmt(v.ctr)} %`, v.revenue != null && `${fmt(v.revenue)} ${esc(v.currency || "")} en 28 días`].filter(Boolean).join(" · ")}</div></div></article>`;
   const FILTERS = [["todos", "Todos", () => true], ["favorito", "Favoritos", (n) => n.mark === "favorito"], ["nuevo", "Nuevos", (n) => kind(n) === "nuevo"], ["sube", "Suben", (n) => kind(n) === "sube"],
     ["fuerte", "★ Fuertes", (n) => (n.figures || {}).strong]];
   const chosen = FILTERS.find((f) => f[0] === rsFilter) || FILTERS[0];
@@ -902,7 +912,7 @@ async function radarSemanalPage() {
         <ul class="plain">${n.channels.map(chan).sort((a, b) => (b.median || 0) - (a.median || 0)).slice(0, 3).map(channelRow).join("")}</ul>
         ${n.channels.length > 3 ? `<div class="small muted">y ${n.channels.length - 3} canales más, en «Canales»</div>` : ""}
         ${gap ? `<div class="small">En español: <b>${esc(gap.verdict)}</b> · ${gap.recent} vídeos en 30 días</div>` : ""}
-        ${tongues(n)}${saturated(n)}${money(n)}${made(n)}
+        ${did(n)}${tongues(n)}${saturated(n)}${money(n)}${made(n)}
         ${`<div class="row"><button class="main" onclick="rsCopy(${jsq(n.key)})">${icon("copy")} Copiar formato</button>${gap && gap.query_es ? seedButton({kind: "niche", query: gap.query_es, name: n.name, near: "hueco"}, icon("bulb") + " Ideas con este formato") : ""}</div>`}
         <details><summary class="small">Más datos${(n.titles_es || []).length || ((gap || {}).ideas || []).length ? " y títulos para probar" : ""}</summary>
           <div class="small muted mt-2">${[f.videos && `${f.videos} vídeos largos en total`, f.best && `el mejor canal, mediana ${kfmt(f.best)}`, f.newest && `el canal más nuevo es del ${esc(f.newest)}`,
@@ -951,10 +961,12 @@ async function radarSemanalPage() {
         <button class="main" onclick="radarDeep(${+s.deepSearches || 0})" ${job.running ? "disabled" : ""}>${icon("search")} Buscar a fondo</button></div></div>
     ${c.deep ? `<div class="small muted">Última búsqueda a fondo: ${esc((c.deep.at || "").slice(0, 10))} · ${c.deep.searches} de ${c.deep.planned} búsquedas · ${c.deep.channels} canales nuevos en la lista</div>` : ""}
     ${c.week && !c.done ? `<div class="notice mt-2">Semana ${esc(c.week)} a medias: quedan ${c.left ?? "?"} canales${c.gapsLeft ? ` y ${c.gapsLeft} nichos` : ""} por medir.</div>` : ""}
-    ${w.week ? `<div class="row between"><div class="tabs">${tab("formatos", rsView, "Formatos", "rsView")}${tab("explotan", rsView, `Acaban de explotar (${young.length})`, "rsView")}${tab("videos", rsView, "Vídeos", "rsView")}${tab("canales", rsView, "Canales", "rsView")}${tab("cambios", rsView, `Cambios (${(r.changes || []).length})`, "rsView")}</div>
-      ${["explotan", "cambios"].includes(rsView) ? "" : `<div class="tabs">${FILTERS.map(([value, label, keep]) => tab(value, chosen[0], `${label} (${all.filter(keep).length})`, "rsFilter")).join("")}</div>`}</div>` : ""}
+    ${w.week ? `<div class="row between"><div class="tabs">${tab("formatos", rsView, "Formatos", "rsView")}${tab("explotan", rsView, `Acaban de explotar (${young.length})`, "rsView")}${tab("videos", rsView, "Vídeos", "rsView")}${tab("canales", rsView, "Canales", "rsView")}${tab("cambios", rsView, `Cambios (${(r.changes || []).length})`, "rsView")}${tab("copiados", rsView, `Copiados (${copied.length})`, "rsView")}</div>
+      ${["explotan", "cambios", "copiados"].includes(rsView) ? "" : `<div class="tabs">${FILTERS.map(([value, label, keep]) => tab(value, chosen[0], `${label} (${all.filter(keep).length})`, "rsFilter")).join("")}</div>`}</div>` : ""}
     ${rsView === "explotan" ? `<div class="small muted">Canales con menos de ${esc(String(s.newDays || 90))} días y un vídeo de más de ${kfmt(s.newHit || 100000)} visitas. Aún son pocos vídeos para llamarlo formato: es donde se llega antes.</div>
       ${young.length ? `<div class="formats mt-2">${young.map(youngBox).join("")}</div>` : '<div class="notice mt-2">Ninguno esta semana.</div>'}`
+      : rsView === "copiados" ? `<div class="small muted">Tus vídeos hechos con «Copiar formato». «Te funciona» compara con lo normal de tu canal a la misma edad, no con el original, que suele tener más tiempo y más público.</div>
+      ${copied.length ? `<div class="formats mt-2">${copied.map(copyRow).join("")}</div>` : '<div class="notice mt-2">Ninguno todavía: elige un formato y pulsa «Copiar formato» → «Crear vídeo».</div>'}`
       : rsView === "cambios" ? `<div class="small muted">Títulos y miniaturas que los creadores han cambiado de una pasada a otra. Lo que dejan puesto es una pista de lo que les funciona: YouTube no publica el resultado de sus pruebas.</div>
       ${(r.changes || []).length ? `<div class="formats mt-2">${r.changes.map(change).join("")}</div>` : '<div class="notice mt-2">Todavía ninguno: hacen falta dos pasadas para comparar.</div>'}`
       : rsView === "videos" && all.length ? `<div class="tabs small">${tab("visitas", rsSort, "Más vistos", "rsSort")}${tab("veces", rsSort, "Más por encima de su canal", "rsSort")}${tab("recientes", rsSort, "Más recientes", "rsSort")}</div>
@@ -967,7 +979,11 @@ async function radarSemanalPage() {
       <div class="vids">${explode}</div>` : ""}
     ${gone.length && rsView === "formatos" ? `<details class="card mt small"><summary>Descartados (${gone.length})</summary><ul class="plain">${gone.map((n) => `<li class="row between"><span>${esc(n.name)}</span><button class="sm" onclick="rsMark('formato',${jsq(n.key)},'')">Recuperar</button></li>`).join("")}</ul></details>` : ""}
     <h2>Tu RPM</h2>
-    <details class="card" ${rpm.general || Object.keys(rpm.channels).length ? "" : "open"}><summary class="small">Lo que ganas por cada 1.000 visitas (YouTube Studio → Estadísticas → Ingresos → RPM). Con él, cada formato dice cuánto dejaría un vídeo con sus visitas. Se guarda solo en tu servidor.</summary>
+    ${linked.length ? `<div class="card"><div class="row between"><b class="small">Leído de YouTube (28 días, solo vídeos largos)</b><button class="sm" ${(r.analyticsJob || {}).running ? "disabled" : ""} onclick="post('/api/analitica/ahora').then(()=>{toast('Leyendo YouTube Analytics…');setTimeout(()=>location.hash==='#/radar-semanal'&&radarSemanalPage(),12000)}).catch(oops)">${icon("refresh")} ${(r.analyticsJob || {}).running ? "Leyendo…" : "Leer ahora"}</button></div>
+      <ul class="plain">${linked.map((c) => `<li class="row between small"><span>${esc(c.channel)}</span>${c.rpm ? `<span><b>${c.rpm.toFixed(2).replace(".", ",")} ${esc(c.currency)}</b> <span class="muted">por 1.000 · ${kfmt(c.longViews)} visitas</span></span>`
+        : c.income ? `<span class="muted">${esc(c.error || c.why || "aún sin leer")}</span>` : '<a href="#/subir">Vuelve a conectarlo para leer sus ingresos</a>'}</li>`).join("")}</ul></div>`
+      : '<div class="small muted">Conecta tus canales en <a href="#/subir">Para subir</a> → «Canales de YouTube» y el RPM se leerá solo.</div>'}
+    <details class="card" ${rpm.general || Object.keys(rpm.channels).length || Object.keys(autoRpm).length ? "" : "open"}><summary class="small">Escribirlo a mano: lo que ganas por cada 1.000 visitas (YouTube Studio → Estadísticas → Ingresos → RPM). Con él, cada formato dice cuánto dejaría un vídeo con sus visitas. Se guarda solo en tu servidor.</summary>
       <div class="row mt-2"><label class="small" for="rsCurrency">Moneda</label><select id="rsCurrency">${["€", "$"].map((x) => `<option ${x === rpm.currency ? "selected" : ""}>${x}</option>`).join("")}</select>
         <label class="small" for="rsRpmAll">General</label><input id="rsRpmAll" class="rpm" inputmode="decimal" value="${esc(String(rpm.general ?? ""))}"></div>
       <details class="mt-2"><summary class="small">Por canal</summary><div class="rpms mt-2">${rsOwn.map((c) => `<label class="small"><span>${esc(c)}</span><input class="rpm" inputmode="decimal" data-rpm="${esc(c)}" value="${esc(String(rpm.channels[c] ?? ""))}"></label>`).join("")}</div></details>

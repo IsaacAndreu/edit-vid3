@@ -903,7 +903,7 @@ def video_detail(root: Path, slug: str) -> dict[str, Any]:
         "stages": stages,
         "log": log.read_text("utf-8", errors="replace")[-12000:] if log.is_file() else "",
         "diagnosis": read("diagnostico.md"), "factcheck": read("verificacion.md"), "youtubeTxt": read("youtube.txt"),
-        "graphics": read("graficos.md"), "hook": read("gancho.md"), "retention": read("retencion.md"), "rhythm": read("qa/ritmo.md"), "audit": audit_text(root, slug), "sources": source_runs(root, slug),
+        "graphics": read("graficos.md"), "hook": read("gancho.md"), "retention": read("retencion.md"), "retentionData": _json(work / "retencion.json"), "rhythm": read("qa/ritmo.md"), "audit": audit_text(root, slug), "sources": source_runs(root, slug),
         "thumbnails": [f for f in files if f.startswith("miniaturas/") or re.match(r"miniatura", f)],
         "scenesPreview": "vista-previa.jpg" if "vista-previa.jpg" in files else "",
         "shorts": [f for f in files if f.startswith("shorts/") and f.endswith(".mp4")],
@@ -1206,6 +1206,10 @@ def create_video(root: Path, body: dict[str, Any], who: str = "") -> dict[str, A
         from .niche_ideas import brief
 
         (folder / "idea.md").write_text(brief(body["idea"]), encoding="utf-8")
+        from .radar_formatos import ORIGIN, origin_of
+
+        if (origin := origin_of(root, str(body["idea"].get("id") or ""))):      # «Copiar formato»: to compare them later
+            (folder / ORIGIN).write_text(json.dumps(origin, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     if str(body.get("modo") or "") in ("guion", "titulo"):  # the way in, kept: «Experimentos» compares the ways
         settings["modo"] = str(body["modo"])
     if lang != "es":                       # a video made directly in another language: its voice, texts and titles
@@ -1807,7 +1811,8 @@ def weekly_radar(root: Path) -> dict[str, Any]:
 
     from . import radar_semanal
 
-    out = {**radar_semanal.report(root), "job": job_state(root, "radar-semanal")}
+    out = {**radar_semanal.report(root), "job": job_state(root, "radar-semanal"),
+           "analyticsJob": job_state(root, "analitica")}
     try:
         cfg = RunContext.create("_radar", root=root).config.get("radar") or {}
     except Exception:
@@ -1909,7 +1914,7 @@ PARTNER_WITH_CHANNEL = ("/api/videos", "/api/apertura", "/api/hook", "/api/scene
 PARTNER_VIDEO_GET = (r"/api/video/([^/]+)", r"/api/video/([^/]+)/(?:repeticion|porque|capcut|exportar|voz\.mp3|miniatura-ia)",
                      r"/api/review/([^/]+)", r"/api/review/([^/]+)/frame/[A-Za-z0-9_-]+\.jpg",
                      r"/api/decisions/([^/]+)", r"/api/decisions/([^/]+)/frame", r"/files/([^/]+)/.+")
-PARTNER_VIDEO_POST = (r"/api/video/([^/]+)/(?:voz|retencion|doblaje|retry|archive|hold|unhold|stop|redo|for-claude|porque"
+PARTNER_VIDEO_POST = (r"/api/video/([^/]+)/(?:voz|retencion|doblaje|retry|archive|hold|unhold|stop|redo|for-claude|porque|rescate"
                       r"|capcut|exportar|published|fix|channel|material|material/clip|miniatura-ia)",
                       r"/api/review/([^/]+)/[A-Za-z0-9_-]+", r"/api/decisions/([^/]+)/[A-Za-z0-9_-]+")
 
@@ -2683,12 +2688,12 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     slug = urllib.parse.unquote(match.group(1))       # a test copy repeats its original on purpose
                     return self._ok({"copy": True} if is_copy(root, slug) else repeticion.check(root, slug))
                 if match := re.fullmatch(r"/api/video/([^/]+)/porque", path):        # views against the channel's normal
-                    from . import porque
+                    from . import porque, rescate
 
                     slug = urllib.parse.unquote(match.group(1))
                     curves = porque._read(root / porque.CURVES) or {}
                     return self._ok({"curve": porque.compare(curves, slug) if slug in curves else None,
-                                     "report": porque.saved(root, slug)})
+                                     "report": porque.saved(root, slug), "rescue": rescate.saved(root, slug)})
                 if path == "/api/piloto":                 # «Piloto automático»: switches, candidates, what it made
                     from . import autopilot
 
@@ -3052,6 +3057,12 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                     return self._ok(youtube_retry_now(root))
                 if match := re.fullmatch(r"/api/video/([^/]+)/for-claude", path):
                     return self._ok({"text": for_claude(root, urllib.parse.unquote(match.group(1)))})
+                if match := re.fullmatch(r"/api/video/([^/]+)/rescate", path):       # new titles and thumbnails for it
+                    from . import rescate
+
+                    slug = urllib.parse.unquote(match.group(1))
+                    find_video(root, slug)
+                    return self._ok({"rescue": rescate.propose(root, slug)})
                 if match := re.fullmatch(r"/api/video/([^/]+)/porque", path):        # analyse it again now
                     from . import porque
 
@@ -3294,6 +3305,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
 
                     return self._ok(radar_formatos.set_mark(root, str(body.get("kind") or ""), str(body.get("key") or ""),
                                                             str(body.get("mark") or "")))
+                if path == "/api/analitica/ahora":          # YouTube Analytics of the connected channels, now
+                    return self._ok(background(root, "analitica", ["--analitica"]))
                 if path == "/api/radar-semanal/rpm":        # {currency, general, channels: {canal: rpm}}: only in out/
                     from . import radar_formatos
 

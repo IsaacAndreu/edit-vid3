@@ -111,7 +111,7 @@ function get(st, path, query, who) {
   if (path === "/api/overview") return D.overview(st, who);
   if (path === "/api/upload/dates") { const dates = D.uploadDates(st); return mine ? Object.fromEntries(Object.entries(dates).filter(([k]) => mine.includes((st.videos.find((v) => v.slug === k) || {}).channel))) : dates; }
   if (path === "/api/upload") return mine ? {videos: D.toUpload(st, mine), compilations: [], compilationJob: null} : {videos: D.toUpload(st), compilations: D.compilations(st), compilationJob: IDLE()};
-  if (path === "/api/youtube") return {client: true, channels: (mine || CHANNELS).map((c) => ({channel: c, authorized: false})), videos: {}, jobs: {}, uploadsToday: 0, uploadsPerDay: 20, dryRun: false};
+  if (path === "/api/youtube") return {client: true, channels: (mine || CHANNELS).map((c) => ({channel: c, authorized: ["gimnasia", "megaproyectos"].includes(c), income: c === "gimnasia", waiting: 0, scheduled: 1, held: 0})), videos: {}, jobs: {}, uploadsToday: 0, uploadsPerDay: 20, dryRun: false};
   if (path === "/api/agenda") return agendaAnswer(st, mine);
   if (path === "/api/canales") return canalesAnswer(st, mine);
   if (path === "/api/scripts") { const days = parseInt(query.get("days") || "14", 10); return {channels: D.scriptsNeeded(st, days, mine).map(({_r, ...e}) => e), days}; }
@@ -225,6 +225,7 @@ function post(st, path, body, who) {
   if (path === "/api/radar-semanal/copiar") return {channel: body.channel, name: "Océano profundo", drafts: [{id: "copia1", title: "Por qué nadie baja a este pozo", titles: ["El pozo que nadie mide", "Lo que hay bajo este pozo"], format: "misterio",
     protagonist: "un pozo", angle: "Un sitio real y lo que pasaría si bajaras.", hook: "A esta profundidad ya no llega la luz.", outline: ["La entrada", "Lo que cambia abajo", "La salida"], footage: "archivo", why: "misma promesa de peligro", research: "la profundidad",
     thumbnail: "Miniatura 16:9, pozo oscuro visto desde arriba, figura humana diminuta, texto «NO BAJES» arriba a la izquierda, flecha roja."}]};
+  if (path === "/api/analitica/ahora" || /^\/api\/video\/[^/]+\/rescate$/.test(path)) return {ok: true};
   if (path.startsWith("/api/radar-semanal/")) return {ok: true, added: 0, found: 0};
   if (path === "/api/ideas") return IDEAS(body.seed);
   if (path === "/api/ideas/save") { if (body.remove) st.savedIdeas = st.savedIdeas.filter((i) => i.id !== body.remove); else if (body.idea) st.savedIdeas.push({...body.idea, channel: body.channel || ""}); return ok(); }

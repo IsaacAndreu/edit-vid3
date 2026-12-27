@@ -392,6 +392,8 @@ function videoDetail(st, slug) {
     graphics: done >= 11 ? `# Gráficos\n\n| Minuto | Tipo | Texto |\n|---|---|---|\n| 0:42 | cifra | 3.000 pedidos |\n| 2:14 | mapa | Belfast → Nueva York |\n| 5:50 | línea de tiempo | 1974 – 1982 |\n| 9:31 | cita | «Nadie quiso verlo» |\n` : null,
     hook: done >= 10 ? `# Gancho\n\n**Veredicto:** ✅ cumple a los 11 s.\n\n- Promesa del título: explicar la caída\n- Primera frase: una fecha y una cifra\n- Lo más fuerte del guion está en el minuto 5:48: súbelo a la apertura la próxima vez\n` : null,
     retention: v.published ? `# Retención\n\n**Media vista:** 41 % · **a los 30 s:** 68 %\n\n| Minuto | Se va | Qué se decía | Qué se veía |\n|---|---|---|---|\n| 0:28 | 9 % | la presentación del canal | logo 4 s |\n| 3:10 | 6 % | lista de cifras seguidas | la misma foto 11 s |\n| 7:45 | 4 % | resumen de lo ya dicho | stock genérico |\n\n- Quita la presentación: empieza en la fecha\n- Corta cada 4 s en las listas de cifras\n` : null,
+    retentionData: v.published ? {duration: 640, hook30: 68, mean: 41, curve: Array.from({length: 100}, (_, i) => [6.4 * (i + 1), +(100 - 32 * Math.min(1, i / 5) - i * 0.35 - (i > 30 ? 9 : 0) - (i > 72 ? 5 : 0)).toFixed(1)]),
+      drops: [{at: 190, second: 198, loss: 9.4, line: "En 1975 se vendieron tres mil, en 1976 cuatro mil", shot: "foto fija"}, {at: 460, second: 467, loss: 5.4, line: "Como hemos visto antes", shot: "metraje stock"}]} : null,
     rhythm: done >= 12 ? `# Ritmo\n\n- 11,4 cortes por minuto (objetivo del canal: 10-13)\n- Plano más largo: 9,8 s en 6:02 (foto fija)\n- 2 tramos de más de 20 s sin gráfico\n` : null,
     audit: done >= 11 ? Array.from({length: 40}, (_, i) => `${Math.floor(i * 14 / 60)}:${String(i * 14 % 60).padStart(2, "0")}  «${r.pick(["En 1974 nadie dudaba", "La carta llegó un martes", "Tres mil pedidos", "El teléfono sonó a las 6:40", "Quedan 6.500 unidades"])}…» → ${r.pick(["youtube", "foto", "stock", "gráfico"])}:${r.id()} · ${r.pick(["juez", "siguiente opción", "protagonista", "relleno"])}`).join("\n") : null,
     thumbnails, scenesPreview: slug === SPECIAL.hecho || KINDS[v.channel] === "simulacion" && finished ? "vista-previa.jpg" : "",
@@ -420,7 +422,10 @@ function porque(st, slug) {
   return {curve: {points, normal, views, age: +age.toFixed(1), usual, ratio: +(views / Math.max(1, usual)).toFixed(1)},
     report: {topic: "Una marca conocida con un final que casi nadie sabe: curiosidad alta desde el título.", title: "Nombre propio + contradicción («ganó tres mundiales» / «nadie sabía conducir»).",
       length: "11 minutos: dentro de lo que mejor retiene el canal (9-13).", hook: "Cumple la promesa a los 9 s con una imagen de archivo en movimiento.",
-      lesson: "Repite la fórmula «bestia indomable» con otro coche de rally de los 70.", at: isoAt(NOW - 2 * DAY_MS)}};
+      lesson: "Repite la fórmula «bestia indomable» con otro coche de rally de los 70.", at: isoAt(NOW - 2 * DAY_MS)},
+    rescue: {at: isoAt(NOW - DAY_MS), youtubeId: "rescate0001", ratio: 0.5, cause: "miniatura", ctr: 2.1, usualCtr: 4.8, diagnosis: "El CTR es la mitad del normal del canal y la miniatura tiene tres elementos del mismo tamaño: en el móvil no se lee ninguno.",
+      titles: ["El coche que nadie quiso terminar", "Lo prometía todo. No llegó a la calle", "Por qué escondieron este coche"],
+      thumbnails: ["Miniatura 16:9: un coche tapado con una lona en un garaje oscuro, luz lateral amarilla, texto «LO ESCONDIERON» arriba a la izquierda en blanco con borde negro, flecha roja hacia el coche.", "Miniatura 16:9: el coche partido en dos, mitad nuevo y mitad oxidado, texto «ANTES / DESPUÉS»."]}};
 }
 
 const repeticion = (slug) => ({risk: hashOf(slug) % 3 === 0 ? "medio" : "bajo", compared: 12, checks: [
@@ -860,7 +865,7 @@ function radarSemanal() {
   return {current: {week: "2026-W49", done: true, left: 0, units: 2380, watched: 612, updated: "2026-12-01T03:12:00"},
     week: {week: "2026-W49", done: true, channels,
       niches: [
-        {name: "Océano profundo y fauna prehistórica", topic: "fauna marina prehistórica y criaturas del fondo del mar", pattern: "Why You'd Never Want To Meet a X", faceless: "sí", key: "aaa111", mark: "favorito", interest: "alto", closest: "megaproyectos", income: {perVideo: 891.6, rpm: 1.2, source: "tu RPM general", currency: "€"},
+        {name: "Océano profundo y fauna prehistórica", topic: "fauna marina prehistórica y criaturas del fondo del mar", pattern: "Why You'd Never Want To Meet a X", faceless: "sí", key: "aaa111", mine: {videos: 2, ratio: 2.29}, mark: "favorito", interest: "alto", closest: "megaproyectos", income: {perVideo: 891.6, rpm: 1.2, source: "tu RPM general", currency: "€"},
          crowd: {channels: 11, videos: 24, worked: 0.42, full: false, verdict: "llenándose"},
          langs: {origin: "en", queries: {pt: "criaturas do fundo do mar"}, rows: [{lang: "pt", verdict: "hueco", demand: 88000, recent: 4}, {lang: "de", verdict: "hueco frente al inglés", demand: 41000, recent: 6}, {lang: "fr", verdict: "a vigilar", demand: 30000, recent: 15}, {lang: "en", verdict: "saturado", demand: 640000, recent: 41}]},
          look: {style: "archivo", made: "Vídeo real submarino y recreaciones, con cortes cada 4-6 segundos y rótulos grandes.", can: "sí", canWhy: "vídeo de archivo con voz: es lo que hace la herramienta", videos: 4, palette: ["#06202b", "#0f5c73", "#d8e6ea", "#c0392b"], thumb_text: "dos o tres palabras en mayúsculas, arriba", thumb_faces: "ninguna: el animal ocupa media imagen", thumb_marks: "una flecha roja y la cifra de metros", thumb_layout: "animal a la derecha, buzo pequeño a la izquierda", thumb_formula: "criatura enorme frente a una figura humana diminuta, fondo azul oscuro"},
@@ -875,7 +880,10 @@ function radarSemanal() {
       exploded: [{id: "UCnuevo", title: "Lost Signals", ageDays: 16, long: 2, max: 680000, median: 344000, subscribers: 4100, created: "2026-11-14", source: "reciente «deep sea creatures»", top: [{id: "nuevo000001", published: "2026-11-20", views: 680000, minutes: 14, title: "The Signal Nobody Was Supposed To Hear"}, {id: "nuevo000002", published: "2026-11-27", views: 8000, minutes: 12, title: "The Town That Vanished Overnight"}]}],
       singles: [{id: "UConehit", title: "Strange Deep", long: 1, max: 7900000, top: [{id: "onehit00001", published: "2026-11-20", views: 7900000, minutes: 12, title: "The Thing They Found at 11,000 Meters"}]}]},
     weeks: ["2026-W48", "2026-W49"], watch: {cuenta: 4, exito_suelto: 9, "pequeño": 203, viejo: 251, grande: 97, otro_idioma: 48}, pending: 3,
-    marks: {}, own: ["gimnasia", "megaproyectos", "negocios"], rpm: {currency: "€", general: 1.2, channels: {}},
+    marks: {}, own: ["gimnasia", "megaproyectos", "negocios"], rpm: {currency: "€", general: 1.2, channels: {}, auto: {gimnasia: {rpm: 1.34, currency: "€", longViews: 412000, to: "2026-11-29"}}},
+    analytics: [{channel: "gimnasia", income: true, rpm: 1.34, currency: "€", longViews: 412000}, {channel: "megaproyectos", income: false}, {channel: "negocios", income: true, why: "sin ingresos en 28 días"}],
+    copied: [{slug: "pozo-1", title: "Por qué nadie baja a este pozo", channel: "megaproyectos", status: "subido", youtubeId: "copiado0001", format: "Océano profundo y fauna prehistórica", formatMedian: 743000, views: 48000, usual: 21000, ratio: 2.29, ageHours: 168, verdict: "te funciona", ctr: 6.2, revenue: 41.3, currency: "€"},
+      {slug: "pozo-2", title: "Lo que vive bajo el hielo", channel: "megaproyectos", status: "en cola", youtubeId: "", format: "Océano profundo y fauna prehistórica", formatMedian: 743000, views: null, usual: null, ratio: null, ageHours: null, verdict: ""}],
     changes: [{id: "UCfossil0", kind: "título", channel: "Fossil", before: "Megalodon Facts", after: "Why You'd Never Want To Meet a Megalodon", since: "2026-11-24", at: "2026-12-01", viewsBefore: 120000, views: 690000},
       {id: "UCfossil1", kind: "miniatura", channel: "Fossil", title: "How Long You'd Last in Every Prehistoric Ocean", before: "UCfossil1-0000000000.jpg", after: "UCfossil1-1111111111.jpg", since: "2026-11-24", at: "2026-12-01", viewsBefore: 90000, views: 410000}],
     job: {running: false, failed: false, log: ""},

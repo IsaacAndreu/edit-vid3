@@ -30,7 +30,18 @@ en `config.yaml` y, por canal, en `canales/<canal>.yaml`.
    pega la dirección. Un socio solo puede conectar sus propios canales.
 4. Si caduca («La autorización de X ya no vale»), se repite el paso 3 con ese canal («Volver a conectar»).
 
-Permisos que se piden: `youtube.upload`, `youtube.readonly`, `youtube.force-ssl` y `yt-analytics.readonly`.
+Permisos que se piden: `youtube.upload`, `youtube.readonly`, `youtube.force-ssl`, `yt-analytics.readonly` y, solo al dueño,
+`yt-analytics-monetary.readonly` (lo que gana el canal). A un socio nunca se le pide el de ingresos.
+
+### Lo que se lee solo (`pipeline/analitica.py`)
+
+Una vez al día, de cada canal conectado: RPM de los vídeos largos de los últimos 28 días, visitas y CTR de cada vídeo, y
+la curva de retención a los 4 y a los 28 días. YouTube cierra sus cifras con unos dos días de retraso.
+
+- En Google Cloud, además de la YouTube Data API v3, tiene que estar activada la **YouTube Analytics API**.
+- Un canal conectado antes del 27-12-2026 no tiene el permiso de ingresos: «Para subir» → «Canales de YouTube» →
+  **«Volver a conectar»**, y acepta todos los permisos. La retención y el CTR no lo necesitan.
+- A mano: `python main.py --analitica`.
 
 ## 2. Qué se sube
 
