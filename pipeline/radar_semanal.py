@@ -13,6 +13,9 @@ The list grows from:
 - a few seeded searches a week (`radar.semanal_semillas`, `semanal_busquedas` of them, rotating; by views, last 90 days);
 - the «most popular» chart of each country in `radar.semanal_paises` (1 unit each);
 - the daily radar's outliers and rising channels (their channel ids, already paid for);
+- the DEEP search (`--a-fondo`, «Buscar a fondo» in the studio, or `radar.semanal_a_fondo: true` every week): each
+  niche-formula already found is searched again in English by its title pattern and by what a viewer would type, to
+  find the other channels making the same thing, plus the seeds that were not this week's turn (~100 units a search);
 - the channels you paste or import (a CSV of any niche tool: every channel link, @handle or UC… id found in it).
 
 A channel COUNTS when it is new (created, or its first video, within `semanal_meses`, 18), has at least
@@ -28,6 +31,7 @@ Quota: everything goes through ytapi's ledger, never below `radar.keep_for_queue
 week. What does not fit tonight goes on tomorrow from where it stopped; a week that does not finish is carried on.
 
     python main.py --radar-semanal                 a pass now (the rest of the week's work that fits)
+    python main.py --radar-semanal --a-fondo       the same, searching deeper (also when the week is finished)
     python main.py --importar-canales FILE.csv     channels into the watch list
 Result: out/_radar/semanal/<año>-W<semana>.json; the list: out/_radar/vigilados.json; studio → Radar semanal.
 `radar.semanal: true` runs it from the watcher on `semanal_dia` (0 = Monday) after `semanal_hora`. Off by default.
@@ -64,6 +68,9 @@ distintos; un canal que no se parece a ninguno va solo. Usa SOLO los ids que te 
 Devuelve SOLO JSON: {"niches": [{"name": "nombre corto en español", "topic": "el tema, en español",
   "pattern": "el patrón de título en inglés, con X donde cambia (p. ej. «Why You'd Never Want To Meet a X»)",
   "faceless": "sí | no | no se sabe (por los títulos: si parece hecho sin cara, con voz en off y archivo)",
+  "why": "por qué funciona la fórmula, una frase en español, solo con lo que se ve en los títulos",
+  "queries": ["2 búsquedas en inglés que escribiría un espectador para encontrar OTROS canales que hacen lo mismo"],
+  "titles_es": ["3 títulos en español con la misma fórmula y otros temas"],
   "channels": ["UC…"]}]}
 """.strip()
 
@@ -180,7 +187,8 @@ def evaluate(channel: dict[str, Any], videos: list[dict[str, Any]], cfg: dict[st
     subs = channel.get("subscribers")
     lang = english(videos)
     figures = {
-        "title": channel.get("title", ""), "handle": channel.get("handle", ""), "created": channel.get("created", ""),
+        "title": channel.get("title", ""), "handle": channel.get("handle", ""),
+        "avatar": channel.get("thumbnail", ""), "created": channel.get("created", ""),
         "firstVideo": first or None, "subscribers": subs, "videoCount": channel.get("videoCount"),
         "uploads": channel.get("uploads", ""), "long": len(long), "median": median, "max": views[-1] if views else 0,
         "perWeek": round(len(long) / weeks, 1) if len(dates) > 1 else None,
@@ -289,6 +297,53 @@ def grow(root: Path, api: Any, cfg: dict[str, Any], watch: dict[str, Any], purse
     return got
 
 
+def pattern_query(pattern: str) -> str:
+    """«Why You'd Never Want To Meet a X» → «Why You'd Never Want To Meet a»: the fixed words of a title pattern, or
+    '' when they are too few to find anything."""
+
+    words = [w for w in re.sub(r"[«»\"()\[\]…|]", " ", pattern or "").split() if not re.fullmatch(r"[XYZN#]['’]?s?[?!.,:]*", w)]
+    return " ".join(words)[:90] if len(words) >= 3 else ""
+
+
+def deep_queries(niches: list[dict[str, Any]], cfg: dict[str, Any], week: int) -> list[str]:
+    """What the deep search asks: up to two searches per niche-formula (`semanal_fondo_nichos`, 12), its title pattern
+    and a viewer's words; then the seeds that are not this week's turn. `semanal_fondo_busquedas` (40) at most."""
+
+    asked: list[str] = []
+    for niche in [n for n in niches if not n.get("ungrouped")][:int(cfg.get("semanal_fondo_nichos", 12))]:
+        own = [pattern_query(str(niche.get("pattern") or "")), *[str(q).strip()[:90] for q in niche.get("queries") or []]]
+        asked += [q for q in own if q][:2]
+    seeds = [str(s) for s in (cfg.get("semanal_semillas") or SEEDS)]
+    per_week = min(int(cfg.get("semanal_busquedas", 6)), len(seeds))
+    start = (week * per_week) % max(1, len(seeds))
+    asked += (seeds[start:] + seeds[:start])[per_week:]
+    unique = list({q.casefold(): q for q in asked}.values())
+    return unique[:int(cfg.get("semanal_fondo_busquedas", 40))]
+
+
+def deepen(api: Any, cfg: dict[str, Any], watch: dict[str, Any], purse: Purse, niches: list[dict[str, Any]],
+           now: datetime) -> dict[str, Any]:
+    """The channels that make the same as the ones already found, into the watch list."""
+
+    from .ytapi import NoKeysLeft
+
+    floor = int(cfg.get("semanal_min_mediana", 50_000))
+    min_seconds = 60 * float(cfg.get("semanal_min_minutos", 7))
+    queries = deep_queries(niches, cfg, now.isocalendar()[1])
+    done = new = 0
+    for query in queries:
+        if not purse.can(101):
+            break
+        try:
+            found = api.videos(api.search(query, days=180, order="viewCount", language="en"))
+        except NoKeysLeft:
+            break
+        done += 1
+        new += add(watch, [v["channelId"] for v in found if v.get("channelId") and v["views"] >= floor
+                           and v["duration"] >= min_seconds], f"a fondo «{query}»", now)
+    return {"searches": done, "planned": len(queries), "channels": new, "at": now.isoformat(timespec="seconds")}
+
+
 def resolve_pending(api: Any, watch: dict[str, Any], purse: Purse, now: datetime) -> None:
     """The pasted @handles into channel ids (1 unit each)."""
 
@@ -363,7 +418,7 @@ def group(ctx: Any, counting: list[dict[str, Any]], ask: Callable[..., dict[str,
         from .llm import complete_json
 
         def ask(**kw: Any) -> dict[str, Any]:
-            return complete_json(ctx, stage=STAGE, section="planner", max_tokens=4000, use_cache=False, **kw)
+            return complete_json(ctx, stage=STAGE, section="planner", max_tokens=12000, use_cache=False, **kw)
     try:
         answer = ask(system=GROUP_SYSTEM, user="CANALES:\n\n" + listing)
     except Exception as error:
@@ -378,6 +433,9 @@ def group(ctx: Any, counting: list[dict[str, Any]], ask: Callable[..., dict[str,
             taken.update(ids)
             groups.append({"name": str(raw.get("name") or "")[:80], "topic": str(raw.get("topic") or "")[:200],
                            "pattern": str(raw.get("pattern") or "")[:160], "faceless": str(raw.get("faceless") or "")[:20],
+                           "why": str(raw.get("why") or "")[:300],
+                           "queries": [str(q)[:90] for q in raw.get("queries") or [] if q][:2] if isinstance(raw.get("queries"), list) else [],
+                           "titles_es": [str(t)[:120] for t in raw.get("titles_es") or [] if t][:3] if isinstance(raw.get("titles_es"), list) else [],
                            "channels": ids})
     for c in counting:                        # anything the model left out: a niche of its own, named by its channel
         if c["id"] not in taken:
@@ -471,8 +529,9 @@ def gaps(root: Path, api: Any, state: dict[str, Any], cfg: dict[str, Any], purse
         from .huecos import evaluate as measure
     waiting = 0
     for niche in [n for n in state["niches"] if not n.get("ungrouped") and n.get("topic")][:wanted]:
-        old = next((o for o in kept if o.get("gap") and set(o["channels"]) & set(niche["channels"])
-                    and o.get("topic") == niche["topic"]), None)
+        mine = set(niche["channels"])                   # the same topic, or (worded anew by the model) the same channels
+        old = next((o for o in kept if o.get("gap") and (both := set(o["channels"]) & mine) and (
+            o.get("topic") == niche["topic"] or len(both) > 0.5 * max(len(mine), len(o["channels"])))), None)
         if old:
             niche["gap"] = old["gap"]
         elif not purse.can(GAP_UNITS):
@@ -526,9 +585,10 @@ def build(ctx: Any, root: Path, watch: dict[str, Any], week: str, cfg: dict[str,
 # --- the pass ------------------------------------------------------------------------------------------------------
 
 def run(root: Path, *, api: Any = None, ask: Callable[..., dict[str, Any]] | None = None,
-        now: datetime | None = None, measure: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
+        now: datetime | None = None, measure: Callable[..., dict[str, Any]] | None = None, deep: bool = False) -> dict[str, Any]:
     """This week's pass, as far as the quota goes: grow the list once, measure what is due, and when nothing is due
-    any more, group and rank. The week's file says where it stands (done or not, units spent)."""
+    any more, group and rank. The week's file says where it stands (done or not, units spent).
+    `deep`: search first for more channels like those already found, also in a finished week."""
 
     from .ytapi import YouTubeAPI
 
@@ -538,7 +598,7 @@ def run(root: Path, *, api: Any = None, ask: Callable[..., dict[str, Any]] | Non
     week = week_of(now)
     path = root / FOLDER / f"{week}.json"
     state = _read(path) or {"week": week, "started": now.isoformat(timespec="seconds"), "units": 0, "done": False}
-    if state.get("done"):
+    if state.get("done") and not deep:
         return state
     api = api or YouTubeAPI(ctx)
     if not getattr(api, "keys", True):
@@ -549,6 +609,11 @@ def run(root: Path, *, api: Any = None, ask: Callable[..., dict[str, Any]] | Non
         state["grown"] = grow(root, api, cfg, watch, purse, now)
         print(f"   Radar semanal: lista de vigilancia +{sum(state['grown'].values())} canales "
               f"({', '.join(f'{k} {v}' for k, v in state['grown'].items())})")
+    if deep or (cfg.get("semanal_a_fondo", False) and not state.get("deep")):
+        niches = state.get("niches") or (previous(root, week) or {}).get("niches") or []
+        state["deep"] = deepen(api, cfg, watch, purse, niches, now)
+        print(f"   Radar semanal, a fondo: {state['deep']['searches']} de {state['deep']['planned']} búsquedas · "
+              f"+{state['deep']['channels']} canales nuevos en la lista")
     resolve_pending(api, watch, purse, now)
     left = refresh(api, cfg, watch, week, purse, now)
     _write(root / WATCH, watch)
@@ -588,10 +653,14 @@ def report(root: Path) -> dict[str, Any]:
     current = latest(root) or {}
     done = current if current.get("niches") is not None else previous(root, "9999-W99")
     watch = load_watch(root)
+    if done:                                 # what the watch list knows besides the week's file: how each channel moves
+        known = watch["channels"]
+        done = {**done, "channels": {cid: {**c, **{k: known.get(cid, {}).get(k) for k in ("avatar", "history", "lastUpload", "videoCount")}}
+                                     for cid, c in (done.get("channels") or {}).items()}}
     summary: dict[str, int] = {}
     for c in watch["channels"].values():
         summary[c.get("status", "nuevo")] = summary.get(c.get("status", "nuevo"), 0) + 1
-    return {"current": {k: current.get(k) for k in ("week", "done", "left", "gapsLeft", "units", "watched", "updated", "grown")},
+    return {"current": {k: current.get(k) for k in ("week", "done", "left", "gapsLeft", "units", "watched", "updated", "grown", "deep")},
             "week": done, "weeks": weeks, "watch": summary, "pending": len(watch["pending"])}
 
 

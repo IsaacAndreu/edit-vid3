@@ -84,6 +84,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--until", choices=STAGE_NAMES, help="Detiene el pipeline después de esta etapa.")
     parser.add_argument("--ref", action="append", default=[], metavar="ENLACE_O_IMAGEN",
                         help="Con --miniatura-ia: una miniatura de referencia (enlace o id de YouTube, o imagen); repetible.")
+    parser.add_argument("--a-fondo", action="store_true",
+                        help="Con --radar-semanal: busca además canales parecidos a los formatos ya encontrados (~4.000 unidades).")
     parser.add_argument("--texto", help="Con --miniatura-ia: el texto de la miniatura (si no, los de youtube.txt).")
     parser.add_argument("--cuantas", type=int, help="Con --miniatura-ia: cuántas miniaturas (por defecto miniaturas.ia_count, 2).")
     parser.add_argument("--review", action="store_true", help="Se detiene tras la QA para revisar antes del render.")
@@ -2270,7 +2272,7 @@ def main() -> None:
     if args.radar_semanal:
         from pipeline import radar_semanal
 
-        state = radar_semanal.run(PROJECT_ROOT)
+        state = radar_semanal.run(PROJECT_ROOT, deep=args.a_fondo)
         for n in (state.get("niches") or [])[:15]:
             f = n["figures"]
             print(f"{'★' if f['strong'] else '·'} {n['name']} · {f['channelCount']} canales · mediana {f['median']:,} · "

@@ -764,6 +764,10 @@ radar:                             # radar de competencia diario (estudio → Co
   # semanal_hora: 2                # …esta hora (tu zona); si la cuota no llega, sigue las noches siguientes
   # semanal_units: 20000           # unidades de API a la semana como mucho (nunca por debajo de keep_for_queue)
   # semanal_busquedas: 6           # búsquedas sembradas por semana para encontrar canales (100 unidades cada una)
+  # semanal_a_fondo: true          # cada semana busca además canales PARECIDOS a los formatos ya encontrados (≈ 4.000 unidades
+                                   # en búsquedas y ≈ 2 por canal nuevo); sin esto, solo con «Buscar a fondo» en el estudio
+  # semanal_fondo_nichos: 12       # formatos de los que se buscan parecidos (2 búsquedas cada uno)
+  # semanal_fondo_busquedas: 40    # búsquedas como mucho en cada pasada a fondo
   # semanal_semillas: [...]        # esas búsquedas, en inglés (por defecto, documental sin cara: «what would happen if»…)
   # semanal_paises: [US, GB]       # listas de «más populares» por país que se miran (1 unidad cada una)
   # semanal_meses: 18              # un canal cuenta si nació (o subió su primer vídeo) hace menos de esto…

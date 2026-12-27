@@ -1414,3 +1414,18 @@ ajustes; la cola lo hace. En la ficha de la copia, «Comparar con el original» 
 - **Prueba de YouTube en pausa**: solo se hacía entre rondas de la cola; con un vídeo largo en marcha pasaron 6 h sin
   probar. Ahora va en su propio hilo del vigilante (`ytpause.probe_if_due`), cada `watch.youtube_probe_minutes` (60),
   y al pasar quita la pausa sin esperar a que acabe la ronda — `tests/test_ytpause.py`.
+
+## 27-12 · Radar semanal en recuadros, con las miniaturas de los vídeos virales
+
+- **Formatos**: un recuadro por nicho-fórmula con las miniaturas de sus cuatro mejores vídeos (primero uno por canal),
+  sus visitas, cuántas veces superan la mediana de su canal, la fórmula del título y sus cifras. Lo demás, plegado.
+- **Vídeos**: todos en un muro, por visitas, por veces sobre su canal o por fecha. Filtros: todos, nuevos, suben, fuertes.
+- **«Ideas como este»** en cada vídeo; «Ideas con este formato» solo si el nicho está medido en español.
+- Las miniaturas salen de `i.ytimg.com` con el id que ya guardaba el radar: no gasta cuota.
+- `niche_ideas`: sin múltiplo conocido, el modelo ya no lee «Nonex su canal» — `tests/test_niche_ideas_sin_multiplo.py`.
+- **Más datos**: por qué funciona y títulos en español con la fórmula (del modelo), los tres mejores canales con edad,
+  suscriptores, mediana y cómo se mueve; pestaña **Canales** con todo lo medido de cada uno.
+- **«Buscar a fondo»** (`--radar-semanal --a-fondo`, `radar.semanal_a_fondo`): busca otros canales que hacen lo mismo que
+  los formatos ya encontrados (patrón del título y palabras de un espectador) y las semillas que no tocaban esa semana.
+  Vale también con la semana terminada; no pasa de `semanal_units` ni de `keep_for_queue`. Apagado cada semana salvo que
+  se active. Falta probarlo con la API de verdad.
