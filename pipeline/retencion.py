@@ -1,7 +1,7 @@
 """Where viewers leave, against the script and the picture: the audience retention curve that YouTube Studio exports
 (Analytics → Advanced mode → the video → Audience retention → Export current view, CSV) for a published video,
 matched with its own timeline (out/<slug>/... work/<slug>/timeline.json): at each steep drop, what the voice was saying
-and what was on screen. Nothing is connected to the channel: you export the CSV and upload it in the studio.
+and what was on screen. For a channel connected with YouTube the curve comes by itself (pipeline/analitica.py).
 
 out/<slug>/retencion.md (the report), work/<slug>/retencion.json (the numbers, for the channel's lessons), and
 out/_retencion/<canal>.md: across the channel's analysed videos, which kinds of shot keep viewers and which lose them.
@@ -119,10 +119,17 @@ def kind_of(timeline: dict[str, Any], t: float) -> str:
     return "otro"
 
 
-def analyse(ctx: RunContext, text: str) -> dict[str, Any]:
+def steepest(curve: list[tuple[float, float]], start: float, end: float) -> float:
+    """The second in [start, end] where the curve falls fastest (as fine as its points: a hundredth of the video)."""
+
+    steps = [((x - y) / (b - a), max(start, (a + b) / 2)) for (a, x), (b, y) in zip(curve, curve[1:]) if b > a and b > start and a < end]
+    return max(steps)[1] if steps else start
+
+
+def analyse(ctx: RunContext, text: str = "", curve: list[tuple[float, float]] | None = None) -> dict[str, Any]:
     timeline = ctx.read_json("timeline.json")
     duration = timeline["durationInFrames"] / timeline["fps"]
-    curve = parse(text, duration)
+    curve = curve or parse(text, duration)
     hook = at(curve, 30)
     mean = sum(v for _, v in curve) / len(curve)
     drops = []
@@ -140,7 +147,10 @@ def analyse(ctx: RunContext, text: str) -> dict[str, Any]:
     moments = []
     for loss, start in chosen:
         said, seen = _on_screen(timeline, start, start + WINDOW)
-        moments.append({"at": round(start, 1), "loss": round(loss, 1), "said": said, "seen": seen})
+        second = min(steepest(curve, start, start + WINDOW), start + WINDOW)
+        line, shot = _on_screen(timeline, second, second + 0.1)
+        moments.append({"at": round(start, 1), "loss": round(loss, 1), "said": said, "seen": seen,
+                        "second": round(second, 1), "line": line or said, "shot": shot})
     # rises: people going back to watch again (a strong moment)
     rises = []
     for (a, x), (b, y) in zip(curve, curve[1:]):
@@ -155,7 +165,8 @@ def analyse(ctx: RunContext, text: str) -> dict[str, Any]:
         kinds.setdefault(kind_of(timeline, (a + b) / 2), []).append((x - y) / (b - a) * 60)
     per_kind = {k: round(sum(v) / len(v), 2) for k, v in kinds.items() if len(v) >= 3}
     result = {"slug": ctx.slug, "hook30": round(hook, 1), "mean": round(mean, 1), "duration": round(duration, 1),
-              "drops": moments, "rises": sorted(rises, key=lambda r: -r["gain"])[:3], "perKind": per_kind}
+              "drops": moments, "rises": sorted(rises, key=lambda r: -r["gain"])[:3], "perKind": per_kind,
+              "curve": [[round(t, 1), round(v, 1)] for t, v in curve[::max(1, len(curve) // 200)]]}
     result["advice"] = advice(ctx, result)
     ctx.write_json("retencion.json", result)
     ctx.out_dir.mkdir(parents=True, exist_ok=True)
@@ -197,7 +208,10 @@ def report(r: dict[str, Any]) -> str:
     if r["drops"]:
         lines += ["## Dónde se va la gente", ""]
         for d in r["drops"]:
-            lines += [f"**{_clock(d['at'])}** · se va un {d['loss']} % en 10 s", f"- Se dice: «{d['said']}»", f"- Se ve: {d['seen']}", ""]
+            lines += [f"**{_clock(d['at'])}** · se va un {d['loss']} % en 10 s, sobre todo hacia {_clock(d.get('second', d['at']))}"]
+            if d.get("line") and d["line"] != d["said"]:
+                lines += [f"- Justo ahí se dice «{d['line']}» y se ve: {d['shot']}"]
+            lines += [f"- Se dice: «{d['said']}»", f"- Se ve: {d['seen']}", ""]
     if r["rises"]:
         lines += ["## Dónde vuelven a verlo (lo más fuerte)", ""]
         for d in r["rises"]:

@@ -42,6 +42,7 @@ SHORTS_MARKER = "published-shorts.json"    # out/<slug>/: its Shorts already on 
 # upload: send videos · readonly: read the channel's uploads · force-ssl: schedule and edit · analytics: retention
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly",
           "https://www.googleapis.com/auth/youtube.force-ssl", "https://www.googleapis.com/auth/yt-analytics.readonly"]
+INCOME = "https://www.googleapis.com/auth/yt-analytics-monetary.readonly"     # the RPM (pipeline/analitica.py), only the owner's
 REDIRECT = "http://localhost:8765"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -173,14 +174,15 @@ def token_path(root: Path, channel: str) -> Path:
     return root / FOLDER / f"{channel}.json"
 
 
-def authorization_link(root: Path) -> tuple[str, str]:
-    """(link to open, PKCE verifier to keep until the code comes back)."""
+def authorization_link(root: Path, income: bool = True) -> tuple[str, str]:
+    """(link to open, PKCE verifier to keep until the code comes back). `income`: also to read what the channel earns,
+    never asked to a partner."""
 
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     query = {
         "client_id": client(root)["client_id"], "redirect_uri": REDIRECT, "response_type": "code",
-        "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent select_account",
+        "scope": " ".join([*SCOPES, INCOME] if income else SCOPES), "access_type": "offline", "prompt": "consent select_account",
         "code_challenge": challenge, "code_challenge_method": "S256", "include_granted_scopes": "true",
     }
     return f"{AUTH_URL}?{urlencode(query)}", verifier
@@ -1044,6 +1046,7 @@ def status(root: Path, *, now: datetime | None = None) -> list[dict[str, Any]]:
         slot = publish_slot(root, channel, cfg, now=now)
         rows.append({"channel": channel, "youtube": _read(token_path(root, channel)).get("youtubeChannelTitle") or "",
                      "auto": bool(cfg.get("auto")), "dryRun": bool(cfg.get("dry_run")),
+                     "income": INCOME in str(_read(token_path(root, channel)).get("scope") or "").split(),
                      "waiting": len(backlog(root, channel, cfg)), "scheduled": len(ahead),
                      "held": sum(1 for m in marks if m.get("held")), "uploaded": len(marks),
                      "nextSlot": slot.strftime("%Y-%m-%dT%H:%M:%SZ") if slot else ""})
@@ -1114,7 +1117,7 @@ def studio_action(root: Path, body: dict[str, Any], channels: list[str] | None =
             if channel not in profiles(root):
                 raise ValueError("Canal desconocido")
             if action == "connect":
-                link, _PENDING[channel] = authorization_link(root)
+                link, _PENDING[channel] = authorization_link(root, income=channels is None)
                 return {"link": link}
             if channel not in _PENDING:
                 raise ValueError("Pulsa primero «Conectar con YouTube» y abre el enlace")

@@ -652,12 +652,12 @@ async function videoPage(slug) {
     try { await post(`/api/video/${encodeURIComponent(slug)}/retencion`, {csv: await file.text()}); route(); }
     catch (e) { msg.textContent = e.message; }
   };
-  const body = tab === "retention" ? `<div class="small muted">Cuando el vídeo lleve unos días publicado: YouTube Studio → Estadísticas → <b>Modo avanzado</b>
+  const body = tab === "retention" ? `<div class="small muted">Con el canal conectado a YouTube la curva llega sola, a los 4 y a los 28 días. Si no, cuando lleve unos días publicado: YouTube Studio → Estadísticas → <b>Modo avanzado</b>
         → este vídeo → <b>Retención de audiencia</b> → Exportar la vista actual → <b>CSV</b>. Súbelo aquí: te digo dónde se va la gente,
         qué se decía y qué se veía en ese momento, y qué cambiar en el próximo guion.</div>
         <div class="row my-2"><input type="file" id="retfile" class="w-auto" accept=".csv,.txt,.tsv">
         <button class="main" onclick="uploadRetention()">Analizar retención</button><span id="retmsg" class="small muted"></span></div>
-        ${v.retention ? `<div class="md">${md(v.retention, base)}</div>` : ""}`
+        ${retentionChart(v.retentionData)}${v.retention ? `<div class="md">${md(v.retention, base)}</div>` : ""}`
     : tab === "log" ? (() => {
         const lines = (v.log || "").split("\n");
         const important = lines.filter((l) => /AVISO|ERROR|Error|Traceback|Tráfico|sesión|descarta|siguiente candidato|=====|\[\d+\/16\]/.test(l));
@@ -759,6 +759,21 @@ async function videoPage(slug) {
         ${r.checks.map((c) => `<div class="mt-1">${mark[c.status]} <b>${esc(c.name)}:</b> ${esc(c.text)}</div>`).join("")}</div>`);
   };
   repLoad();
+  const rescueCard = (x, c) => { const low = c && c.ratio != null && c.ratio <= 0.8;
+    if (!x) return `<div class="card${low ? " warnline" : ""}"><div class="row between"><div><b>${low ? "Va por debajo de lo normal" : "Otro título y otra miniatura"}</b>
+      <div class="small muted">Mira su miniatura, sus cifras y lo que gana ahora en su nicho, y propone 3 títulos y 2 miniaturas.</div></div>
+      <button onclick="rescue(this)">${icon("bulb")} Proponer cambio</button></div></div>`;
+    return `<div class="card"><div class="row between"><b>Título y miniatura para probar</b><span class="small muted">${esc(String(x.at || "").slice(0, 10))}</span></div>
+      <div class="row mt-2"><span class="pill warn">lo que falla: ${esc(x.cause)}</span>${x.ratio != null ? `<span class="pill">${times(x.ratio)} lo normal del canal</span>` : ""}${x.ctr != null ? `<span class="pill">CTR ${fmt(x.ctr)} %${x.usualCtr != null ? ` · lo normal ${fmt(x.usualCtr)} %` : ""}</span>` : ""}</div>
+      <p class="small">${esc(x.diagnosis)} <span class="muted">(según el modelo)</span></p>
+      ${x.titles.map((t) => copyBox("", t)).join("")}
+      ${x.thumbnails.map((t, i) => copyBox(`Miniatura ${i + 1} (prompt)`, t, 5)).join("")}
+      <div class="actions"><a class="btn" href="https://studio.youtube.com/video/${esc(encodeURIComponent(x.youtubeId))}/edit" target="_blank" rel="noopener">Cambiarlo en YouTube Studio</a><button onclick="rescue(this)">Proponer otros</button></div></div>`; };
+  window.rescue = async (button) => {
+    button.disabled = true; button.textContent = "Mirando la miniatura… (~30 s)";
+    try { await post(`/api/video/${encodeURIComponent(slug)}/rescate`); } catch (e) { oops(e); }
+    whyLoad();
+  };
   const whyLoad = async () => {
     const box = $("#whyBox");
     if (!box) return;
@@ -785,7 +800,7 @@ async function videoPage(slug) {
       <div class="mt-2"><b>${fmt(c.views)}</b> visitas a ${c.age < 48 ? Math.round(c.age) + " h" : Math.round(c.age / 24) + " días"}${c.usual ? ` · lo normal del canal a esa edad: ${fmt(c.usual)} (<b>${String(c.ratio).replace(".", ",")}x</b>)` : " · aún pocos vídeos del canal para comparar"}</div>
       ${r ? `${line("topic", "tema")}${line("title", "título")}${line("length", "duración")}${line("hook", "gancho")}${line("lesson", "lección")}
         <div class="small muted mt-2">Analizado el ${esc(r.at.slice(0, 10))}: la lección entra en los próximos guiones del canal.</div>` : ""}
-      <button class="mt-2" onclick="whyAnalyse(this)">${r ? "Volver a analizar" : "Analizar ahora"}</button></div>`);
+      <button class="mt-2" onclick="whyAnalyse(this)">${r ? "Volver a analizar" : "Analizar ahora"}</button></div>${rescueCard(w.rescue, c)}`);
   };
   window.whyAnalyse = async (button) => {
     button.disabled = true; button.textContent = "Analizando…";
@@ -1080,4 +1095,22 @@ function toMaterialFirst() {
   const links = ($("#refs") ? $("#refs").value : "").split(/\s+/).filter((l) => /youtu/.test(l));
   try { sessionStorage.setItem("materialPrefill", JSON.stringify({title: $("#title").value, links, channel: $("#channel").value})); } catch (e) {}
   location.hash = "#/nuevo/material";
+}
+
+// the retention curve with its drops marked: hover for what was said there
+function retentionChart(r) {
+  if (!r || !(r.curve || []).length) return "";
+  const W = 720, H = 220, P = 34, end = r.duration || r.curve[r.curve.length - 1][0], top = Math.max(100, ...r.curve.map((p) => p[1]));
+  const x = (s) => P + (W - 2 * P) * s / end, y = (v) => H - P - (H - 2 * P) * v / top;
+  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const drops = (r.drops || []).map((d) => ({...d, s: d.second ?? d.at}));
+  const at = (s) => { const i = r.curve.findIndex((p) => p[0] >= s); return i < 0 ? r.curve[r.curve.length - 1][1] : r.curve[i][1]; };
+  const marks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * end);
+  return `<div class="card"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Retención: a los 30 segundos sigue el ${r.hook30} %, media ${r.mean} %">
+      ${[25, 50, 75, 100].map((v) => `<line x1="${P}" x2="${W - P}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" opacity=".12"/><text x="${P - 5}" y="${y(v) + 4}" font-size="11" text-anchor="end" class="muted" fill="currentColor">${v}</text>`).join("")}
+      <polyline points="${r.curve.map((p) => `${x(p[0])},${y(p[1])}`).join(" ")}" fill="none" stroke="#2bb3e6" stroke-width="3"/>
+      ${drops.map((d) => `<g><title>${esc(`${clock(d.s)} · −${d.loss} % · ${d.line || d.said || ""}`)}</title><line x1="${x(d.s)}" x2="${x(d.s)}" y1="${y(at(d.s))}" y2="${H - P}" stroke="#e5534b" stroke-dasharray="4 4"/>
+        <circle cx="${x(d.s)}" cy="${y(at(d.s))}" r="5" fill="#e5534b"/></g>`).join("")}
+      ${marks.map((s) => `<text x="${x(s)}" y="${H - P + 16}" font-size="11" text-anchor="middle" class="muted" fill="currentColor">${clock(s)}</text>`).join("")}</svg>
+    <div class="small muted">Azul: % de gente que sigue · rojo: donde más se va</div></div>`;
 }

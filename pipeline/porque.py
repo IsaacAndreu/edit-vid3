@@ -226,7 +226,14 @@ def lessons(root: Path, channel: str, count: int = 5) -> list[str]:
 def run(root: Path) -> None:
     """From the watcher: new points on the curves, and the analysis of the videos that just reached 48 h or 7 days."""
 
+    from . import rescate
+
     for slug in snapshot(root):
+        try:
+            if (found := rescate.check(root, slug)):
+                print(f"Rescate · {slug}: {found['ratio']}x lo normal · {found['titles'][0]}")
+        except Exception as error:
+            print(f"Rescate · {slug}: {str(error)[:160]}")
         try:
             report = analyse(root, slug)
             print(f"Por qué · {slug}: {report['verdict']} ({report.get('ratio') or '?'}x) · {report['lesson'][:120]}")

@@ -856,6 +856,18 @@ without_youtube:                   # cuándo un vídeo hecho sin YouTube sigue a
   max_fallback_share: 0.35
   max_unfilled_share: 0
 
+# --- YouTube Analytics de los canales conectados (pipeline/analitica.py) -----------------------------------------------
+# Una vez al día, solo lectura: RPM de los vídeos largos, CTR y retención. El RPM pide un permiso más: vuelve a conectar
+# cada canal en «Para subir» → «Canales de YouTube».
+analitica:
+  enabled: true
+  retencion_dias: [4, 28]   # a cuántos días de publicarse se lee la curva de retención de cada vídeo
+  retencion_por_dia: 5      # curvas nuevas por canal y día (cada una lleva una llamada corta al modelo)
+  avisar: true              # un Telegram con el segundo donde más gente se va (solo vídeos recién publicados)
+  rescate: true             # a las 48 h, si un vídeo va mal: aviso con 3 títulos y 2 miniaturas (pipeline/rescate.py)
+  rescate_ratio: 0.7        # «va mal»: el 70 % de lo normal de su canal a esa edad, o menos
+  rescate_minimo: 3         # vídeos del canal con los que comparar, como poco
+
 # Subida automática a YouTube con la API (pipeline/youtube_upload.py, docs/YOUTUBE.md). Un solo proyecto de Google
 # Cloud; el cliente OAuth y el token de cada canal viven en data/youtube-auth/ (nunca en git). Todo sube SIEMPRE en
 # privado y programado: el programa nunca publica nada. Por canal, en canales/<canal>.yaml → youtube_upload: {...}.
