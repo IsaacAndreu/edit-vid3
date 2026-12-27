@@ -280,6 +280,10 @@ td.r, th.r, .ytt td, .ytt th { text-align: right; font-variant-numeric: tabular-
 .fmt .nums b { display: block; font-size: var(--lg); line-height: 1.3; font-variant-numeric: tabular-nums; } .fmt .nums span { font-size: var(--xs); color: var(--muted); }
 .mosaic { display: grid; gap: 2px; grid-template-columns: repeat(6, 1fr); } .mosaic .shot { grid-column: span 2; } .mosaic .shot:first-child { grid-column: 1 / -1; } .mosaic.n3 .shot:not(:first-child) { grid-column: span 3; }
 .mosaic.n2 .shot { grid-column: 1 / -1; }
+.langs { display: flex; flex-wrap: wrap; gap: 6px; } button.icon.on { color: var(--accent); }
+.swatches { display: flex; margin: var(--s2) 0; } .swatches span { flex: 1; height: 22px; } .swatches span:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); } .swatches span:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.change { display: grid; gap: var(--s2); overflow-wrap: anywhere; } .formats > .change { margin: 0; } .change .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .change .pair img { width: 100%; height: auto; aspect-ratio: 16/9; object-fit: cover; border-radius: var(--r-sm); } .change .pair img:first-child { opacity: .55; }
+input.rpm { width: 90px; } .rpms { display: grid; gap: var(--s2) var(--s4); grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } .rpms label { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
 a.shot { position: relative; display: block; overflow: hidden; background: var(--panel2); }
 a.shot img { display: block; width: 100%; height: auto; aspect-ratio: 16/9; object-fit: cover; border-radius: 0; } a.shot:hover img { filter: brightness(1.12); }
 a.shot span { position: absolute; bottom: 5px; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; font-weight: 700; line-height: 1.5; }

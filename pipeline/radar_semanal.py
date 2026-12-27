@@ -71,6 +71,8 @@ Devuelve SOLO JSON: {"niches": [{"name": "nombre corto en español", "topic": "e
   "why": "por qué funciona la fórmula, una frase en español, solo con lo que se ve en los títulos",
   "queries": ["2 búsquedas en inglés que escribiría un espectador para encontrar OTROS canales que hacen lo mismo"],
   "titles_es": ["3 títulos en español con la misma fórmula y otros temas"],
+  "interest": "alto | medio | bajo: cuánto encaja con lo que LE INTERESA y NO LE INTERESA al dueño; sin esas listas, medio",
+  "closest": "el nombre exacto de SUS CANALES donde mejor encajaría, o vacío si en ninguno",
   "channels": ["UC…"]}]}
 """.strip()
 
@@ -407,7 +409,8 @@ def refresh(api: Any, cfg: dict[str, Any], watch: dict[str, Any], week: str, pur
 
 # --- niche-formulas ------------------------------------------------------------------------------------------------
 
-def group(ctx: Any, counting: list[dict[str, Any]], ask: Callable[..., dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+def group(ctx: Any, counting: list[dict[str, Any]], ask: Callable[..., dict[str, Any]] | None = None,
+          taste: str = "") -> list[dict[str, Any]]:
     """The model's grouping of the counting channels (names, topic, pattern): words only, never figures."""
 
     if not counting:
@@ -420,7 +423,7 @@ def group(ctx: Any, counting: list[dict[str, Any]], ask: Callable[..., dict[str,
         def ask(**kw: Any) -> dict[str, Any]:
             return complete_json(ctx, stage=STAGE, section="planner", max_tokens=12000, use_cache=False, **kw)
     try:
-        answer = ask(system=GROUP_SYSTEM, user="CANALES:\n\n" + listing)
+        answer = ask(system=GROUP_SYSTEM, user=(taste + "\n\n" if taste else "") + "CANALES:\n\n" + listing)
     except Exception as error:
         print(f"   Radar semanal: el modelo no agrupó ({str(error)[:120]}): un nicho por canal")
         answer = {}
@@ -436,7 +439,8 @@ def group(ctx: Any, counting: list[dict[str, Any]], ask: Callable[..., dict[str,
                            "why": str(raw.get("why") or "")[:300],
                            "queries": [str(q)[:90] for q in raw.get("queries") or [] if q][:2] if isinstance(raw.get("queries"), list) else [],
                            "titles_es": [str(t)[:120] for t in raw.get("titles_es") or [] if t][:3] if isinstance(raw.get("titles_es"), list) else [],
-                           "channels": ids})
+                           "interest": raw.get("interest") if raw.get("interest") in ("alto", "medio", "bajo") else "",
+                           "closest": str(raw.get("closest") or "")[:80], "channels": ids})
     for c in counting:                        # anything the model left out: a niche of its own, named by its channel
         if c["id"] not in taken:
             groups.append({"name": c.get("title", c["id"]), "topic": "", "pattern": "", "faceless": "", "channels": [c["id"]],
@@ -528,7 +532,9 @@ def gaps(root: Path, api: Any, state: dict[str, Any], cfg: dict[str, Any], purse
     if measure is None:
         from .huecos import evaluate as measure
     waiting = 0
-    for niche in [n for n in state["niches"] if not n.get("ungrouped") and n.get("topic")][:wanted]:
+    from .radar_formatos import preferred
+
+    for niche in [n for n in preferred(root, state["niches"]) if not n.get("ungrouped") and n.get("topic")][:wanted]:
         mine = set(niche["channels"])                   # the same topic, or (worded anew by the model) the same channels
         old = next((o for o in kept if o.get("gap") and (both := set(o["channels"]) & mine) and (
             o.get("topic") == niche["topic"] or len(both) > 0.5 * max(len(mine), len(o["channels"])))), None)
@@ -559,11 +565,13 @@ def previous(root: Path, week: str) -> dict[str, Any] | None:
 
 
 def build(ctx: Any, root: Path, watch: dict[str, Any], week: str, cfg: dict[str, Any],
-          ask: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
+          ask: Callable[..., dict[str, Any]] | None = None, now: datetime | None = None) -> dict[str, Any]:
+    from . import radar_formatos
+
     channels = watch["channels"]
     counting = [c for c in channels.values() if c.get("status") == "cuenta" and c.get("week") == week]
     niches = []
-    for raw in group(ctx, counting, ask):
+    for raw in group(ctx, counting, ask, radar_formatos.taste(root)):
         raw["figures"] = figures(raw, channels, cfg)
         niches.append(raw)
     before = (previous(root, week) or {}).get("niches") or []
@@ -579,17 +587,20 @@ def build(ctx: Any, root: Path, watch: dict[str, Any], week: str, cfg: dict[str,
             "channels": {c["id"]: {k: c.get(k) for k in ("id", "title", "handle", "created", "firstVideo", "subscribers",
                                                          "long", "median", "max", "perWeek", "minutes", "top", "source")}
                          for c in counting},
+            "exploded": radar_formatos.exploded(channels, week, cfg, now or datetime.now(timezone.utc)),
             "watch": summary}
 
 
 # --- the pass ------------------------------------------------------------------------------------------------------
 
 def run(root: Path, *, api: Any = None, ask: Callable[..., dict[str, Any]] | None = None,
-        now: datetime | None = None, measure: Callable[..., dict[str, Any]] | None = None, deep: bool = False) -> dict[str, Any]:
+        now: datetime | None = None, measure: Callable[..., dict[str, Any]] | None = None, deep: bool = False,
+        extra: dict[str, Any] | None = None) -> dict[str, Any]:
     """This week's pass, as far as the quota goes: grow the list once, measure what is due, and when nothing is due
     any more, group and rank. The week's file says where it stands (done or not, units spent).
     `deep`: search first for more channels like those already found, also in a finished week."""
 
+    from . import radar_formatos
     from .ytapi import YouTubeAPI
 
     ctx = RunContext.create("_radar", root=root)
@@ -609,9 +620,12 @@ def run(root: Path, *, api: Any = None, ask: Callable[..., dict[str, Any]] | Non
         state["grown"] = grow(root, api, cfg, watch, purse, now)
         print(f"   Radar semanal: lista de vigilancia +{sum(state['grown'].values())} canales "
               f"({', '.join(f'{k} {v}' for k, v in state['grown'].items())})")
+    # favourites first, without the discarded ones
+    found = radar_formatos.preferred(root, state.get("niches") or (previous(root, week) or {}).get("niches") or [])
+    if deep or not state.get("young"):
+        state["young"] = radar_formatos.newborn(api, cfg, watch, purse, deep_queries(found, cfg, now.isocalendar()[1]), now)
     if deep or (cfg.get("semanal_a_fondo", False) and not state.get("deep")):
-        niches = state.get("niches") or (previous(root, week) or {}).get("niches") or []
-        state["deep"] = deepen(api, cfg, watch, purse, niches, now)
+        state["deep"] = deepen(api, cfg, watch, purse, found, now)
         print(f"   Radar semanal, a fondo: {state['deep']['searches']} de {state['deep']['planned']} búsquedas · "
               f"+{state['deep']['channels']} canales nuevos en la lista")
     resolve_pending(api, watch, purse, now)
@@ -620,10 +634,12 @@ def run(root: Path, *, api: Any = None, ask: Callable[..., dict[str, Any]] | Non
     state.update(left=left, watched=len(watch["channels"]), updated=now.isoformat(timespec="seconds"))
     # grouped with what is measured so far, every pass: a week the quota never finishes still shows its list
     kept = state.get("niches") or []
-    state.update(build(ctx, root, watch, week, cfg, ask), done=not left)
+    state.update(build(ctx, root, watch, week, cfg, ask, now), done=not left)
     if not left:                             # the gaps only once every channel is measured: the order is final
         state["gapsLeft"] = gaps(root, api, state, cfg, purse, kept, measure)
         state["done"] = not state["gapsLeft"]
+        if state["done"]:
+            radar_formatos.extras(ctx, root, api, state, cfg, purse, kept, now, **(extra or {}))
     else:                                    # what an earlier pass measured is not lost
         state["gapsLeft"] = 0
     purse.close()
@@ -657,11 +673,14 @@ def report(root: Path) -> dict[str, Any]:
         known = watch["channels"]
         done = {**done, "channels": {cid: {**c, **{k: known.get(cid, {}).get(k) for k in ("avatar", "history", "lastUpload", "videoCount")}}
                                      for cid, c in (done.get("channels") or {}).items()}}
+    from . import radar_formatos
+
+    done = radar_formatos.dress(root, done)
     summary: dict[str, int] = {}
     for c in watch["channels"].values():
         summary[c.get("status", "nuevo")] = summary.get(c.get("status", "nuevo"), 0) + 1
     return {"current": {k: current.get(k) for k in ("week", "done", "left", "gapsLeft", "units", "watched", "updated", "grown", "deep")},
-            "week": done, "weeks": weeks, "watch": summary, "pending": len(watch["pending"])}
+            "week": done, "weeks": weeks, **radar_formatos.page(root), "watch": summary, "pending": len(watch["pending"])}
 
 
 # --- when ----------------------------------------------------------------------------------------------------------

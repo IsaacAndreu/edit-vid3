@@ -222,6 +222,10 @@ function post(st, path, body, who) {
   if (path === "/api/scenes") return {coverage: 82, verdict: "🟡 El 82 % del guion se puede enseñar", warnings: ["2 bloques hablan de cifras que ningún mundo sabe dibujar"], escenas: "Escena 1 · bloque 1 · ~30 s · tráfico\nQué se ve: una rotonda saturada",
     blocks: [{n: 1, fit: "bien", world: "tráfico", scene: "rotonda saturada", seconds: 30, text: "Cada mañana, cuarenta mil coches intentan cruzar la misma rotonda y casi ninguno lo consigue a la primera", why: ""},
       {n: 2, fit: "no", world: "", scene: "", seconds: 22, text: "El ayuntamiento gastó doce millones en un estudio que nadie leyó", why: "no hay mundo para presupuestos"}]};
+  if (path === "/api/radar-semanal/copiar") return {channel: body.channel, name: "Océano profundo", drafts: [{id: "copia1", title: "Por qué nadie baja a este pozo", titles: ["El pozo que nadie mide", "Lo que hay bajo este pozo"], format: "misterio",
+    protagonist: "un pozo", angle: "Un sitio real y lo que pasaría si bajaras.", hook: "A esta profundidad ya no llega la luz.", outline: ["La entrada", "Lo que cambia abajo", "La salida"], footage: "archivo", why: "misma promesa de peligro", research: "la profundidad",
+    thumbnail: "Miniatura 16:9, pozo oscuro visto desde arriba, figura humana diminuta, texto «NO BAJES» arriba a la izquierda, flecha roja."}]};
+  if (path.startsWith("/api/radar-semanal/")) return {ok: true, added: 0, found: 0};
   if (path === "/api/ideas") return IDEAS(body.seed);
   if (path === "/api/ideas/save") { if (body.remove) st.savedIdeas = st.savedIdeas.filter((i) => i.id !== body.remove); else if (body.idea) st.savedIdeas.push({...body.idea, channel: body.channel || ""}); return ok(); }
   if (path === "/api/scripts/draft") return {title: (body.idea || {}).title || "Borrador", format: (body.idea || {}).format || "caso-real", words: 1480, check: 2,
