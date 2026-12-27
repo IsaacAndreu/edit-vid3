@@ -1429,3 +1429,4 @@ ajustes; la cola lo hace. En la ficha de la copia, «Comparar con el original» 
   los formatos ya encontrados (patrón del título y palabras de un espectador) y las semillas que no tocaban esa semana.
   Vale también con la semana terminada; no pasa de `semanal_units` ni de `keep_for_queue`. Apagado cada semana salvo que
   se active. Falta probarlo con la API de verdad.
+- 27-12, más tarde: la búsqueda a fondo queda activada cada semana (`radar.semanal_a_fondo: true`), pedido por el dueño.
