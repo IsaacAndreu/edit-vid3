@@ -93,7 +93,10 @@ GROUPS = {"niches": [{"name": "Océano profundo y fauna prehistórica", "topic":
 
 @pytest.fixture
 def root(tmp_path):
-    (tmp_path / "config.yaml").write_text("radar:\n  semanal: true\n  semanal_busquedas: 2\n  keep_for_queue: 100\n",
+    (tmp_path / "config.yaml").write_text("radar:\n  semanal: true\n  semanal_busquedas: 2\n  keep_for_queue: 100\n"
+                                          # what radar_formatos.py adds has its own tests
+                                          "  semanal_recientes: 0\n  semanal_saturacion: 0\n  semanal_idiomas_nichos: 0\n"
+                                          "  semanal_mirar: 0\n  semanal_cambios: false\n  semanal_avisos: 0\n",
                                           encoding="utf-8")
     return tmp_path
 

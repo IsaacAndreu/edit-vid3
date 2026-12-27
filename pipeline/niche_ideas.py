@@ -183,7 +183,7 @@ def saved(root: Path) -> list[dict[str, Any]]:
 def save(root: Path, idea: dict[str, Any], channel: str = "") -> list[dict[str, Any]]:
     import re
 
-    keep = ("id", "title", "format", "protagonist", "angle", "hook", "outline", "footage", "why", "research")
+    keep = ("id", "title", "format", "protagonist", "angle", "hook", "outline", "footage", "why", "research", "thumbnail")
     if not str(idea.get("title") or "").strip():
         raise ValueError("Idea sin título")
     if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", str(idea.get("id") or "")):    # it goes into the page's buttons
@@ -205,7 +205,7 @@ def brief(idea: dict[str, Any]) -> str:
 
     lines = [f"# {idea.get('title', '')}", ""]
     for key, name in (("format", "Formato"), ("protagonist", "Protagonista"), ("angle", "Enfoque"), ("hook", "Gancho"),
-                      ("footage", "Metraje"), ("why", "Por qué"), ("research", "Comprobar antes")):
+                      ("footage", "Metraje"), ("why", "Por qué"), ("research", "Comprobar antes"), ("thumbnail", "Prompt de la miniatura")):
         if idea.get(key):
             lines += [f"**{name}:** {idea[key]}", ""]
     if idea.get("outline"):

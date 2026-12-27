@@ -1816,6 +1816,7 @@ def weekly_radar(root: Path) -> dict[str, Any]:
                        "hour": cfg.get("semanal_hora", 2), "units": int(cfg.get("semanal_units", 20_000)),
                        "minMedian": int(cfg.get("semanal_min_mediana", 50_000)), "months": cfg.get("semanal_meses", 18),
                        "deep": bool(cfg.get("semanal_a_fondo", False)),
+                       "newDays": int(cfg.get("semanal_nuevo_dias", 90)), "newHit": int(cfg.get("semanal_exito", 100_000)),
                        "deepSearches": len(radar_semanal.deep_queries((out["week"] or {}).get("niches") or [], cfg,
                                                                       datetime.now().isocalendar()[1])),
                        "gaps": int(cfg.get("semanal_huecos", 0) or 0),
@@ -2757,6 +2758,10 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                                      "watcher": watcher_alive(root), "jobs": material_cola.jobs(root, slug)})
                 if path == "/api/radar-semanal":            # nichos-fórmula en inglés de la semana (radar_semanal.py)
                     return self._ok(weekly_radar(root))
+                if match := re.fullmatch(r"/api/radar-semanal/mini/([A-Za-z0-9_-]+\.jpg)", path):   # an old thumbnail
+                    from .radar_formatos import THUMBS
+
+                    return self._file(root / THUMBS / match.group(1))
                 if path == "/api/recomendaciones":          # «Qué hacer ahora»: empezar, doblar, dejar o cambiar
                     from . import recomendar
 
@@ -3284,6 +3289,20 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/radar-semanal/ahora":      # this week's pass now (what fits in the quota)
                     return self._ok(background(root, "radar-semanal", ["--radar-semanal"]
                                                + (["--a-fondo"] if body.get("deep") else [])))
+                if path == "/api/radar-semanal/marca":      # {kind: formato|canal, key, mark: favorito|descartado|""}
+                    from . import radar_formatos
+
+                    return self._ok(radar_formatos.set_mark(root, str(body.get("kind") or ""), str(body.get("key") or ""),
+                                                            str(body.get("mark") or "")))
+                if path == "/api/radar-semanal/rpm":        # {currency, general, channels: {canal: rpm}}: only in out/
+                    from . import radar_formatos
+
+                    return self._ok(radar_formatos.save_rpm(root, body))
+                if path == "/api/radar-semanal/copiar":     # {key, channel, more}: a draft with that formula
+                    from . import radar_formatos
+
+                    return self._ok(radar_formatos.copy_format(root, str(body.get("key") or ""), str(body.get("channel") or ""),
+                                                               bool(body.get("more"))))
                 if path == "/api/radar-semanal/importar":   # {text}: channels from a pasted list or a CSV
                     from . import radar_semanal
 

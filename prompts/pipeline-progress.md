@@ -1429,3 +1429,18 @@ ajustes; la cola lo hace. En la ficha de la copia, «Comparar con el original» 
   los formatos ya encontrados (patrón del título y palabras de un espectador) y las semillas que no tocaban esa semana.
   Vale también con la semana terminada; no pasa de `semanal_units` ni de `keep_for_queue`. Apagado cada semana salvo que
   se active. Falta probarlo con la API de verdad.
+- 27-12, más tarde: la búsqueda a fondo queda activada cada semana (`radar.semanal_a_fondo: true`), pedido por el dueño.
+
+## 27-12 · Radar semanal: qué hacer con cada formato (`pipeline/radar_formatos.py`)
+
+- **Acaban de explotar**: canales de menos de 90 días con un vídeo de 100 mil visitas o más; 10 búsquedas de los últimos 30 días.
+- **Telegram**: formatos nuevos y canales que explotan, cada uno una sola vez, 5 por pasada como mucho.
+- **Copiar formato**: borrador con tema nuevo (título, gancho, estructura, prompt de miniatura) para uno de tus canales.
+- **Cómo está hecho y patrón de miniaturas**: una llamada de visión por formato y semana (8), sobre miniaturas y
+  fotogramas de `i.ytimg.com`. Los colores se miden; si la herramienta puede hacerlo lo decide `ABILITY`, no el modelo.
+- **Cambios** de título y miniatura entre pasadas. **Saturación**: canales que lo hacen este mes en inglés.
+- **Idiomas**: español, portugués, alemán y francés para los 3 mejores formatos.
+- **Favoritos y descartados**: ordenan, orientan las búsquedas y los lee el modelo que agrupa.
+- **Ingresos**: solo con el RPM que escribe el dueño en la página (`out/_radar/rpm.json`, nunca en el repositorio).
+- `radar.semanal_units` sube de 20.000 a 30.000 por semana. Todo tiene su tope en `radar:`; con 0 se apaga.
+- Tests: `tests/test_radar_formatos.py`. Falta probarlo con la API, el modelo y las imágenes de verdad.

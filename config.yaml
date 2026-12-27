@@ -762,12 +762,21 @@ radar:                             # radar de competencia diario (estudio → Co
                                    # ordenados por oportunidad (0-10): probado en inglés y aún abierto en español
   # semanal_dia: 0                 # 0 = lunes … 6 = domingo (o «lunes»…); empieza ese día a partir de…
   # semanal_hora: 2                # …esta hora (tu zona); si la cuota no llega, sigue las noches siguientes
-  # semanal_units: 20000           # unidades de API a la semana como mucho (nunca por debajo de keep_for_queue)
+  semanal_units: 30000             # unidades de API a la semana como mucho (nunca por debajo de keep_for_queue)
   # semanal_busquedas: 6           # búsquedas sembradas por semana para encontrar canales (100 unidades cada una)
-  # semanal_a_fondo: true          # cada semana busca además canales PARECIDOS a los formatos ya encontrados (≈ 4.000 unidades
-                                   # en búsquedas y ≈ 2 por canal nuevo); sin esto, solo con «Buscar a fondo» en el estudio
+  semanal_a_fondo: true            # cada semana busca además canales PARECIDOS a los formatos ya encontrados (≈ 4.000 unidades
+                                   # en búsquedas y ≈ 2 por canal nuevo); false: solo con «Buscar a fondo» en el estudio
   # semanal_fondo_nichos: 12       # formatos de los que se buscan parecidos (2 búsquedas cada uno)
   # semanal_fondo_busquedas: 40    # búsquedas como mucho en cada pasada a fondo
+  # semanal_recientes: 10          # búsquedas de los últimos 30 días para cazar canales recién nacidos (100 unidades cada una)
+  # semanal_nuevo_dias: 90         # «Acaban de explotar»: canales con menos de estos días…
+  # semanal_exito: 100000          # …y un vídeo con más de estas visitas
+  # semanal_saturacion: 12         # formatos a los que se mide cuántos canales los hacen ya (100 unidades cada uno)
+  # semanal_idiomas_nichos: 3      # formatos medidos en cada idioma de semanal_idiomas (≈ 1.100 unidades cada uno)
+  # semanal_idiomas: [en, es, pt, de, fr]
+  # semanal_mirar: 8               # formatos cuyas miniaturas y fotogramas mira la IA cada semana (céntimos; 0: ninguno)
+  # semanal_cambios: true          # guardar título y miniatura de cada vídeo vigilado y avisar de lo que cambia
+  # semanal_avisos: 5              # avisos de Telegram por pasada, como mucho (0: ninguno)
   # semanal_semillas: [...]        # esas búsquedas, en inglés (por defecto, documental sin cara: «what would happen if»…)
   # semanal_paises: [US, GB]       # listas de «más populares» por país que se miran (1 unidad cada una)
   # semanal_meses: 18              # un canal cuenta si nació (o subió su primer vídeo) hace menos de esto…
