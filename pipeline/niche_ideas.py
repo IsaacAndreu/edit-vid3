@@ -103,8 +103,8 @@ def evidence(root: Path, seed: dict[str, Any]) -> tuple[str, list[dict[str, Any]
                 about = RunContext.create("_ideas", root=root, channel=profile).section("ideas").get("about", "")
             except Exception:
                 about = ""
-        what = (f"este vídeo que está funcionando muy bien: «{seed.get('title')}» ({seed.get('author') or '?'}, "
-                f"{seed.get('ratio')}x su canal). Las ideas deben ser «como este»: mismo público y mismo tipo de gancho"
+        what = (f"este vídeo que está funcionando muy bien: «{seed.get('title')}» ({seed.get('author') or '?'}"
+                + (f", {seed['ratio']}x su canal" if seed.get("ratio") else "") + "). Las ideas deben ser «como este»: mismo público y mismo tipo de gancho"
                 + (f", para {about}" if about else ""))
         return what, [video] + [v for v in others if v.get("title") != seed.get("title")][:15]
     query = str(seed.get("query") or "").strip()

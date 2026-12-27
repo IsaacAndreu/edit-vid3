@@ -1815,6 +1815,9 @@ def weekly_radar(root: Path) -> dict[str, Any]:
     out["settings"] = {"on": bool(cfg.get("semanal", False)), "day": cfg.get("semanal_dia", 0),
                        "hour": cfg.get("semanal_hora", 2), "units": int(cfg.get("semanal_units", 20_000)),
                        "minMedian": int(cfg.get("semanal_min_mediana", 50_000)), "months": cfg.get("semanal_meses", 18),
+                       "deep": bool(cfg.get("semanal_a_fondo", False)),
+                       "deepSearches": len(radar_semanal.deep_queries((out["week"] or {}).get("niches") or [], cfg,
+                                                                      datetime.now().isocalendar()[1])),
                        "gaps": int(cfg.get("semanal_huecos", 0) or 0),
                        "minLong": cfg.get("semanal_min_largos", 5), "minMinutes": cfg.get("semanal_min_minutos", 7),
                        "maxSubs": int(cfg.get("semanal_max_subs", 300_000))}
@@ -3279,7 +3282,8 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/radar":
                     return self._ok(background(root, "radar", ["--radar"]))
                 if path == "/api/radar-semanal/ahora":      # this week's pass now (what fits in the quota)
-                    return self._ok(background(root, "radar-semanal", ["--radar-semanal"]))
+                    return self._ok(background(root, "radar-semanal", ["--radar-semanal"]
+                                               + (["--a-fondo"] if body.get("deep") else [])))
                 if path == "/api/radar-semanal/importar":   # {text}: channels from a pasted list or a CSV
                     from . import radar_semanal
 

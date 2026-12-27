@@ -181,3 +181,31 @@ def test_the_studio_page_reads_the_week_and_imports_channels(root):
     got = rs.import_text(root, "https://www.youtube.com/@NuevoCanal y UCfossil0000000000000000")
     assert got == {"found": 2, "added": 1, "watched": got["watched"]}            # the one already watched is not added twice
     assert web.partner_may(root, ["gimnasia"], "GET", "/api/radar-semanal") is False   # the owner's only
+
+
+def test_the_deep_search_looks_for_more_channels_like_the_ones_found_also_in_a_finished_week(root):
+    groups = {"niches": [{**GROUPS["niches"][0], "why": "Promete un peligro", "queries": ["prehistoric sea monsters"],
+                          "titles_es": ["Por qué nunca querrías ver un X"]}]}
+    api = FakeAPI(chart=False)
+    rs.import_text(root, "UCfossil0000000000000000", now=NOW)
+    first = rs.run(root, api=api, ask=lambda **kw: groups, now=NOW)
+    assert first["done"] and first["niches"][0]["why"] == "Promete un peligro" and "deep" not in first
+    before, seeded = api.used, list(api.searched)
+    api.videos = lambda ids: [{"channelId": "UCdepththeory00000000000", "views": 900_000, "duration": 900},
+                              {"channelId": "UCshort00000000000000000", "views": 900_000, "duration": 40}]
+    again = rs.run(root, api=api, ask=lambda **kw: groups, now=NOW, deep=True)
+    asked = api.searched[len(seeded):]
+    assert asked[:2] == ["Why You'd Never Want To Meet a", "prehistoric sea monsters"] and not set(asked) & set(seeded)
+    assert again["deep"]["channels"] == 1 and "UCdepththeory00000000000" in again["niches"][0]["channels"]
+    assert "UCshort00000000000000000" not in rs.load_watch(root)["channels"]
+    assert again["done"] and again["units"] == api.used > before
+    assert rs.report(root)["week"]["channels"]["UCdepththeory00000000000"]["history"]
+
+
+def test_the_deep_search_keeps_to_its_limits(root):
+    niches = [{"pattern": f"What Happens If {w} X", "queries": ["a b c", "d"]} for w in "ABCDE"] + [{"ungrouped": True, "pattern": "no no no"}]
+    assert len(rs.deep_queries(niches, {"semanal_fondo_busquedas": 7}, 49)) == 7
+    assert rs.deep_queries(niches, {"semanal_semillas": ["one"], "semanal_fondo_nichos": 1}, 49) == ["What Happens If A", "a b c"]
+    assert rs.pattern_query("X vs X") == ""
+    poor = FakeAPI(left=150)                                # keep_for_queue 100: no room for one search
+    assert rs.run(root, api=poor, ask=lambda **kw: GROUPS, now=NOW, deep=True)["deep"]["searches"] == 0
