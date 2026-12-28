@@ -1,4 +1,4 @@
-"""Weekly radar, step 1: what is going viral in English, from WATCHED channels, grouped into niche-formulas.
+"""Weekly radar, step 1: what is going viral, from WATCHED channels, grouped into niche-formulas.
 
 (prompts: «radar semanal de nichos virales en inglés y huecos por idioma».)
 
@@ -6,7 +6,10 @@ Which ones to copy: with `radar.semanal_huecos: N`, the N best niches of the wee
 (pipeline/huecos.py: demand, videos of the last month, small channels winning; ~400 units each) and get an OPPORTUNITY of
 0-10: what works in English and is still open in Spanish goes first. The other languages are still to come.
 
-Not by searches (100 units each) but by a watch list of small or new English channels: every week their latest
+In which languages: `radar.semanal_origen` (English alone without it). A format has one language (`lang`), and its deep
+searches and its saturation are asked in it. What moves every day is radar_diario.py's.
+
+Not by searches (100 units each) but by a watch list of small or new channels: every week their latest
 uploads (playlistItems, 1 unit) and their figures (videos, 1 unit per 50). 500 channels ≈ 1 000 units a week.
 
 The list grows from:
@@ -14,14 +17,14 @@ The list grows from:
 - the «most popular» chart of each country in `radar.semanal_paises` (1 unit each);
 - the daily radar's outliers and rising channels (their channel ids, already paid for);
 - the DEEP search (`--a-fondo`, «Buscar a fondo» in the studio, or `radar.semanal_a_fondo: true` every week): each
-  niche-formula already found is searched again in English by its title pattern and by what a viewer would type, to
+  niche-formula already found is searched again by its title pattern and by what a viewer would type, to
   find the other channels making the same thing, plus the seeds that were not this week's turn (~100 units a search);
 - the channels you paste or import (a CSV of any niche tool: every channel link, @handle or UC… id found in it).
 
 A channel COUNTS when it is new (created, or its first video, within `semanal_meses`, 18), has at least
 `semanal_min_largos` (5) long videos (≥ `semanal_min_minutos`, 7), their MEDIAN views reach `semanal_min_mediana`
 (50 000) and it has under `semanal_max_subs` (300 000) subscribers. One video that exploded is kept to watch, not as a
-niche. Channels not in English are kept apart (step 3 will want them: dubbing networks).
+niche. Channels in none of the source languages are kept apart, and looked at again when one is added.
 
 The model groups the counting channels' titles into niche-formulas (topic + title pattern) and names them; every
 figure comes from the API. A niche-formula is STRONG with 3+ new channels, or one with 8+ long videos and a median of
@@ -60,16 +63,53 @@ SEEDS = ["what would happen if", "why you'd never want to", "how long would you 
          "engineering disaster", "how it actually works 3d animation", "is not what you think river",
          "what if all", "why did the plane have", "explained with maps", "remote tribe", "true crime documentary", "what happened to", "inside the"]
 
+# the same kind of searches, as a viewer of each language writes them (radar.semanal_origen)
+SEEDS_BY = {
+    "es": ["qué pasaría si", "por qué nadie puede", "la historia de", "cómo sobrevivir a", "auge y caída de", "criaturas del fondo del mar",
+           "animales prehistóricos", "así se construyó", "el lugar más peligroso del mundo", "el error que destruyó",
+           "explicado con mapas", "qué fue de", "documental completo", "lo que no te cuentan de"],
+    "pt": ["o que aconteceria se", "por que ninguém consegue", "a história de", "como sobreviver a", "ascensão e queda de",
+           "criaturas do fundo do mar", "animais pré-históricos", "como foi construído", "o lugar mais perigoso do mundo",
+           "o erro que destruiu", "explicado com mapas", "o que aconteceu com", "documentário completo", "o que ninguém te conta sobre"],
+    "ru": ["что будет если", "почему никто не может", "история", "как выжить", "взлёт и падение", "существа глубин океана",
+           "доисторические животные", "как это построили", "самое опасное место в мире", "ошибка которая уничтожила",
+           "на карте", "что случилось с", "документальный фильм", "о чём молчат"],
+    "de": ["was wäre wenn", "warum niemand", "die geschichte von", "wie überlebt man", "aufstieg und fall", "kreaturen der tiefsee",
+           "prähistorische tiere", "wie wurde gebaut", "der gefährlichste ort der welt", "der fehler der", "mit karten erklärt",
+           "was wurde aus", "doku deutsch"],
+    "fr": ["que se passerait-il si", "pourquoi personne ne peut", "l'histoire de", "comment survivre à", "ascension et chute de",
+           "créatures des abysses", "animaux préhistoriques", "comment a été construit", "l'endroit le plus dangereux du monde",
+           "l'erreur qui a détruit", "expliqué avec des cartes", "qu'est devenu", "documentaire complet"],
+    "it": ["cosa succederebbe se", "perché nessuno può", "la storia di", "come sopravvivere a", "ascesa e caduta di",
+           "creature degli abissi", "animali preistorici", "come è stato costruito", "il posto più pericoloso del mondo",
+           "l'errore che ha distrutto", "spiegato con le mappe", "che fine ha fatto", "documentario completo"],
+}
+COUNTRIES = {"en": ["US", "GB"], "es": ["ES", "MX"], "pt": ["BR"], "ru": ["RU"], "de": ["DE"], "fr": ["FR"], "it": ["IT"]}
+
+
+def sources(cfg: dict[str, Any]) -> list[str]:
+    """The languages whose channels count (`semanal_origen`): English alone unless the config says more."""
+
+    from .idiomas import NAMES
+
+    wanted = cfg.get("semanal_origen") or ["en"]
+    wanted = [wanted] if isinstance(wanted, str) else wanted
+    return [l for l in dict.fromkeys(str(w).lower()[:2] for w in wanted) if l in NAMES] or ["en"]
+
+
+def seeds_of(cfg: dict[str, Any], lang: str) -> list[str]:
+    return [str(s) for s in (cfg.get("semanal_semillas") or SEEDS)] if lang == "en" else SEEDS_BY.get(lang, [])
+
 GROUP_SYSTEM = """
-Eres analista de nichos de YouTube. Te paso canales NUEVOS en inglés que funcionan (mediana alta de visitas en vídeos
-largos), cada uno con sus títulos más vistos. Agrúpalos en NICHOS-FÓRMULA: un mismo tema contado con una misma fórmula
+Eres analista de nichos de YouTube. Te paso canales NUEVOS que funcionan (mediana alta de visitas en vídeos
+largos), cada uno con su idioma y sus títulos más vistos. Agrúpalos en NICHOS-FÓRMULA: un mismo tema contado con una misma fórmula
 (el patrón de título, el tipo de pregunta o promesa). Dos canales del mismo tema con fórmulas distintas van en grupos
-distintos; un canal que no se parece a ninguno va solo. Usa SOLO los ids que te paso, cada uno en un único grupo.
+distintos, y dos idiomas distintos también; un canal que no se parece a ninguno va solo. Usa SOLO los ids que te paso, cada uno en un único grupo.
 Devuelve SOLO JSON: {"niches": [{"name": "nombre corto en español", "topic": "el tema, en español",
-  "pattern": "el patrón de título en inglés, con X donde cambia (p. ej. «Why You'd Never Want To Meet a X»)",
+  "pattern": "el patrón de título, en el idioma de los canales, con X donde cambia (p. ej. «Why You'd Never Want To Meet a X»)",
   "faceless": "sí | no | no se sabe (por los títulos: si parece hecho sin cara, con voz en off y archivo)",
   "why": "por qué funciona la fórmula, una frase en español, solo con lo que se ve en los títulos",
-  "queries": ["2 búsquedas en inglés que escribiría un espectador para encontrar OTROS canales que hacen lo mismo"],
+  "queries": ["2 búsquedas, en el idioma de los canales, que escribiría un espectador para encontrar OTROS canales que hacen lo mismo"],
   "titles_es": ["3 títulos en español con la misma fórmula y otros temas"],
   "interest": "alto | medio | bajo: cuánto encaja con lo que LE INTERESA y NO LE INTERESA al dueño; sin esas listas, medio",
   "closest": "el nombre exacto de SUS CANALES donde mejor encajaría, o vacío si en ninguno",
@@ -159,16 +199,19 @@ def import_text(root: Path, text: str, source: str = "importado", now: datetime 
 
 # --- one channel ---------------------------------------------------------------------------------------------------
 
-def english(videos: list[dict[str, Any]]) -> bool | None:
-    """Is the channel in English? Most of its videos that say anything (audio language, language, title words)."""
+def spoken(videos: list[dict[str, Any]], languages: list[str]) -> str | None:
+    """Which of `languages` the channel is in: most of its videos that say anything (audio language, language, title
+    words). "" when it is in none of them, None when nothing says."""
 
     from .idiomas import in_language
 
-    said = [in_language(v, "en") for v in videos]
-    said = [s for s in said if s is not None]
-    if not said:
-        return None
-    return sum(said) >= 0.6 * len(said)
+    anything = False
+    for lang in languages:
+        said = [s for s in (in_language(v, lang) for v in videos) if s is not None]
+        anything = anything or bool(said)
+        if said and sum(said) >= 0.6 * len(said):
+            return lang
+    return "" if anything else None
 
 
 def evaluate(channel: dict[str, Any], videos: list[dict[str, Any]], cfg: dict[str, Any], now: datetime) -> dict[str, Any]:
@@ -187,7 +230,7 @@ def evaluate(channel: dict[str, Any], videos: list[dict[str, Any]], cfg: dict[st
     months = float(cfg.get("semanal_meses", 18))
     new = (created is not None and created <= months) or (started is not None and started <= months)
     subs = channel.get("subscribers")
-    lang = english(videos)
+    lang = spoken(videos, sources(cfg))
     figures = {
         "title": channel.get("title", ""), "handle": channel.get("handle", ""),
         "avatar": channel.get("thumbnail", ""), "created": channel.get("created", ""),
@@ -195,12 +238,12 @@ def evaluate(channel: dict[str, Any], videos: list[dict[str, Any]], cfg: dict[st
         "uploads": channel.get("uploads", ""), "long": len(long), "median": median, "max": views[-1] if views else 0,
         "perWeek": round(len(long) / weeks, 1) if len(dates) > 1 else None,
         "minutes": round(statistics.median(v["duration"] for v in long) / 60, 1) if long else None,
-        "lastUpload": max((v["published"] for v in videos), default="") or None, "new": new, "english": lang,
+        "lastUpload": max((v["published"] for v in videos), default="") or None, "new": new, "language": lang, "asked": sources(cfg),
         "top": [{"id": v["id"], "title": v["title"], "views": v["views"], "minutes": round(v["duration"] / 60, 1),
                  "published": v["published"][:10]} for v in sorted(long, key=lambda v: -v["views"])[:8]],
     }
     floor = int(cfg.get("semanal_min_mediana", 50_000))
-    if lang is False:
+    if lang == "":
         status = "otro_idioma"
     elif subs is not None and subs >= int(cfg.get("semanal_max_subs", 300_000)):
         status = "grande"
@@ -215,11 +258,14 @@ def evaluate(channel: dict[str, Any], videos: list[dict[str, Any]], cfg: dict[st
     return {**figures, "status": status}
 
 
-def due(entry: dict[str, Any], week: str, now: datetime) -> bool:
-    """Checked this week already? Old, big or other-language channels only every 4 weeks (they rarely change)."""
+def due(entry: dict[str, Any], week: str, now: datetime, languages: list[str] | None = None) -> bool:
+    """Checked this week already? Old, big or other-language channels only every 4 weeks (they rarely change), but one
+    left out for its language is looked at again as soon as `languages` has one it was not asked about."""
 
     if entry.get("week") == week:
         return False
+    if entry.get("status") == "otro_idioma" and set(languages or []) - set(entry.get("asked") or ["en"]):
+        return True
     if entry.get("status") in ("viejo", "grande", "otro_idioma") and entry.get("checked"):
         when = _date(entry["checked"])
         return when is None or (now - when).days >= 28
@@ -270,25 +316,31 @@ def grow(root: Path, api: Any, cfg: dict[str, Any], watch: dict[str, Any], purse
     floor = int(cfg.get("semanal_min_mediana", 50_000))
     min_seconds = 60 * float(cfg.get("semanal_min_minutos", 7))
     got = {"busquedas": 0, "populares": 0, "radar": 0}
-    seeds = [str(s) for s in (cfg.get("semanal_semillas") or SEEDS)]
-    per_week = int(cfg.get("semanal_busquedas", 6))
-    start = (now.isocalendar()[1] * per_week) % max(1, len(seeds))
-    for query in [seeds[(start + i) % len(seeds)] for i in range(min(per_week, len(seeds)))]:
+    asked: list[tuple[str, str]] = []
+    for lang in sources(cfg):
+        seeds = seeds_of(cfg, lang)
+        per_week = int(cfg.get("semanal_busquedas", 6)) if lang == "en" else int(cfg.get("semanal_busquedas_idioma", 3))
+        start = (now.isocalendar()[1] * per_week) % max(1, len(seeds))
+        asked += [(seeds[(start + i) % len(seeds)], lang) for i in range(min(per_week, len(seeds)))]
+    for query, lang in asked:
         if not purse.can(101):
             break
         try:
-            ids = api.search(query, days=90, order="viewCount", language="en")
+            ids = api.search(query, days=90, order="viewCount", language=lang)
             found = [v for v in api.videos(ids) if v["views"] >= floor and v["duration"] >= min_seconds]
         except NoKeysLeft:
             break
         got["busquedas"] += add(watch, [v["channelId"] for v in found if v.get("channelId")], f"búsqueda «{query}»", now)
-    for region in [str(r) for r in (cfg.get("semanal_paises") or ["US", "GB"])]:
+    for region in [str(r) for r in (cfg.get("semanal_paises") or [c for l in sources(cfg) for c in COUNTRIES.get(l, [])])]:
         if not purse.can(1):
             break
         try:
             found = [v for v in api.popular(region) if v["duration"] >= min_seconds]
         except NoKeysLeft:
             break
+        except RuntimeError as error:                      # a country with no chart: the others go on
+            print(f"   Radar semanal: sin lista de populares de {region} ({str(error)[:80]})")
+            continue
         got["populares"] += add(watch, [v["channelId"] for v in found if v.get("channelId")], f"populares {region}", now)
     for report in sorted((root / "out" / "_radar").glob("2*.json"))[-7:]:      # the daily radar's last week
         data = _read(report) or {}
@@ -323,6 +375,16 @@ def deep_queries(niches: list[dict[str, Any]], cfg: dict[str, Any], week: int) -
     return unique[:int(cfg.get("semanal_fondo_busquedas", 40))]
 
 
+def language_of(query: str, niches: list[dict[str, Any]]) -> str:
+    """The language a deep query is searched in: that of the format it comes from (the seeds are in English)."""
+
+    for niche in niches:
+        own = [pattern_query(str(niche.get("pattern") or "")), *[str(q).strip()[:90] for q in niche.get("queries") or []]]
+        if query.casefold() in [q.casefold() for q in own]:
+            return str(niche.get("lang") or "en")
+    return "en"
+
+
 def deepen(api: Any, cfg: dict[str, Any], watch: dict[str, Any], purse: Purse, niches: list[dict[str, Any]],
            now: datetime) -> dict[str, Any]:
     """The channels that make the same as the ones already found, into the watch list."""
@@ -337,7 +399,7 @@ def deepen(api: Any, cfg: dict[str, Any], watch: dict[str, Any], purse: Purse, n
         if not purse.can(101):
             break
         try:
-            found = api.videos(api.search(query, days=180, order="viewCount", language="en"))
+            found = api.videos(api.search(query, days=180, order="viewCount", language=language_of(query, niches)))
         except NoKeysLeft:
             break
         done += 1
@@ -369,7 +431,7 @@ def refresh(api: Any, cfg: dict[str, Any], watch: dict[str, Any], week: str, pur
     from .ytapi import NoKeysLeft
 
     most = int(cfg.get("semanal_max_vigilados", 1500))
-    due_ids = [cid for cid, e in watch["channels"].items() if due(e, week, now)][:most]
+    due_ids = [cid for cid, e in watch["channels"].items() if due(e, week, now, sources(cfg))][:most]
     for start in range(0, len(due_ids), 50):
         batch = due_ids[start:start + 50]
         if not purse.can(1 + 2 * len(batch)):
@@ -394,17 +456,17 @@ def refresh(api: Any, cfg: dict[str, Any], watch: dict[str, Any], week: str, pur
                              week=week, checked=now.isoformat(timespec="seconds"))
                 continue
             if not purse.can(2):
-                return len([c for c in due_ids if due(watch["channels"][c], week, now)])
+                return len([c for c in due_ids if due(watch["channels"][c], week, now, sources(cfg))])
             try:
                 videos = api.uploads(info["uploads"], 50) if info.get("uploads") else []
             except NoKeysLeft:
-                return len([c for c in due_ids if due(watch["channels"][c], week, now)])
+                return len([c for c in due_ids if due(watch["channels"][c], week, now, sources(cfg))])
             figures = evaluate(info, videos, cfg, now)
             history = dict(entry.get("history") or {})
             history[week] = {"median": figures["median"], "long": figures["long"], "subscribers": figures["subscribers"]}
             entry.update(figures, history=dict(sorted(history.items())[-12:]), week=week,
                          checked=now.isoformat(timespec="seconds"))
-    return len([c for c in due_ids if due(watch["channels"][c], week, now)])
+    return len([c for c in due_ids if due(watch["channels"][c], week, now, sources(cfg))])
 
 
 # --- niche-formulas ------------------------------------------------------------------------------------------------
@@ -415,7 +477,9 @@ def group(ctx: Any, counting: list[dict[str, Any]], ask: Callable[..., dict[str,
 
     if not counting:
         return []
-    listing = "\n\n".join(f"{c['id']} · {c.get('title', '')} · {c.get('long')} vídeos largos, mediana {c.get('median')}\n"
+    from .idiomas import NAMES
+
+    listing = "\n\n".join(f"{c['id']} · {c.get('title', '')} · {NAMES.get(c.get('language') or 'en', '')} · {c.get('long')} vídeos largos, mediana {c.get('median')}\n"
                           + "\n".join(f"  - {t['title']}" for t in (c.get("top") or [])[:8]) for c in counting)
     if ask is None:
         from .llm import complete_json
@@ -573,6 +637,7 @@ def build(ctx: Any, root: Path, watch: dict[str, Any], week: str, cfg: dict[str,
     niches = []
     for raw in group(ctx, counting, ask, radar_formatos.taste(root)):
         raw["figures"] = figures(raw, channels, cfg)
+        raw["lang"] = statistics.mode(channels[c].get("language") or "en" for c in raw["channels"])
         niches.append(raw)
     before = (previous(root, week) or {}).get("niches") or []
     for niche in niches:
@@ -583,9 +648,9 @@ def build(ctx: Any, root: Path, watch: dict[str, Any], week: str, cfg: dict[str,
     for c in channels.values():
         summary[c.get("status", "nuevo")] = summary.get(c.get("status", "nuevo"), 0) + 1
     return {"niches": rank(niches), "singles": [{k: c.get(k) for k in ("id", "title", "handle", "max", "long", "median",
-                                                                        "subscribers", "created", "top")} for c in singles[:40]],
+                                                                        "subscribers", "created", "top", "language")} for c in singles[:40]],
             "channels": {c["id"]: {k: c.get(k) for k in ("id", "title", "handle", "created", "firstVideo", "subscribers",
-                                                         "long", "median", "max", "perWeek", "minutes", "top", "source")}
+                                                         "long", "median", "max", "perWeek", "minutes", "top", "source", "language")}
                          for c in counting},
             "exploded": radar_formatos.exploded(channels, week, cfg, now or datetime.now(timezone.utc)),
             "watch": summary}
@@ -623,7 +688,7 @@ def run(root: Path, *, api: Any = None, ask: Callable[..., dict[str, Any]] | Non
     # favourites first, without the discarded ones
     found = radar_formatos.preferred(root, state.get("niches") or (previous(root, week) or {}).get("niches") or [])
     if deep or not state.get("young"):
-        state["young"] = radar_formatos.newborn(api, cfg, watch, purse, deep_queries(found, cfg, now.isocalendar()[1]), now)
+        state["young"] = radar_formatos.newborn(api, cfg, watch, purse, deep_queries(found, cfg, now.isocalendar()[1]), now, found)
     if deep or (cfg.get("semanal_a_fondo", False) and not state.get("deep")):
         state["deep"] = deepen(api, cfg, watch, purse, found, now)
         print(f"   Radar semanal, a fondo: {state['deep']['searches']} de {state['deep']['planned']} búsquedas · "

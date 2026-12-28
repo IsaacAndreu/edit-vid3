@@ -1809,10 +1809,11 @@ def ai_thumbnail(root: Path, slug: str, body: dict[str, Any]) -> dict[str, Any]:
 def weekly_radar(root: Path) -> dict[str, Any]:
     """«Radar semanal»: the week's niche-formulas, the watch list, the quota and how far this week's pass got."""
 
-    from . import radar_semanal
+    from . import radar_diario, radar_semanal
 
     out = {**radar_semanal.report(root), "job": job_state(root, "radar-semanal"),
-           "analyticsJob": job_state(root, "analitica")}
+           "analyticsJob": job_state(root, "analitica"), "daily": radar_diario.report(root),
+           "dailyJob": job_state(root, "radar-diario")}
     try:
         cfg = RunContext.create("_radar", root=root).config.get("radar") or {}
     except Exception:
@@ -1825,6 +1826,9 @@ def weekly_radar(root: Path) -> dict[str, Any]:
                        "deepSearches": len(radar_semanal.deep_queries((out["week"] or {}).get("niches") or [], cfg,
                                                                       datetime.now().isocalendar()[1])),
                        "gaps": int(cfg.get("semanal_huecos", 0) or 0),
+                       "origins": radar_semanal.sources(cfg), "daily": bool(cfg.get("diario", False)),
+                       "dailyHour": cfg.get("diario_hora", 10), "dailyUnits": int(cfg.get("diario_units", 3000)),
+                       "travelHit": int(cfg.get("viajeros_visitas", 100_000)), "travelDays": int(cfg.get("viajeros_dias", 45)),
                        "minLong": cfg.get("semanal_min_largos", 5), "minMinutes": cfg.get("semanal_min_minutos", 7),
                        "maxSubs": int(cfg.get("semanal_max_subs", 300_000))}
     return out
@@ -3305,6 +3309,17 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
 
                     return self._ok(radar_formatos.set_mark(root, str(body.get("kind") or ""), str(body.get("key") or ""),
                                                             str(body.get("mark") or "")))
+                if path == "/api/radar-diario/ahora":       # what is left of today's units, now
+                    return self._ok(background(root, "radar-diario", ["--radar-diario"]))
+                if path == "/api/radar-diario/marca":       # {key, mark: favorito|descartado|""}
+                    from . import radar_diario
+
+                    return self._ok(radar_diario.set_mark(root, str(body.get("key") or ""), str(body.get("mark") or "")))
+                if path == "/api/radar-diario/hacer":       # {key, channel, more}: a draft on that topic
+                    from . import radar_diario
+
+                    return self._ok(radar_diario.draft(root, str(body.get("key") or ""), str(body.get("channel") or ""),
+                                                       bool(body.get("more"))))
                 if path == "/api/analitica/ahora":          # YouTube Analytics of the connected channels, now
                     return self._ok(background(root, "analitica", ["--analitica"]))
                 if path == "/api/radar-semanal/rpm":        # {currency, general, channels: {canal: rpm}}: only in out/
