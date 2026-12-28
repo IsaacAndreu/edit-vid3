@@ -1806,6 +1806,14 @@ def ai_thumbnail(root: Path, slug: str, body: dict[str, Any]) -> dict[str, Any]:
     return background(root, f"miniatura-ia-{slug}", args)
 
 
+def clues(root: Path) -> dict[str, Any]:
+    """«Pistas»: what radar_pistas.py has found and the tests of three videos."""
+
+    from . import prueba_nicho, radar_pistas
+
+    return {**radar_pistas.report(root), "job": job_state(root, "pistas"), "trials": prueba_nicho.report(root)}
+
+
 def weekly_radar(root: Path) -> dict[str, Any]:
     """«Radar semanal»: the week's niche-formulas, the watch list, the quota and how far this week's pass got."""
 
@@ -2765,7 +2773,9 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
                                      "hasVideo": (root / "out" / slug / "video-final.mp4").is_file(),
                                      "state": material_cola.status(root, slug),
                                      "watcher": watcher_alive(root), "jobs": material_cola.jobs(root, slug)})
-                if path == "/api/radar-semanal":            # nichos-fórmula en inglés de la semana (radar_semanal.py)
+                if path == "/api/pistas":                   # otras pistas de nichos y pruebas de 3 vídeos (radar_pistas.py)
+                    return self._ok(clues(root))
+                if path == "/api/radar-semanal":            # nichos-fórmula de la semana (radar_semanal.py)
                     return self._ok(weekly_radar(root))
                 if match := re.fullmatch(r"/api/radar-semanal/mini/([A-Za-z0-9_-]+\.jpg)", path):   # an old thumbnail
                     from .radar_formatos import THUMBS
@@ -3320,6 +3330,26 @@ def make_handler(root: Path, password: str) -> type[BaseHTTPRequestHandler]:
 
                     return self._ok(radar_diario.draft(root, str(body.get("key") or ""), str(body.get("channel") or ""),
                                                        bool(body.get("more"))))
+                if path == "/api/pistas/ahora":             # what is left of today's units, now
+                    return self._ok(background(root, "pistas", ["--pistas"]))
+                if path == "/api/pistas/marca":             # {key, mark: favorito|descartado|""}
+                    from . import radar_pistas
+
+                    return self._ok(radar_pistas.set_mark(root, str(body.get("key") or ""), str(body.get("mark") or "")))
+                if path == "/api/pistas/hacer":             # {key, channel, more}: a draft on that idea
+                    from . import radar_pistas
+
+                    return self._ok(radar_pistas.draft(root, str(body.get("key") or ""), str(body.get("channel") or ""),
+                                                       bool(body.get("more"))))
+                if path == "/api/pistas/prueba":            # {name, channel, goal, key} | {id, videos} | {id, remove}
+                    from . import prueba_nicho
+
+                    if body.get("id") and body.get("remove"):
+                        return self._ok(prueba_nicho.remove(root, str(body["id"])))
+                    if body.get("id"):
+                        return self._ok(prueba_nicho.set_videos(root, str(body["id"]), body.get("videos") if isinstance(body.get("videos"), list) else []))
+                    return self._ok(prueba_nicho.create(root, str(body.get("name") or ""), str(body.get("channel") or ""),
+                                                        body.get("goal"), str(body.get("key") or "")))
                 if path == "/api/analitica/ahora":          # YouTube Analytics of the connected channels, now
                     return self._ok(background(root, "analitica", ["--analitica"]))
                 if path == "/api/radar-semanal/rpm":        # {currency, general, channels: {canal: rpm}}: only in out/

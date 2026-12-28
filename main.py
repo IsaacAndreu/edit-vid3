@@ -180,6 +180,9 @@ def _parser() -> argparse.ArgumentParser:
     target.add_argument("--radar-diario", action="store_true",
                         help="Radar diario: canales recién nacidos por visitas por hora y temas que explotan en un idioma y aún "
                              "no están en los de tus canales (lo que quede de radar.diario_units hoy) → out/_radar/diario.json.")
+    target.add_argument("--pistas", action="store_true",
+                        help="Pistas de nichos: canales que cambian de rumbo, abandonados, pioneros, Wikipedia, Shorts, comentarios "
+                             "y cruces de formatos (lo que quede de radar.pistas_units hoy) → out/_radar/pistas.json.")
     target.add_argument("--analitica", action="store_true",
                         help="Lee ahora YouTube Analytics de los canales conectados: RPM, CTR y retención → out/_analitica.json.")
     target.add_argument("--importar-canales", metavar="ARCHIVO",
@@ -983,6 +986,12 @@ def watch(every_minutes: float = 5.0, root: Path = PROJECT_ROOT) -> None:
                     radar_diario.run_if_due(root)                # radar.diario: newborn channels and topics that travel
                 except Exception as error:
                     print(f"Radar diario: {type(error).__name__}: {error}")
+                try:
+                    from pipeline import radar_pistas
+
+                    radar_pistas.run_if_due(root)                # radar.pistas: old channels, pioneers, Wikipedia, Shorts…
+                except Exception as error:
+                    print(f"Pistas: {type(error).__name__}: {error}")
                 try:
                     from pipeline import accidente_rapido
 
@@ -2303,6 +2312,19 @@ def main() -> None:
             print(f"⚡ {c['title']} · {c['ageDays']} días · {c['perHour']:,} visitas/hora{'' if c['measured'] else ' (media desde que salió)'}")
         for t in got["topics"][:15]:
             print(f"🧭 {t['name']} · {t['first']['lang']} hace {t['days']} días · "
+                  + (" · ".join(f"{lang}: {x['verdict']} ({x['copies']})" for lang, x in t["langs"].items()) or "sin medir aún"))
+        return
+    if args.pistas:
+        from pipeline import radar_pistas
+
+        radar_pistas.run(PROJECT_ROOT)
+        got = radar_pistas.report(PROJECT_ROOT)
+        for t in got["turns"][:10]:
+            print(f"🔀 {t['title']}: {t['from']} → {t['to']} · mediana {t['before']:,} → {t['after']:,}")
+        for x in got["left"][:10]:
+            print(f"🏚️ {x['title']} · sin subir desde {x['last'][:10]} · {x['perDay']:,} visitas/día · {x.get('topic') or ''}")
+        for t in got["topics"][:20]:
+            print(f"💡 [{t['kind']}] {t['name']} · "
                   + (" · ".join(f"{lang}: {x['verdict']} ({x['copies']})" for lang, x in t["langs"].items()) or "sin medir aún"))
         return
     if args.radar_semanal:

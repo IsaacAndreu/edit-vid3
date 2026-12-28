@@ -119,6 +119,7 @@ function get(st, path, query, who) {
     : {columns, channels: CHANNELS, kinds: KINDS}; }
   if (path === "/api/radar") return radarAnswer(st, mine);
   if (path === "/api/radar-semanal") return D.radarSemanal();
+  if (path === "/api/pistas") return D.pistas();
   if (path === "/api/stats") return D.stats(st, mine);
   if (path === "/api/spending") { const r = D.rng("spending" + (who || "")); return Array.from({length: 14}, (_, i) => ({day: D.day(i - 13), usd: +(r.float(1.5, 14) * (who ? 0.18 : 1)).toFixed(2)})); }
   if (path === "/api/gasto") return D.gasto(st, mine, who);
@@ -222,8 +223,9 @@ function post(st, path, body, who) {
   if (path === "/api/scenes") return {coverage: 82, verdict: "🟡 El 82 % del guion se puede enseñar", warnings: ["2 bloques hablan de cifras que ningún mundo sabe dibujar"], escenas: "Escena 1 · bloque 1 · ~30 s · tráfico\nQué se ve: una rotonda saturada",
     blocks: [{n: 1, fit: "bien", world: "tráfico", scene: "rotonda saturada", seconds: 30, text: "Cada mañana, cuarenta mil coches intentan cruzar la misma rotonda y casi ninguno lo consigue a la primera", why: ""},
       {n: 2, fit: "no", world: "", scene: "", seconds: 22, text: "El ayuntamiento gastó doce millones en un estudio que nadie leyó", why: "no hay mundo para presupuestos"}]};
+  if (path.startsWith("/api/pistas/") && path !== "/api/pistas/hacer") return {ok: true};
   if (path.startsWith("/api/radar-diario/") && path !== "/api/radar-diario/hacer") return {ok: true};
-  if (["/api/radar-semanal/copiar", "/api/radar-diario/hacer"].includes(path)) return {channel: body.channel, name: "Océano profundo", drafts: [{id: "copia1", title: "Por qué nadie baja a este pozo", titles: ["El pozo que nadie mide", "Lo que hay bajo este pozo"], format: "misterio",
+  if (["/api/radar-semanal/copiar", "/api/radar-diario/hacer", "/api/pistas/hacer"].includes(path)) return {channel: body.channel, name: "Océano profundo", drafts: [{id: "copia1", title: "Por qué nadie baja a este pozo", titles: ["El pozo que nadie mide", "Lo que hay bajo este pozo"], format: "misterio",
     protagonist: "un pozo", angle: "Un sitio real y lo que pasaría si bajaras.", hook: "A esta profundidad ya no llega la luz.", outline: ["La entrada", "Lo que cambia abajo", "La salida"], footage: "archivo", why: "misma promesa de peligro", research: "la profundidad",
     thumbnail: "Miniatura 16:9, pozo oscuro visto desde arriba, figura humana diminuta, texto «NO BAJES» arriba a la izquierda, flecha roja."}]};
   if (path === "/api/analitica/ahora" || /^\/api\/video\/[^/]+\/rescate$/.test(path)) return {ok: true};

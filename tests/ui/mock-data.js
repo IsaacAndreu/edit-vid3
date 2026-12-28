@@ -907,6 +907,30 @@ function radarSemanal() {
     job: {running: false, failed: false, log: ""},
     settings: {origins: ["en", "es", "pt", "ru"], daily: true, dailyHour: 10, dailyUnits: 3000, travelHit: 100000, travelDays: 45, newDays: 90, deepSearches: 21, on: true, day: 0, hour: 2, units: 20000, minMedian: 50000, months: 18, minLong: 5, minMinutes: 7, maxSubs: 300000}};
 }
-module.exports = {radarSemanal, ORDER, NOW, TODAY, day, isoAt, rng, hashOf, CHANNELS, KINDS, FORMATS, PARTNERS, DUBBED, SUBJECTS, TEMPLATES, fill, SLUGS, SPECIAL, WEEKDAYS, IDLE, thumb, watch,
+// «Pistas»: one of each kind, and three tests (running, decided, empty).
+function pistas() {
+  const top = (p, rows) => rows.map(([title, views], i) => ({id: `${p}00000000${i}`.slice(-11), title, views, published: `2026-11-${20 - i}`}));
+  const seen = (verdict, copies = 0, views = 0) => ({verdict, copies, best: copies ? {id: "mejor000001", views, title: "Uno parecido"} : null, first: null, looked: 20, unsure: 0, at: "2026-12-01"});
+  const topic = (kind, key, name, about, title, sources, queries, langs, more = {}) => ({kind, key, name, about, title, why: "", sources, queries, langs, channels: {}, added: "2026-12-01", mark: "",
+    open: Object.values(langs).filter((x) => ["libre", "a tiempo"].includes(x.verdict)).length, ...more});
+  return {day: "2026-12-01", updated: "2026-12-01T10:12:00+00:00", units: 1960, waiting: 9, errors: {}, looked: 412, leftWaiting: 14, hits: 6, own: {gimnasia: "es", megaproyectos: "es", "atlas-pt": "pt", "atlas-it": "it"},
+    job: {running: false, failed: false, log: ""}, settings: {on: true, hour: 11, units: 2000, leftDays: 60, leftViews: 1000, hits: 2, travelHit: 100000},
+    turns: [{id: "UCgiro1", title: "Old Garage Diaries", avatar: "https://yt3.ggpht.com/g1", subscribers: 38000, created: "2016-04-02", language: "en", since: "2026-10-12", before: 2100, after: 184000, times: 87.6, videos: 6, changed: true, mark: "",
+      from: "restauración de coches paso a paso", to: "por qué fracasaron coches famosos", why: "De mostrar el taller a contar la historia de un fracaso.", top: top("giro", [["The Car That Bankrupted Three Companies", 410000], ["Why Nobody Buys This Engine", 184000], ["The Factory That Closed in One Day", 96000]])}],
+    left: [{id: "UCsolo1", title: "Abyss Files", avatar: "", subscribers: 92000, created: "2024-01-10", language: "en", last: "2026-07-03T10:00:00Z", median: 145000, long: 31, perDay: 8700, topic: "naufragios y rescates submarinos", faceless: "sí", mark: "", top: top("solo", [["The Wreck Nobody Can Reach", 1900000], ["Trapped at 300 Meters", 720000]])}],
+    pioneers: [{id: "UCpion1", title: "First Light", avatar: "", subscribers: 51000, created: "2025-02-02", mark: "", hits: [{what: "Océano profundo y fauna prehistórica", day: "2026-05-02"}, {what: "Por qué nada puede pasar de 130 km/h bajo el agua", day: "2026-11-02"}],
+      news: [{id: "pionero0001", title: "The Sound That Stops Engines", views: 1900, published: "2026-11-30", tries: "sonidos que afectan a máquinas"}]}],
+    topics: [
+      topic("wikipedia", "w1", "La isla que aparece y desaparece", "Una isla volcánica que emerge cada cierto tiempo.", "L'isola che scompare", [{id: "it:Isola", title: "Isola Ferdinandea", from: "it", views: 14200, usual: 900, times: 15.8, url: "https://it.wikipedia.org/wiki/Isola_Ferdinandea", published: "2026-11-30"}], {it: "isola ferdinandea storia"}, {it: seen("libre")}, {channels: {it: "atlas-it"}}),
+      topic("shorts", "s1", "Cómo respiran los mineros atrapados", "El aire que queda en una mina cerrada.", "Cuánto aire queda en una mina", [{id: "short000001", title: "How trapped miners breathe", from: "en", views: 8200000, published: "2026-11-25"}], {es: "mineros atrapados aire", pt: "mineiros presos ar"}, {es: seen("a tiempo", 2, 31000), pt: seen("tarde", 11, 640000)}),
+      topic("comentarios", "c1", "Qué pasa si se rompe la presa", "Lo que inundaría y en cuánto tiempo.", "Si esta presa se rompe", [{id: "c1", text: "But what happens to the towns below if it breaks?", likes: 2400, video: "mejor000002", title: "The Dam That Should Not Exist", from: "en"}, {id: "c2", text: "Please make a video about the dam failing", likes: 310, video: "mejor000002", title: "The Dam That Should Not Exist", from: "en"}], {es: "qué pasa si se rompe una presa"}, {es: seen("llenándose", 5, 220000)}),
+      topic("cruces", "x1", "Máquinas que nunca querrías tener delante", "Las máquinas más peligrosas de una fábrica.", "Por qué nunca querrías estar delante de esta máquina", [{id: "f1", name: "Océano profundo y fauna prehistórica", title: "Why You'd Never Want To Meet a X", views: 743000, from: "en"}], {es: "máquinas industriales peligrosas"}, {})],
+    trials: {channels: ["gimnasia", "megaproyectos", "atlas-it"], usual: {megaproyectos: 21000}, tests: [
+      {id: "t1", name: "Naufragios", channel: "megaproyectos", goal: 10000, created: "2026-11-05", videos: ["a", "b", "c"], verdict: "seguir", what: "Haz el canal: el vídeo del medio llega a tu meta, o uno la triplica.", choices: [],
+        rows: [{slug: "a", title: "El barco que nadie alcanza", status: "subido", days: 24, views: 41000, at14: 33000}, {slug: "b", title: "Atrapados a 300 metros", status: "subido", days: 20, views: 14100, at14: 12800}, {slug: "c", title: "La última señal", status: "subido", days: 15, views: 3100, at14: 2900}]},
+      {id: "t2", name: "Máquinas peligrosas", channel: "gimnasia", goal: 5000, created: "2026-11-28", videos: ["d"], verdict: "", what: "", rows: [{slug: "d", title: "Esta máquina no perdona", status: "subido", days: 2, views: 820, at14: null}],
+        choices: [{slug: "d", title: "Esta máquina no perdona", status: "subido"}, {slug: "e", title: "La prensa", status: "en cola"}]}]}};
+}
+module.exports = {pistas, radarSemanal, ORDER, NOW, TODAY, day, isoAt, rng, hashOf, CHANNELS, KINDS, FORMATS, PARTNERS, DUBBED, SUBJECTS, TEMPLATES, fill, SLUGS, SPECIAL, WEEKDAYS, IDLE, thumb, watch,
   buildState, overview, agendaVideos, plan, reserve, uploadDates, board, videoDetail, porque, repeticion, review, decisions, myChannel, stats, gasto, proxyReport, servidor, doctor,
   voicesAnswer, piloto, experimentos, tiempos, ytbench, scenebench, scriptsNeeded, toUpload, compilations, libraryEntity, errorsSummary, search};
