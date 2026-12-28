@@ -819,6 +819,7 @@ radar:                             # radar de competencia diario (estudio → Co
   # pioneros_aciertos: 2           # veces que un canal llegó el primero para seguirlo
   # wikipedia: true                # artículos que suben en los idiomas de tus canales (no gasta cuota de YouTube)
   # wikipedia_visitas: 3000        # visitas al día como mínimo…
+  # wikipedia_minutos: 6           # como mucho, entre todos los idiomas (Wikimedia corta a quien pregunta deprisa)
   # wikipedia_veces: 3             # …y estas veces lo normal de las 4 semanas anteriores
   # shorts_busquedas: 2            # búsquedas de Shorts al día (100 unidades cada una; 0: ninguna)
   # shorts_visitas: 500000         # visitas de un Short para mirarlo

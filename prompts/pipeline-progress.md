@@ -1492,4 +1492,7 @@ Página nueva «Pistas» (Crecer → Pistas, solo el dueño). Corre cada día de
 - Las cuatro últimas se miden en YouTube como los temas viajeros (vídeos largos del último año en ese idioma).
 - **Prueba de 3 vídeos**: la meta se fija al crearla y no se cambia. A los 14 días: `seguir` (el del medio llega, o uno la triplica),
   `dejarlo` (ninguno llega a la cuarta parte), `cambiar` (entre medias). Usa las curvas de `porque.py`: no gasta cuota.
-- Pruebas: `tests/test_radar_pistas.py`. Sin probar con la API de YouTube, el modelo ni Wikimedia reales.
+- Pruebas: `tests/test_radar_pistas.py`. Sin probar con la API de YouTube ni el modelo reales.
+- Wikimedia real (28-12, español): los datos se leen bien, pero corta con 429 a quien pregunta deprisa: un segundo entre peticiones,
+  reintentos y 6 minutos como mucho (`wikipedia_minutos`). Lo que más sube son casi siempre famosos: el modelo los quita por el título
+  antes de medir. Italiano y portugués no se han llegado a leer desde aquí (la IP compartida estaba cortada).

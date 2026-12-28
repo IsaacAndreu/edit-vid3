@@ -76,6 +76,8 @@ def model(ideas=None, same=("es1",)):
             return {"channels": {OLD: {"changed": True, "from": "taller", "to": "fracasos", "why": "w"}}}
         if system == rp.LEFT_SYSTEM:
             return {"channels": {GONE: {"topic": "naufragios", "faceless": "sí"}}}
+        if system == rp.PLAIN_SYSTEM:
+            return {"keep": [int(line.split(" ")[0]) for line in user.splitlines() if "Famoso" not in line]}
         if system == rp.NEW_SYSTEM:
             return {"new": {"n3": "algo nuevo"}}
         if system == rd.SAME_SYSTEM:
@@ -198,22 +200,54 @@ def test_wikipedia_only_what_rises_and_in_its_language(root):
             if "2026/12/13" in url:
                 return None                                                    # yesterday's list is not out yet
             old = "2026/11/28" in url
-            rows = [("Portada", 9_000_000), ("Especial:Buscar", 90_000), ("Siempre", 50_000), ("Isla", 100 if old else 30_000), ("Pico", 100 if old else 20_000)]
+            rows = [("Portada", 9_000_000), ("Especial:Buscar", 90_000), ("Siempre", 50_000), ("Famoso", 100 if old else 80_000), ("Isla", 100 if old else 30_000), ("Pico", 100 if old else 20_000)]
             return {"items": [{"articles": [{"article": a, "views": v} for a, v in rows]}]}
         assert "/es.wikipedia/" in url and url.endswith("/20261112/20261212")
-        return {"items": [{"views": v} for v in ([1000] * 28 + [30_000] * 3 if "Isla" in url else [19_000] * 31)]}
+        return {"items": [{"views": v} for v in ([1000] * 28 + [30_000] * 3 if "Isla" in url or "Famoso" in url else [19_000] * 31)]}
 
-    [a] = rp.rising_articles("es", {}, fetch, NOW)
+    assert [a["title"] for a in rp.rising_articles("es", {}, fetch, NOW)] == ["Famoso", "Isla"]
+    [a] = rp.rising_articles("es", {}, fetch, NOW, pick=lambda names: [n for n in names if n != "Famoso"])
     assert a["title"] == "Isla" and a["views"] == 30_000 and a["usual"] == 1000 and a["times"] == 30.0
     (root / "config.yaml").write_text("radar:\n  keep_for_queue: 100\n  shorts_busquedas: 0\n  viajeros_idiomas: [es, it]\n", "utf-8")
     ask = model({"wikipedia": [{**IDEA, "from": ["es:Isla"], "queries": {"es": "isla", "it": "isola"}}]})
     run(root, API(), ask=ask, fetch=lambda url: fetch(url) if "/es." in url else None)
     assert rp.report(root)["topics"][0]["queries"] == {"es": "isla"}
+    assert "Famoso" not in next(u for s, u in ask.asked if rp.TASKS["wikipedia"] in s)
 
     def down(url):
         raise RuntimeError("Wikimedia: 503")
 
     assert "503" in run(root, API(), now=NOW + timedelta(days=1), fetch=down)["errors"]["Wikipedia"]
+
+
+def test_wikimedia_cutting_us_off_does_not_lose_the_language(monkeypatch):
+    import requests
+
+    waits, codes = [], [429, 429, 200]
+    monkeypatch.setattr(rp.time, "sleep", waits.append)
+
+    class Answer:
+        def __init__(self, code):
+            self.status_code, self.headers = code, {"Retry-After": "7"}
+
+        def json(self):
+            return {"ok": 1}
+
+    monkeypatch.setattr(requests, "get", lambda url, **kw: Answer(codes.pop(0)))
+    assert rp.fetch_json("u") == {"ok": 1} and waits == [1, 7, 1, 10, 1]
+    codes[:] = [429] * 4
+    with pytest.raises(RuntimeError, match="429"):
+        rp.fetch_json("u")
+
+    def fetch(url):
+        if "/top/" in url:
+            return {"items": [{"articles": [] if "2026/11/29" in url else [{"article": a, "views": 9000 - n} for n, a in enumerate("ABCDEF")]}]}
+        if "/user/A/" in url:
+            raise RuntimeError("Wikimedia: 429")
+        return {"items": [{"views": v} for v in [10] * 28 + [9000] * 3]}
+
+    assert [a["title"] for a in rp.rising_articles("es", {}, fetch, NOW)] == list("BCDEF")
+    assert rp.rising_articles("es", {}, fetch, NOW, until=0) == []                # out of time
 
 
 def test_crosses_once_a_week(root):
