@@ -26,8 +26,9 @@ import requests
 from .context import RunContext
 
 API = "https://www.googleapis.com/youtube/v3"
-COST = {"search": 100, "videos": 1, "channels": 1, "playlistItems": 1}
-TTL = {"search": 12 * 3600, "videos": 6 * 3600, "channels": 24 * 3600, "playlistItems": 6 * 3600}
+COST = {"search": 100, "videos": 1, "channels": 1, "playlistItems": 1, "commentThreads": 1}
+TTL = {"search": 12 * 3600, "videos": 6 * 3600, "channels": 24 * 3600, "playlistItems": 6 * 3600,
+       "commentThreads": 24 * 3600}
 QUOTA_ERRORS = {"quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"}
 
 
@@ -407,6 +408,14 @@ class YouTubeAPI:
                 break
             params = {**params, "pageToken": data["nextPageToken"]}
         return self.videos(ids[:count])
+
+    def comments(self, video: str, count: int = 100) -> list[dict[str, Any]]:
+        """The most relevant comments of a video (1 unit), only their text and likes: never who wrote them."""
+
+        data = self.get("commentThreads", {"part": "snippet", "videoId": video, "order": "relevance", "textFormat": "plainText",
+                                           "maxResults": max(1, min(100, count))})
+        rows = [((i.get("snippet") or {}).get("topLevelComment") or {}).get("snippet") or {} for i in (data.get("items") or [])]
+        return [{"text": " ".join(str(r.get("textDisplay") or "").split()), "likes": int(r.get("likeCount") or 0)} for r in rows]
 
     def baseline(self, channel: dict[str, Any], count: int = 30, min_duration: int = 240) -> float | None:
         """Median views of the channel's recent long videos (cached a day)."""

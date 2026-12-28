@@ -804,6 +804,27 @@ radar:                             # radar de competencia diario (estudio → Co
   # viajeros_dias: 45              # …y como mucho estos días es candidato
   # viajeros_nuevos: 25            # candidatos nuevos que lee el modelo al día
   # viajeros_repetir: 4            # días hasta volver a mirar un idioma que seguía abierto
+  pistas: true                     # PISTAS de nichos (pipeline/radar_pistas.py), cada día: canales antiguos que cambian de rumbo,
+                                   # abandonados con visitas, pioneros, Wikipedia, Shorts, comentarios y cruces de formatos.
+                                   # Estudio → Pistas; a mano: python main.py --pistas
+  pistas_units: 2000               # unidades de API al día como mucho (aparte de diario_units; nunca por debajo de keep_for_queue)
+  # pistas_hora: 11                # a partir de esta hora
+  # pistas_avisos: 3               # avisos de Telegram al día, como mucho (0: ninguno)
+  # pistas_canales: 150            # canales antiguos mirados al día (2 unidades cada uno; cada uno, otra vez a los 21 días)
+  # giros_veces: 4                 # cambio de rumbo: la mediana nueva es al menos estas veces la de antes…
+  # giros_mediana: 20000           # …y llega a estas visitas…
+  # giros_dias: 120                # …desde hace como mucho estos días
+  # abandonados_dias: 60           # abandonado: sin subir nada en estos días…
+  # abandonados_visitas_dia: 1000  # …y con estas visitas al día aún (contador del canal, dos lecturas)
+  # pioneros_aciertos: 2           # veces que un canal llegó el primero para seguirlo
+  # wikipedia: true                # artículos que suben en los idiomas de tus canales (no gasta cuota de YouTube)
+  # wikipedia_visitas: 3000        # visitas al día como mínimo…
+  # wikipedia_minutos: 6           # como mucho, entre todos los idiomas (Wikimedia corta a quien pregunta deprisa)
+  # wikipedia_veces: 3             # …y estas veces lo normal de las 4 semanas anteriores
+  # shorts_busquedas: 2            # búsquedas de Shorts al día (100 unidades cada una; 0: ninguna)
+  # shorts_visitas: 500000         # visitas de un Short para mirarlo
+  # comentarios_videos: 15         # vídeos virales cuyos comentarios se leen al día (1 unidad cada uno; 0: ninguno)
+  # cruces: true                   # una vez por semana: fórmulas que funcionan, aplicadas a otro tema
 
 mychannel:                         # análisis de tu canal (estudio → Mi canal; tu canal en Ajustes)
   timezone: Europe/Madrid

@@ -267,9 +267,13 @@ def newborns(root: Path, api: Any, cfg: dict[str, Any], state: dict[str, Any], p
               and (age_days(c, now) or 0) <= days and (_hours(c.get("at", ""), now) or 1e9) < 72]
     state["young"] = sorted(young, key=lambda c: -c["perHour"])[:60]
     new = [c["id"] for c in state["young"] if c["id"] not in watch]
-    if new:                                              # read again: another pass may have written it meanwhile
+    # an old small channel with a video that runs: radar_pistas.py looks at whether it has changed subject
+    turned = [c for c, i in infos.items() if c not in watch and c not in new and c in best and not born(i)
+              and (i.get("subscribers") or 0) < most_subs and best[c]["views"] >= int(cfg.get("semanal_exito", 100_000))]
+    if new or turned:                                    # read again: another pass may have written it meanwhile
         fresh_watch = load_watch(root)
         add(fresh_watch, new, "radar diario de recién nacidos", now)
+        add(fresh_watch, turned, "radar diario (canal antiguo)", now)
         _write(root / WATCH, fresh_watch)
     return infos
 
@@ -375,13 +379,13 @@ def pairs(state: dict[str, Any], cfg: dict[str, Any], given: dict[str, str], now
 
 
 def measure(state: dict[str, Any], api: Any, cfg: dict[str, Any], purse: DayPurse, todo: list[tuple[str, str]], ask: Ask,
-            now: datetime) -> int:
+            now: datetime, days: int | None = None) -> int:
     """Each pair: one search in that language, only the videos really in it, and the model picks those on the same topic.
     How many pairs could not be measured today."""
 
     from .ytapi import NoKeysLeft
 
-    days, hit = int(cfg.get("viajeros_dias", 45)) * 2, int(cfg.get("viajeros_visitas", 100_000))
+    days, hit = days or int(cfg.get("viajeros_dias", 45)) * 2, int(cfg.get("viajeros_visitas", 100_000))
     blocks: list[dict[str, Any]] = []
     for key, lang in todo:
         if not purse.search():

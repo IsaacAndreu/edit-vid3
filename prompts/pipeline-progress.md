@@ -1473,3 +1473,26 @@ Sin probar con la API de verdad (aquí no hay claves). En el servidor: `python m
 - **Cuota**: `radar.diario_units` 3.000 al día como mucho; nunca por debajo de `keep_for_queue`, ni de esas mismas búsquedas.
 - Telegram: 3 avisos al día como mucho; cada tema y cada canal, una sola vez (compartido con el semanal).
 - A mano: `python main.py --radar-diario`. Pruebas: `tests/test_radar_diario.py`. Sin probar con la API ni el modelo reales.
+
+## 28-12 · Pistas de nichos y prueba de 3 vídeos (`pipeline/radar_pistas.py`, `pipeline/prueba_nicho.py`)
+
+Página nueva «Pistas» (Crecer → Pistas, solo el dueño). Corre cada día desde las 11:00, con 2.000 unidades como mucho
+(`radar.pistas_units`) y sin tocar `keep_for_queue`. A mano: `python main.py --pistas`.
+
+| Pista | Cómo se mide |
+| --- | --- |
+| Cambios de rumbo | canales antiguos de la lista de vigilancia: la mediana de los vídeos nuevos (3+) es 4 veces o más la de los de antes (5+), desde hace ≤ 120 días. El modelo dice si cambió de tema o de fórmula; si no contesta, no se enseña |
+| Abandonados | 60 días sin subir y 1.000 visitas al día o más: contador del canal entero, dos lecturas separadas 5 días |
+| Pioneros | el primero (visto por el radar) en 2 formatos o temas que luego se llenaron; se enseña lo que sube, tenga las visitas que tenga |
+| Wikipedia | artículos con 3 veces o más sus visitas normales de 4 semanas, en los idiomas de los canales propios. No gasta cuota de YouTube |
+| De Shorts a largo | Shorts con 500.000 visitas o más; se mide si hay vídeos largos |
+| Lo que pide la gente | comentarios que piden algo en vídeos virales (1 unidad por vídeo). Se guardan sin autor |
+| Cruces | una vez por semana, una fórmula del radar semanal aplicada a otro tema |
+
+- Las cuatro últimas se miden en YouTube como los temas viajeros (vídeos largos del último año en ese idioma).
+- **Prueba de 3 vídeos**: la meta se fija al crearla y no se cambia. A los 14 días: `seguir` (el del medio llega, o uno la triplica),
+  `dejarlo` (ninguno llega a la cuarta parte), `cambiar` (entre medias). Usa las curvas de `porque.py`: no gasta cuota.
+- Pruebas: `tests/test_radar_pistas.py`. Sin probar con la API de YouTube ni el modelo reales.
+- Wikimedia real (28-12, español): los datos se leen bien, pero corta con 429 a quien pregunta deprisa: un segundo entre peticiones,
+  reintentos y 6 minutos como mucho (`wikipedia_minutos`). Lo que más sube son casi siempre famosos: el modelo los quita por el título
+  antes de medir. Italiano y portugués no se han llegado a leer desde aquí (la IP compartida estaba cortada).

@@ -801,8 +801,8 @@ async function radarDaily(units) {
 // «Copiar formato»: a draft with the same formula and a new topic, for one of the own channels
 let rsFormats = {}, rsOwn = [], rsTopics = {};
 async function rsCopy(key, more) {
-  const n = rsFormats[key] || rsTopics[key]; if (!n) return;
-  const topic = !rsFormats[key], own = n.own || rsOwn;
+  const n = rsTopics[key] || rsFormats[key]; if (!n) return;
+  const topic = !!n.url || !rsFormats[key], own = n.own || rsOwn;
   let box = document.getElementById("modal");
   if (!box) { box = document.createElement("dialog"); box.id = "modal"; box.className = "dialog sheet"; box.setAttribute("aria-label", topic ? "Hacer el tema" : "Copiar formato");
     box.onclick = (e) => e.target === box && closeIdeas(); box.oncancel = (e) => { e.preventDefault(); closeIdeas(); };
@@ -817,7 +817,7 @@ async function rsCopy(key, more) {
   if (!channel) { toast("Elige el canal", "bad"); return; }
   go.disabled = true; out.insertAdjacentHTML("afterbegin", '<div class="notice" id="rsWait">Escribiendo el borrador… (~20-40 s)</div>');
   try {
-    const r = await post(topic ? "/api/radar-diario/hacer" : "/api/radar-semanal/copiar", {key: key.split(":")[0], channel, more: !!more});
+    const r = await post(topic ? n.url || "/api/radar-diario/hacer" : "/api/radar-semanal/copiar", {key: key.split(":")[0], channel, more: !!more});
     out.innerHTML = r.drafts.map((d) => ideaCard(d, channel) + (d.titles.length ? `<div class="small"><b>Otros títulos:</b> ${d.titles.map(esc).join(" · ")}</div>` : "") + (d.thumbnail ? copyBox("Prompt de la miniatura", d.thumbnail, 5) : "")).join("")
       + `<div class="actions"><button onclick="rsCopy(${jsq(key)}, true)">${topic ? "Otro enfoque" : "Otro tema"}</button></div>`;
   } catch (e) { const w = document.getElementById("rsWait"); if (w) { w.className = "notice bad"; w.textContent = e.message; } }
@@ -1055,4 +1055,111 @@ async function radarSemanalPage() {
       ${c.week ? `Semana ${esc(c.week)}: ${c.units ?? 0} de ${s.units} unidades · ${c.watched ?? 0} canales vigilados.` : "Aún no ha corrido ninguna semana."}</p>
       ${counts ? `<p class="muted">${counts}${r.pending ? ` · ${r.pending} @canales por buscar` : ""}</p>` : ""}</details>`);
   if (job.running || dJob.running) setTimeout(() => { if (location.hash === "#/radar-semanal") radarSemanalPage(); }, 8000);
+}
+
+// «Pistas» (pipeline/radar_pistas.py): other places where a niche shows before it is full, and the tests of three videos
+// (pipeline/prueba_nicho.py). What the model says is marked; every figure is YouTube's or Wikipedia's.
+const PI_LANG = {es: "español", en: "inglés", pt: "portugués", de: "alemán", fr: "francés", it: "italiano", ru: "ruso"};
+const PI_IDEAS = {wikipedia: ["Wikipedia", "Artículos que se leen mucho más de lo normal estos días en los idiomas de tus canales, y si ya hay vídeos del tema."],
+  shorts: ["De Shorts a largo", "Temas que explotan en Shorts, y si ya hay vídeos largos."],
+  comentarios: ["Lo que pide la gente", "Preguntas y peticiones en los comentarios de vídeos virales, y si alguien ya las ha contestado."],
+  cruces: ["Cruces", "Una fórmula que funciona en un nicho, aplicada a un tema donde quizá no la hace nadie. Se proponen una vez por semana."]};
+let piView = "giros", piTrial = null;
+const piSet = (view) => { piView = view; pistasPage(); };
+async function piMark(key, mark) {
+  try { await post("/api/pistas/marca", {key, mark}); toast(mark === "favorito" ? "En favoritos" : mark ? "Descartado" : "Marca quitada", "ok"); pistasPage(); } catch (e) { oops(e); }
+}
+async function piNow(units) {
+  if (!await ask(`Busca pistas ahora con lo que quede del tope de hoy (${fmt(units)} unidades de la API de YouTube). No repite lo que ya se ha hecho hoy ni toca lo reservado para los vídeos.`, {ok: "Buscar ahora"})) return;
+  try { await post("/api/pistas/ahora"); pistasPage(); } catch (e) { oops(e); }
+}
+function piTry(name, key, channel) { piTrial = {name, key, channel}; piSet("pruebas"); }
+async function piCreate(button) {
+  const v = (id) => document.getElementById(id).value; busy(button, true);
+  try { await post("/api/pistas/prueba", {name: v("piName"), channel: v("piChannel"), goal: v("piGoal"), key: (piTrial || {}).key || ""}); piTrial = null; toast("Prueba creada", "ok"); pistasPage(); }
+  catch (e) { oops(e); busy(button, false); }
+}
+async function piVideos(id) {
+  try { await post("/api/pistas/prueba", {id, videos: [...document.querySelectorAll(`[data-trial="${id}"]`)].map((x) => x.value).filter(Boolean)}); toast("Guardado", "ok"); pistasPage(); } catch (e) { oops(e); }
+}
+async function piRemove(id) {
+  if (!await ask("¿Borrar esta prueba? Los vídeos no se tocan.", {ok: "Borrar"})) return;
+  try { await post("/api/pistas/prueba", {id, remove: true}); pistasPage(); } catch (e) { oops(e); }
+}
+async function pistasPage() {
+  const r = await api("/api/pistas"), s = r.settings || {}, job = r.job || {}, trials = r.trials || {tests: [], channels: [], usual: {}};
+  ideaSeeds = []; rsTopics = {};
+  const tongue = (l) => PI_LANG[l] || l || "", keep = (rows) => rows.filter((x) => x.mark !== "descartado");
+  const pill = (l) => l ? `<span class="pill">${esc(tongue(l))}</span>` : "";
+  const watch = (id) => `https://www.youtube.com/watch?v=${esc(encodeURIComponent(id))}`;
+  const said = '<span class="muted">(según el modelo)</span>';
+  const marks = (key, mark, name) => `<div class="row nowrap"><button class="icon ${mark === "favorito" ? "on" : "ghost"} sm" title="${mark === "favorito" ? "Quitar de favoritos" : "Favorito"}" aria-label="${mark === "favorito" ? "Quitar de favoritos" : "Marcar como favorito"}: ${esc(name)}" aria-pressed="${mark === "favorito"}" onclick="piMark(${jsq(key)},${jsq(mark === "favorito" ? "" : "favorito")})">${icon("star")}</button>
+    <button class="ghost sm" onclick="piMark(${jsq(key)},'descartado')">Descartar</button></div>`;
+  const shots = (rows) => rows.length ? `<div class="mosaic n${Math.min(4, rows.length)}">${rows.slice(0, 4).map((v, i) => viralShot({...v, times: null}, i === 0)).join("")}</div>` : "";
+  const face = (ch) => /^https:/.test(ch.avatar || "") ? `<img class="avatar" src="${esc(ch.avatar)}" alt="" loading="lazy" width="40" height="40">` : "";
+  const head = (ch, under) => `<div class="row between nowrap top"><div class="row nowrap">${face(ch)}<div><h3><a href="https://www.youtube.com/channel/${esc(ch.id)}" target="_blank" rel="noopener">${esc(ch.title || ch.id)}</a></h3><div class="small muted">${under}</div></div></div>${marks(ch.id, ch.mark, ch.title || ch.id)}</div>`;
+  const subs = (ch) => ch.subscribers == null ? "subs ocultos" : `${kfmt(ch.subscribers)} subs`;
+  const nums = (rows) => `<div class="nums">${rows.map(([b, t, title]) => `<div><b>${b}</b><span${title ? ` title="${esc(title)}"` : ""}>${t}</span></div>`).join("")}</div>`;
+  const like = (v, ch) => v ? seedButton({kind: "video", id: v.id, title: v.title, author: ch.title, views: v.views, ratio: null}, icon("bulb") + " Ideas como este") : "";
+  const turn = (t) => `<article class="card fmt">${shots(t.top)}<div class="body">${head(t, `${subs(t)} · canal de ${esc((t.created || "").slice(0, 4))}`)}
+      <div class="small"><b>Antes:</b> ${esc(t.from)}<br><b>Ahora:</b> ${esc(t.to)} ${said}</div>${t.why ? `<div class="small muted">${esc(t.why)}</div>` : ""}
+      ${nums([[kfmt(t.before), "mediana antes"], [kfmt(t.after), "mediana ahora"], [times(t.times), "salto"], [t.videos, `vídeo${t.videos === 1 ? "" : "s"} nuevos`]])}
+      <div class="row">${pill(t.language)}<span class="small muted">desde el ${esc(t.since)}</span></div><div class="row">${like(t.top[0], t)}</div></div></article>`;
+  const left = (x) => `<article class="card fmt">${shots(x.top)}<div class="body">${head(x, subs(x))}
+      ${x.topic ? `<div class="small"><b>De qué iba:</b> ${esc(x.topic)}${x.faceless ? ` · sin cara: ${esc(x.faceless)}` : ""} ${said}</div>` : ""}
+      ${nums([[kfmt(x.perDay), "visitas al día", "Contador del canal entero, medido entre dos lecturas"], [Math.round((Date.now() - Date.parse(x.last)) / 864e5), "días sin subir"], [kfmt(x.median), "mediana"], [x.long, "vídeos largos"]])}
+      <div class="row">${pill(x.language)}<span class="small muted">último vídeo: ${esc(x.last.slice(0, 10))}</span></div><div class="row">${like(x.top[0], x)}</div></div></article>`;
+  const pioneer = (p) => `<article class="card fmt">${shots(p.news)}<div class="body">${head(p, subs(p))}
+      <div class="small"><b>Llegó antes en:</b><ul class="m-0">${p.hits.slice(0, 5).map((h) => `<li>${esc(h.what)} <span class="muted">(${esc(h.day)})</span></li>`).join("")}</ul></div>
+      <div class="small"><b>En los últimos 14 días:</b>${p.news.length ? `<ul class="m-0">${p.news.map((v) => `<li><a href="${watch(v.id)}" target="_blank" rel="noopener">${esc(v.title)}</a> · ${kfmt(v.views)}${v.tries ? `<br><span class="pill ok wrap">prueba algo nuevo: ${esc(v.tries)}</span>` : ""}</li>`).join("")}</ul>` : " nada"}</div>
+      <div class="row">${like(p.news[0], p)}</div></div></article>`;
+  const OPEN = {libre: "ok", "a tiempo": "ok", "llenándose": "warn", tarde: "error"};
+  const origin = (t) => t.kind === "wikipedia" ? t.sources.map((x) => `<li><a href="${safeUrl(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a> (${esc(tongue(x.from))}): <b>${kfmt(x.views)}</b> visitas al día, ${times(x.times)} lo normal</li>`).join("")
+    : t.kind === "shorts" ? t.sources.map((x) => `<li><a href="https://www.youtube.com/shorts/${esc(encodeURIComponent(x.id))}" target="_blank" rel="noopener">${esc(x.title)}</a> · ${esc(tongue(x.from))} · <b>${kfmt(x.views)}</b></li>`).join("")
+    : t.kind === "comentarios" ? t.sources.slice(0, 5).map((x) => `<li>«${esc(x.text)}» <span class="muted">· ${fmt(x.likes)} me gusta en <a href="${watch(x.video)}" target="_blank" rel="noopener">${esc(x.title)}</a></span></li>`).join("")
+    : t.sources.map((x) => `<li>${esc(x.name)}: ${esc(x.title)}${x.views ? ` · mediana ${kfmt(x.views)}` : ""}</li>`).join("");
+  const idea = (t) => { const line = (l) => { const x = t.langs[l], mine = Object.keys(r.own || {}).filter((c) => r.own[c] === l), id = `${t.key}:${l}`;
+      rsTopics[id] = {name: t.name, own: mine, closest: (t.channels || {})[l] || (mine.length === 1 ? mine[0] : ""), url: "/api/pistas/hacer"};
+      return `<li><div class="row between nowrap"><div class="row"><b>${esc(tongue(l))}</b>${x ? `<span class="pill ${OPEN[x.verdict] || ""}">${esc(x.verdict)}</span>` : '<span class="pill">sin medir aún</span>'}</div>${mine.length ? `<button class="sm" onclick="rsCopy(${jsq(id)})">Hacerlo</button>` : ""}</div>
+        ${x ? `<div class="small muted">${x.copies ? `${x.copies} vídeo${x.copies === 1 ? "" : "s"} largo${x.copies === 1 ? "" : "s"} este año · el mejor <a href="${watch(x.best.id)}" target="_blank" rel="noopener">${kfmt(x.best.views)}</a>` : "ningún vídeo largo encontrado este año"}${x.unsure ? ` · ${x.unsure} sin idioma claro, no contados` : ""}</div>` : ""}</li>`; };
+    const picture = t.kind === "shorts" ? t.sources : t.kind === "comentarios" ? [...new Map(t.sources.map((x) => [x.video, {id: x.video, title: x.title}])).values()] : [];
+    return `<article class="card fmt">${picture.length ? `<div class="mosaic n1"><a class="shot" href="${watch(picture[0].id)}" target="_blank" rel="noopener" aria-label="${esc(picture[0].title)}, en YouTube"><img src="${ytThumb(picture[0].id, true)}" alt="" loading="lazy" width="320" height="180"></a></div>` : ""}<div class="body">
+      <div class="row between nowrap top"><div class="row">${t.open ? `<span class="pill ok">${t.open} idioma${t.open === 1 ? "" : "s"} abierto${t.open === 1 ? "" : "s"}</span>` : ""}<span class="small muted">${esc(t.added)}</span></div>${marks(t.key, t.mark, t.name)}</div>
+      <h3>${esc(t.name)}</h3><div class="small">${esc(t.about)} ${said}</div>${t.title ? `<div class="formula" title="Título de ejemplo, del modelo">${esc(t.title)}</div>` : ""}
+      ${t.kind === "comentarios" ? `<div class="small"><b>Lo piden ${t.sources.length} comentario${t.sources.length === 1 ? "" : "s"}${t.sources.length === 12 ? " o más" : ""}:</b></div>` : ""}<ul class="small m-0">${origin(t)}</ul>
+      <ul class="plain">${Object.keys(t.queries).map(line).join("")}</ul>
+      <div class="row"><button class="sm ghost" onclick="piTry(${jsq(t.name)},${jsq(t.key)},${jsq(Object.values(t.channels || {})[0] || "")})">Probar con 3 vídeos</button></div></div></article>`; };
+  const TELL = {seguir: "ok", cambiar: "warn", dejarlo: "error"};
+  const trial = (t) => { const free = !t.verdict;
+    return `<article class="card fmt"><div class="body"><div class="row between nowrap top"><div class="row">${t.verdict ? `<span class="pill ${TELL[t.verdict]}">${esc(t.verdict)}</span>` : '<span class="pill haciendo">en marcha</span>'}<span class="small muted">${esc(t.channel)}</span></div><button class="ghost sm" onclick="piRemove(${jsq(t.id)})">Borrar</button></div>
+      <h3>${esc(t.name)}</h3><div class="small muted">Meta fijada el ${esc(t.created)}: <b>${fmt(t.goal)}</b> visitas a los 14 días</div>${t.what ? `<div>${esc(t.what)}</div>` : ""}
+      <ul class="plain">${[0, 1, 2].map((n) => { const v = t.rows[n]; return `<li>${free ? `<select data-trial="${esc(t.id)}" aria-label="Vídeo ${n + 1}" onchange="piVideos(${jsq(t.id)})"><option value="">Vídeo ${n + 1}: elige…</option>${t.choices.map((c) => `<option value="${esc(c.slug)}" ${v && v.slug === c.slug ? "selected" : ""}>${esc(c.title)} (${esc(c.status)})</option>`).join("")}</select>` : `<a href="#/video/${esc(encodeURIComponent(v.slug))}">${esc(v.title)}</a>`}
+        ${v ? `<div class="small muted">${v.at14 != null ? `<b>${fmt(v.at14)}</b> visitas a los 14 días` : v.views != null ? `${fmt(v.views)} visitas a los ${fmt(v.days)} días` : "aún sin visitas"}</div>` : ""}</li>`; }).join("")}</ul></div></article>`; };
+  const start = piTrial || {name: "", channel: ""};
+  const trialsView = () => `<div class="small muted">Antes de abrir un canal, haz 3 vídeos del nicho y decide con una regla que se fija hoy. <b>Seguir</b>: el del medio llega a la meta, o uno la triplica. <b>Dejarlo</b>: ninguno llega a la cuarta parte. <b>Cambiar</b>: entre medias.</div>
+    <div class="card mt-2"><div class="grid2"><div><label class="small" for="piName">Nicho</label><input id="piName" value="${esc(start.name)}" placeholder="Animales de las profundidades"></div>
+      <div><label class="small" for="piChannel">Canal donde los subes</label><select id="piChannel" onchange="piGoalHint()"><option value="">Elige…</option>${trials.channels.map((c) => `<option ${c === start.channel ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+      <div><label class="small" for="piGoal">Meta: visitas a los 14 días de un vídeo normal</label><input id="piGoal" inputmode="numeric" placeholder="5000"><div class="small muted" id="piHint"></div></div></div>
+      <div class="row mt-2"><button class="main" onclick="piCreate(this)">Empezar la prueba</button><span class="small muted">La meta no se puede cambiar después.</span></div></div>
+    ${trials.tests.length ? `<div class="formats mt-2">${trials.tests.map(trial).join("")}</div>` : '<div class="notice mt-2">Ninguna prueba todavía.</div>'}`;
+  window.piGoalHint = () => { const usual = trials.usual[document.getElementById("piChannel").value]; document.getElementById("piHint").textContent = usual ? `Lo normal de ese canal: ${fmt(usual)}` : ""; };
+  const kinds = Object.keys(PI_IDEAS), of = (kind) => keep(r.topics).filter((t) => t.kind === kind);
+  const TABS = [["giros", `Cambios de rumbo (${keep(r.turns).length})`], ["abandonados", `Abandonados (${keep(r.left).length})`], ["pioneros", `Pioneros (${keep(r.pioneers).length})`],
+    ...kinds.map((k) => [k, `${PI_IDEAS[k][0]} (${of(k).length})`]), ["pruebas", `Prueba de 3 vídeos (${trials.tests.length})`]];
+  const list = (note, rows, make, none) => `<div class="small muted">${note}</div>${rows.length ? `<div class="formats mt-2">${rows.map(make).join("")}</div>` : `<div class="notice mt-2">${none}</div>`}`;
+  const LEGEND = `<details class="card mt small"><summary>Qué quiere decir cada etiqueta</summary><p><b>Libre</b>: la búsqueda no encuentra ningún vídeo largo del tema hecho en ese idioma en el último año. <b>A tiempo</b>: 3 como mucho y ninguno pasa de ${kfmt(s.travelHit || 100000)} visitas. <b>Tarde</b>: 8 o más. Entre medias, <b>llenándose</b>. Qué vídeos cuentan lo mismo lo decide un modelo leyendo los títulos: abre los enlaces antes de decidir.</p></details>`;
+  const dropped = [...r.topics, ...r.turns, ...r.left, ...r.pioneers].filter((x, i, a) => x.mark === "descartado" && a.findIndex((y) => (y.key || y.id) === (x.key || x.id)) === i);
+  const view = piView === "giros" ? list("Canales antiguos que cambiaron de tema o de fórmula y multiplicaron sus visitas. El mismo creador ya ha comparado lo viejo con lo nuevo.", keep(r.turns), turn, `Ninguno todavía. Canales antiguos mirados: ${fmt(r.looked || 0)}.`)
+    : piView === "abandonados" ? list(`Canales que funcionaban, sin subir nada en ${s.leftDays} días o más, y que aún reciben ${fmt(s.leftViews)} visitas al día o más.`, keep(r.left), left, `Ninguno todavía.${r.leftWaiting ? ` ${r.leftWaiting} esperan la segunda lectura, 5 días después de la primera.` : ""}`)
+    : piView === "pioneros" ? list(`Canales que llegaron los primeros a ${s.hits} formatos o temas que luego se llenaron. «Primero» es el primero que ha visto el radar.`, keep(r.pioneers), pioneer, `Ninguno todavía: hacen falta unas semanas de historial. Canales con algún acierto: ${fmt(r.hits || 0)}.`)
+    : piView === "pruebas" ? trialsView() : list(PI_IDEAS[piView][1], of(piView), idea, "Ninguna todavía.") + LEGEND;
+  show(`<div class="row between top"><div><h1>Pistas</h1><div class="small muted">Sitios donde un nicho asoma antes de llenarse</div></div>
+      <div class="row">${job.running ? '<span class="small">buscando…</span>' : job.failed ? '<span class="small t-bad">la última pasada falló (out/_tareas/pistas.log)</span>' : ""}<button onclick="piNow(${+s.units || 0})" ${job.running ? "disabled" : ""}>${icon("refresh")} Buscar ahora</button></div></div>
+    <div class="small muted">${r.updated ? `Última pasada: ${esc(r.updated.slice(0, 16).replace("T", " "))} UTC · ${fmt(r.units || 0)} de ${fmt(s.units)} unidades${r.waiting ? ` · ${r.waiting} mediciones esperan a otro día` : ""}` : s.on ? `Corre cada día a partir de las ${esc(String(s.hour))}:00.` : "Apagado: actívalo con <code>radar.pistas: true</code>."}</div>
+    ${Object.entries(r.errors || {}).map(([k, e]) => `<div class="notice bad mt-2">${esc(k)}: ${esc(e)}</div>`).join("")}
+    <div class="tabs">${TABS.map(([k, label]) => `<button class="${k === piView ? "on" : ""}" aria-pressed="${k === piView}" onclick="piSet('${k}')">${esc(label)}</button>`).join("")}</div>
+    ${view}
+    ${dropped.length && piView !== "pruebas" ? `<details class="card mt small"><summary>Descartados (${dropped.length})</summary><ul class="plain">${dropped.map((x) => `<li class="row between"><span>${esc(x.name || x.title)}</span><button class="sm" onclick="piMark(${jsq(x.key || x.id)},'')">Recuperar</button></li>`).join("")}</ul></details>` : ""}`);
+  if (piView === "pruebas") window.piGoalHint();
+  if (job.running) setTimeout(() => { if (location.hash === "#/pistas") pistasPage(); }, 8000);
 }
