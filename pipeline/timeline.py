@@ -19,6 +19,7 @@ import json
 import re
 import math
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -946,14 +947,15 @@ def with_graphics(ctx: RunContext, words: WordsFile, shots: list[TimelineShot], 
     # a clip lent within a few seconds of itself is what the viewer sees as «that picture again» (A, B, A): first only
     # clips not seen for timeline.borrow_apart_seconds (12) on either side, and only then the nearest, as before
     apart = float(ctx.section("timeline").get("borrow_apart_seconds", BORROW_APART))
+    lengths = clip_lengths(ctx, shots) if any(s.media is None and s.type == "broll" for s in shots) else {}
     punches = fill_empty_shots(shots, [*groups, *added], fps, window_seconds=window, skip=rotulos,
-                               ideas=ideas, apart_seconds=apart) if borrow else []
+                               ideas=ideas, apart_seconds=apart, lengths=lengths) if borrow else []
     if borrow:
         fill_empty_shots(shots, [*groups, *added, *punches], fps, max_uses=3, words=False, window_seconds=window,
-                         skip=rotulos, ideas=ideas, apart_seconds=apart)
+                         skip=rotulos, ideas=ideas, apart_seconds=apart, lengths=lengths)
     if borrow:   # still empty: footage again (each clip a few more times) rather than a screen of text
         fill_empty_shots(shots, [*groups, *added, *punches], fps, max_uses=5, words=False, window_seconds=window,
-                         skip=rotulos, ideas=ideas)
+                         skip=rotulos, ideas=ideas, lengths=lengths)
     cfg_t = ctx.section("timeline")
     # timeline.max_text_share: the cap of text in the video (10 % when planned by ideas, where newideas had half of it)
     share = cfg_t.get("max_text_share", 0.10 if ideas else None)
@@ -961,7 +963,7 @@ def with_graphics(ctx: RunContext, words: WordsFile, shots: list[TimelineShot], 
                                   or cine.active(ctx) or mapas.active(ctx)):
         counts = limit_text(shots, [*groups, *added, *punches], fps, ideas, judged_scores(ctx), float(share),
                             float(ctx.section("judge").get("hook_seconds", 30)),
-                            float(cfg_t.get("board_max_seconds", 3.0)))
+                            float(cfg_t.get("board_max_seconds", 3.0)), lengths=lengths)
         print(f"   Texto con tope ({float(share):.0%}): {counts['texto']} pizarras · {counts['prestados']} prestados · "
               f"{counts['gancho']} en el gancho con el mejor clip juzgado · {counts['neutros']} con un clip neutro · "
               f"{counts['sin_donante']} sin nada que prestar"
@@ -970,7 +972,7 @@ def with_graphics(ctx: RunContext, words: WordsFile, shots: list[TimelineShot], 
                          longest_seconds=float(cfg_t.get("board_max_seconds", 3.0)))
     if borrow:   # a shot only partly under a graphic: footage for the rest of it, never the bare canvas
         fill_empty_shots(shots, [*groups, *added, *punches, *boards], fps, max_uses=6, words=False, partial=True,
-                         window_seconds=window, skip=rotulos, ideas=ideas)
+                         window_seconds=window, skip=rotulos, ideas=ideas, lengths=lengths)
     if punches:
         print(f"   Planos sin imagen rellenados con metraje del vídeo: palabras clave encima en {len(punches)} tramos · "
               + ", ".join(f"{g.from_ / fps:.0f}s «{g.graphic['lines'][0]}»" for g in punches[:12]))
@@ -1255,9 +1257,39 @@ PUNCH_GAP = 40               # s between two flashes of key words over borrowed 
 MIN_RATE = 0.6               # borrowed footage is never slowed down more than this
 
 
-def footage(shot: TimelineShot) -> float:
-    """Frames of the source clip a shot shows (slowed shots show fewer than they last)."""
-    return shot.durationInFrames * float(shot.media.rate or 1.0) if shot.media else 0.0
+def footage(shot: TimelineShot, lengths: dict[str, float] | None = None, fps: int = 30) -> float:
+    """Frames of the source clip a shot shows (slowed shots show fewer than they last), never more than its file has
+    (`lengths`: seconds of each file). 28-12: a 4 s shot whose file was 2.17 s lent «its last seconds» from past the
+    end of the file, QA blocked the render on every retry and the whole queue stopped."""
+    shown = shot.durationInFrames * float(shot.media.rate or 1.0) if shot.media else 0.0
+    known = (lengths or {}).get(shot.media.src) if shot.media else None
+    return shown if known is None else min(shown, known * fps)
+
+
+def clip_lengths(ctx: RunContext, shots: list[TimelineShot]) -> dict[str, float]:
+    """Seconds of every video file on screen, measured. A file that cannot be read is left out (as before)."""
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .qa import clip_seconds
+
+    def measured(src: str) -> tuple[str, float]:
+        try:
+            return src, clip_seconds(ctx.work_dir / src)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return src, 0.0
+
+    files = sorted({s.media.src for s in shots if s.media is not None and s.media.kind == "video"})
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return {src: seconds for src, seconds in pool.map(measured, files) if seconds > 0}
+
+
+def past_the_end(shot: TimelineShot, seconds: float, fps: int) -> bool:
+    """A lent clip that asks for seconds its file does not have (what QA stops the render for)."""
+
+    if shot.media is None or not shot.media.start:
+        return False
+    return shot.media.start + shot.durationInFrames / fps * float(shot.media.rate or 1.0) > seconds + 0.5
 
 
 BORROW_APART = 12.0           # s: …and first one not on screen this close to it, before or after
@@ -1457,7 +1489,8 @@ def chapters_of(shots: list[TimelineShot]) -> dict[str, int]:
 
 def limit_text(shots: list[TimelineShot], groups: list[TimelineGroup], fps: int, ideas: dict[str, Any],
                scores: dict[str, float], share: float, hook_seconds: float, board_seconds: float = 3.0,
-               max_uses: int = 6, aliases: dict[str, list[str]] | None = None) -> dict[str, int]:
+               max_uses: int = 6, aliases: dict[str, list[str]] | None = None,
+               lengths: dict[str, float] | None = None) -> dict[str, int]:
     """What may stay as text, before the chalkboards (prompts/ideas-pantallas-de-texto.md: newideas, half of an 11-min
     video in text, the first 36 s without a picture). The order is: the right clip > a judged clip of who it is about >
     a photo > text, and text is the last resort with a cap:
@@ -1528,7 +1561,7 @@ def limit_text(shots: list[TimelineShot], groups: list[TimelineGroup], fps: int,
             counts["texto"] += 1
             continue
         beside = neighbours(index)
-        fitting = [d for d in donors if uses.get(d.id, 0) < max_uses and footage(d) >= MIN_RATE * shot.durationInFrames
+        fitting = [d for d in donors if uses.get(d.id, 0) < max_uses and footage(d, lengths, fps) >= MIN_RATE * shot.durationInFrames
                    and d.media.src not in beside and may_lend(d, shot, idea)
                    and not (in_hook and d.id in in_hook_used)]
         if not fitting and in_hook:
@@ -1537,7 +1570,7 @@ def limit_text(shots: list[TimelineShot], groups: list[TimelineGroup], fps: int,
             # another time; then a photo of the subject
             subject = list(idea.mustShow) if idea is not None else []
             usable = [d for d in donors if uses.get(d.id, 0) < max_uses and d.media.src not in beside
-                      and footage(d) >= MIN_RATE * shot.durationInFrames]
+                      and footage(d, lengths, fps) >= MIN_RATE * shot.durationInFrames]
             fitting = [d for d in usable if may_lend(d, shot, idea)]
             if not fitting and subject:
                 fitting = [d for d in usable if scores.get(d.id.split("-")[0], 0.0) > 0 and idea_of(d) is not None
@@ -1557,7 +1590,7 @@ def limit_text(shots: list[TimelineShot], groups: list[TimelineGroup], fps: int,
             # never someone this shot must not show — before going over the cap (27-11: 35 % of text with a 10 % cap)
             avoid = list(idea.mustNotShow) if idea is not None else []
             fitting = [d for d in donors if uses.get(d.id, 0) < max_uses and d.media.src not in beside
-                       and footage(d) >= MIN_RATE * shot.durationInFrames
+                       and footage(d, lengths, fps) >= MIN_RATE * shot.durationInFrames
                        and (idea_of(d) is None or idea_of(d).kind == "ambiente")
                        and not (idea_of(d) is not None and same_people(idea_of(d).mustShow, avoid, aliases))]
             neutral = bool(fitting)
@@ -1576,7 +1609,7 @@ def limit_text(shots: list[TimelineShot], groups: list[TimelineGroup], fps: int,
         else:
             donor = min(fitting, key=lambda d: (shown_near(shots, shot, d.media.src, BORROW_APART * fps), d.id not in same, uses.get(d.id, 0), abs(d.from_ - shot.from_)))
         uses[donor.id] = uses.get(donor.id, 0) + 1
-        rate = min(1.0, footage(donor) / shot.durationInFrames)
+        rate = min(1.0, footage(donor, lengths, fps) / shot.durationInFrames)
         shots[index] = shot.model_copy(update={"media": donor.media.model_copy(update={
             "zoom": push_in(donor.media, shot.durationInFrames), "rate": math.floor(rate * 1000) / 1000 if rate < 0.999 else None})})
         counts["gancho" if in_hook else "neutros" if neutral else "prestados"] += 1
@@ -1670,7 +1703,8 @@ def fill_empty_shots(shots: list[TimelineShot], groups: list[TimelineGroup], fps
                      words: bool = True, partial: bool = False,
                      window_seconds: float = BORROW_WINDOW, skip: set[str] | None = None,
                      ideas: dict[str, Any] | None = None,
-                     aliases: dict[str, list[str]] | None = None, apart_seconds: float = 0.0) -> list[TimelineGroup]:
+                     aliases: dict[str, list[str]] | None = None, apart_seconds: float = 0.0,
+                     lengths: dict[str, float] | None = None) -> list[TimelineGroup]:
     """Shots nothing could fill get footage of the video itself (timeline.empty_shots: video): the NEAREST clip
     within `window_seconds` (timeline.borrow_window_seconds, 40), the same passage of the story, pushed in, and at the
     start of each stretch the 1-3 key words of what is said flash over it for ~2 s. Nothing that close: the shot
@@ -1685,7 +1719,7 @@ def fill_empty_shots(shots: list[TimelineShot], groups: list[TimelineGroup], fps
         if s.media is not None and s.media.kind == "video" and not s.coldOpen and s.media.start is None \
                 and (s.media.layout or "full") in ("full", "archive") and s.media.credit:
             best = donors_by_src.get(s.media.src)
-            if best is None or footage(s) > footage(best):
+            if best is None or footage(s, lengths, fps) > footage(best, lengths, fps):
                 donors_by_src[s.media.src] = s
     donors = list(donors_by_src.values())
     if not donors:
@@ -1733,7 +1767,7 @@ def fill_empty_shots(shots: list[TimelineShot], groups: list[TimelineGroup], fps
         neighbours = {s.media.src for s in shots if s.media is not None and s is not shot
                       and (abs(s.from_ + s.durationInFrames - start) <= 1 or abs(s.from_ - end) <= 1)}
         fitting = [d for d in donors if shown.get(d.media.src, 1) - 1 < max_uses
-                   and footage(d) >= MIN_RATE * shot.durationInFrames
+                   and footage(d, lengths, fps) >= MIN_RATE * shot.durationInFrames
                    and abs(d.from_ - start) <= reach and d.media.src not in neighbours
                    and not (apart_seconds and shown_near(shots, shot, d.media.src, apart_seconds * fps))
                    # never anybody's clip: the same rule as the text cap (27-11: an ambient shot showed «boda 2023»)
@@ -1742,9 +1776,9 @@ def fill_empty_shots(shots: list[TimelineShot], groups: list[TimelineGroup], fps
             continue
         donor = min(fitting, key=lambda d: (shown.get(d.media.src, 1), abs(d.from_ - start)))
         shown[donor.media.src] = shown.get(donor.media.src, 1) + 1
-        rate = min(1.0, footage(donor) / shot.durationInFrames)
+        rate = min(1.0, footage(donor, lengths, fps) / shot.durationInFrames)
         # a donor longer than the gap lends its LAST seconds: other seconds than the ones its own shot shows
-        spare = (footage(donor) - shot.durationInFrames) / fps
+        spare = (footage(donor, lengths, fps) - shot.durationInFrames) / fps
         shots[index] = shot.model_copy(update={"media": donor.media.model_copy(update={
             "zoom": push_in(donor.media, shot.durationInFrames), "rate": math.floor(rate * 1000) / 1000 if rate < 0.999 else None,
             "start": round(spare, 3) if spare >= 0.5 else None})})
@@ -2599,4 +2633,10 @@ def validate(ctx: RunContext) -> bool:
     for shot in timeline.shots:
         if shot.media and not (ctx.work_dir / shot.media.src).is_file():
             raise FileNotFoundError(shot.media.src)
-    return True
+    # an edit made before the lent clips were measured is made again, instead of failing the QA on every retry
+    lent = [s for s in timeline.shots if s.media and s.media.kind == "video" and s.media.start]
+    known = clip_lengths(ctx, lent)
+    bad = [s.id for s in lent if s.media.src in known and past_the_end(s, known[s.media.src], timeline.fps)]
+    if bad:
+        print(f"   Montaje: {', '.join(bad[:5])} pide(n) segundos que su clip no tiene; se rehace.")
+    return not bad
