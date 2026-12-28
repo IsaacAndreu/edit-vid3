@@ -1496,3 +1496,13 @@ Página nueva «Pistas» (Crecer → Pistas, solo el dueño). Corre cada día de
 - Wikimedia real (28-12, español): los datos se leen bien, pero corta con 429 a quien pregunta deprisa: un segundo entre peticiones,
   reintentos y 6 minutos como mucho (`wikipedia_minutos`). Lo que más sube son casi siempre famosos: el modelo los quita por el título
   antes de medir. Italiano y portugués no se han llegado a leer desde aquí (la IP compartida estaba cortada).
+
+## 28-12 · «Pide 4.00 s de un clip de 2.17 s»: la QA paraba el render en cada reintento y la cola se pausaba
+
+- Causa: al tapar un plano vacío, el montaje presta los ÚLTIMOS segundos del clip de otro plano, y los calculaba con lo que
+  dura ese plano, no con lo que dura su archivo. Con un archivo más corto que su plano, pedía segundos que no existen.
+- Arreglo (`pipeline/timeline.py`): `clip_lengths` mide los archivos y `footage` nunca cuenta más de lo que tienen, en
+  `fill_empty_shots` y `limit_text`. Si ningún clip alcanza, el plano sigue el camino de siempre (otro clip o pizarra).
+- Los vídeos ya montados con el fallo no se quedan atascados: `timeline.validate` lo detecta y el montaje se rehace (sin
+  buscar ni descargar otra vez). La QA usa la misma cuenta (`past_the_end`).
+- Pruebas: `tests/test_prestamos_vecinos.py`. Sin comprobar: por qué aquel archivo era más corto que su plano.

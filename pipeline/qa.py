@@ -32,6 +32,7 @@ from .costs import COSTS_FILE
 from .judge import register_used
 from . import tope
 from .schemas import ColdOpenFile, FallbackFile, SelectionFile, ShotsFile, Timeline
+from .timeline import past_the_end
 
 
 STAGE = "qa"
@@ -191,7 +192,7 @@ def run(ctx: RunContext) -> None:
             # The render plays the file from its start for exactly this long, so this is what counts; the file's
             # own length can run a little over (audio track or container padding: avion9 s202 «5.27 s» showed 5 s)
             shown = shot.durationInFrames / fps * float(shot.media.rate or 1.0)
-            if shot.media.start and shot.media.start + shown > seconds + 0.5:     # a lent clip from its later seconds
+            if past_the_end(shot, seconds, fps):     # a lent clip from its later seconds
                 blockers.append(f"{shot.id}: pide {shot.media.start + shown:.2f} s de un clip de {seconds:.2f} s")
             cap = tope.seconds(ctx)                # content.max_third_party_seconds of this video
             limit = clip_limit(ctx, shot, cap)
