@@ -1506,3 +1506,20 @@ Página nueva «Pistas» (Crecer → Pistas, solo el dueño). Corre cada día de
 - Los vídeos ya montados con el fallo no se quedan atascados: `timeline.validate` lo detecta y el montaje se rehace (sin
   buscar ni descargar otra vez). La QA usa la misma cuenta (`past_the_end`).
 - Pruebas: `tests/test_prestamos_vecinos.py`. Sin comprobar: por qué aquel archivo era más corto que su plano.
+
+## 28-12 · Un vídeo de dos personas también es un vídeo de personas: nada de stock sin mirar
+
+- Diagnóstico de un vídeo de rivalidad: 59 planos de vídeo de Pexels y 10 de foto, y el 30 % de los planos con relleno sin
+  juzgar. El formato deja `subject` vacío (son dos) y, sin una foto recortable, el relleno lo trataba como un vídeo sin
+  personas. Confirmado en el servidor: ni protagonista ni personas
+  detectadas. Falta ver allí cuántos planos nombra `roles`, de donde salen ahora las personas.
+- `fallback.main_people`: además del protagonista único, cuentan las personas del guion nombradas en 1 de cada 4 planos con
+  imagen. Quien sale mencionado una vez no cambia nada: los canales de aviones, lugares o motos conservan su stock.
+- `fallback.person_for`: con varios protagonistas, cada plano es de quien nombra su texto; si no, su imagen; si no, del último
+  nombrado antes. De ahí salen sus clips y fotos.
+- En un vídeo de personas, sus clips y fotos van ANTES del stock, y el stock (si el canal lo permite) lo mira siempre el juez,
+  también en el gancho. `pexels_for_person: false` sigue siendo «nunca».
+- El relleno de una pasada anterior que hoy no entraría (stock sin juzgar, imagen con aspecto de foto) se busca otra vez al
+  rehacer el relleno; un vídeo terminado no se rehace solo.
+- Puede haber más planos con foto, dibujo o rótulo. Sin medir todavía en un vídeo real.
+- Pruebas: `tests/test_dos_protagonistas.py`, `tests/test_orden_relleno.py`.
