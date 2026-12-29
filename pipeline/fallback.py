@@ -159,7 +159,9 @@ def run(ctx: RunContext) -> None:
         named = (json.loads((ctx.work_dir / "people.json").read_text("utf-8")) or {}).get("people") or []
     except (OSError, ValueError):
         named = []
-    real_people = bool(story.subject) or bool(named)
+    # …or two of them (format «rivalidad»: `subject` is blank on purpose): 22-12, gym29, Biles against her husband, had
+    # 39 % of anonymous Pexels stock on screen because neither had a photo that could be cut out
+    real_people = bool(story.subject) or bool(named) or bool(main_people(story, people_file_names(ctx)))
     selections = {s.shotId: s for s in SelectionFile.model_validate(ctx.read_json("selection.json")).selections}
     ingest = IngestFile.model_validate_json((ctx.work_dir / "media" / MANIFEST).read_text("utf-8"))
     done = {m.shotId for m in ingest.media}
@@ -329,6 +331,18 @@ def run(ctx: RunContext) -> None:
     items: list[FallbackItem] = []
     unresolved: dict[str, str] = {}
 
+    def out_of_place(old: FallbackItem) -> bool:
+        """An item of an earlier pass that this video would not take today: in one about real people, stock nobody
+        judged (or not allowed there), or a photo-like generated picture of them."""
+
+        if not real_people:
+            return False
+        if old.source == "pexels":
+            return not (old.judged and (cfg.get("pexels_for_person", True) or cfg.get("concept_stock", False)))
+        # until now only a subject or a photo made it «about people»: without them, its pictures were photo-like, not
+        # drawings (one drawn since then comes again from the cache, at no cost)
+        return old.source == "generated" and not story.subject and not named
+
     todo: list[tuple[str, str]] = []
     for shot_id, reason in pending.items():
         shot = shots[shot_id]
@@ -338,7 +352,8 @@ def run(ctx: RunContext) -> None:
         old = previous.get(shot_id)
         # Reuse the cached result unless a shot earlier in this run has already taken that media.
         if (old and old.specHash in (digest, usual) and (ctx.root / old.path).is_file() and old.candidateId not in pexels_used
-                and shot_id not in marked_wrong and not feedback.is_wrong(elsewhere, old.candidateId, old.start, old.end)
+                and shot_id not in marked_wrong and not out_of_place(old)
+                and not feedback.is_wrong(elsewhere, old.candidateId, old.start, old.end)
                 and not same_stretch(old.candidateId, old.start, old.end, used, tope.seconds(ctx))
                 and not looks_used(ctx.root / old.path, old.kind)):
             items.append(old)
@@ -762,11 +777,15 @@ def run(ctx: RunContext) -> None:
         # came first, and the protagonist's photo and filler went in without the judge)
         if item is None and cfg.get("protagonist_first", False):
             item = protagonist_steps(item, judged=True)
+        elif item is None and real_people:                    # about people: their own footage and photos before any stock
+            item = protagonist_steps(item, judged=False)
 
+        # in a video about real people no stock goes in unseen by the judge, whatever fallback.judge_pexels says
+        judge_stock = bool(cfg.get("judge_pexels", False) or concept or real_people)
         # 2. Pexels (video, then photo), picked by CLIP — for a video about a person only when nothing of
         # them is left at all: anonymous stock is exactly what that format avoids.
         if (item is None and not only_better and cfg.get("pexels", True) and ctx.env("PEXELS_API_KEY", required=False)
-                and not (in_hook and not cfg.get("judge_pexels", False) and not concept)   # unjudged stock: never in the hook
+                and not (in_hook and not judge_stock)   # unjudged stock: never in the hook
                 and (not real_people or cfg.get("pexels_for_person", True) or concept)):
             with models_lock:
                 if clip is None:
@@ -796,7 +815,7 @@ def run(ctx: RunContext) -> None:
                 if not good:
                     tried.append(f"pexels {kind}: nada con CLIP ≥ {cfg.get('min_clip', 0.22)}")
                     continue
-                if cfg.get("judge_pexels", False) or concept:
+                if judge_stock:
                     # fallback.judge_pexels (off: one judge call per such shot): stock footage chosen by CLIP alone was a
                     # third of guiadelmapa; the judge sees its best ones first and only what it accepts is used
                     good = _judged_stock(ctx, shot, good[:3], kind, story, tried)
@@ -832,14 +851,14 @@ def run(ctx: RunContext) -> None:
                         shotId=shot_id, reason=reason, method=f"pexels-{kind}", kind="video" if kind == "video" else "image",
                         path=str(target.relative_to(ctx.root)), source="pexels", candidateId=rid, url=best.get("url"),
                         credit=f"Fuente: {author} / Pexels", attribution=f"{author} — Pexels: {best.get('url')}",
-                        clip=round(similarity, 4), specHash=digest, judged=bool(cfg.get("judge_pexels", False)), **extra,
+                        clip=round(similarity, 4), specHash=digest, judged=judge_stock, **extra,
                     )
                     pexels_used.add(rid)
                     break
                 if item is not None:
                     break
 
-        if item is None and not cfg.get("protagonist_first", False):
+        if item is None and not cfg.get("protagonist_first", False) and not real_people:
             item = protagonist_steps(item, judged=False)          # as always: after the stock
 
         # 3. Generated image — the last resort, never for a video about a real person.
@@ -928,7 +947,7 @@ def run(ctx: RunContext) -> None:
     limit = float(ctx.section("qa").get("max_empty_share", 0.6))
     if shots and len(unresolved) / len(shots) > limit:
         # the setting that really stands in the way (atletismo22 was told «pexels: true», already on)
-        person = bool(story.subject) and not cfg.get("pexels_for_person", False)
+        person = real_people and not cfg.get("pexels_for_person", False)
         hint = ("permite el stock en vídeos de una persona en su config.yaml (fallback: pexels_for_person: true)"
                 if person else "permite el stock como último recurso en el canal (fallback: pexels: true)")
         raise RuntimeError(
@@ -1013,12 +1032,72 @@ Devuelve SOLO JSON: {"queries": ["…", "…", "…"]}
 """.strip()
 
 
+def people_file_names(ctx: RunContext) -> list[str]:
+    """Everyone the people stage looked for, with or without a usable photo."""
+
+    try:
+        found = json.loads((ctx.work_dir / "people.json").read_text("utf-8")) or {}
+    except (OSError, ValueError):
+        return []
+    return [*(p["name"] for p in found.get("people") or [] if p.get("name")), *(found.get("unseen") or [])]
+
+
+MAIN_SHARE = 0.25      # of the footage shots: named in fewer, someone the story passes by, not whom it is about
+
+
+def _named_in(shot: Any) -> set[str]:
+    return tokens(" ".join([*(shot.broll.entities or []), shot.broll.event or ""])) if shot.broll else set()
+
+
+def main_people(story: ShotsFile, more: list[str] | None = None) -> list[str]:
+    """Whom a video without a `subject` is about (the two of a rivalry), most shown first: the people of the script
+    (planner `roles`, name labels, `more`) named in the entities or the event of MAIN_SHARE of the footage shots. A minister
+    or a captain mentioned once does not make a video «about people»: its channel's stock is still fine there."""
+
+    from .people import looks_like_person
+
+    if story.subject:
+        return [story.subject.split("·")[0].strip()]
+    known = [*(getattr(story, "roles", None) or {}), *(more or []),
+             *(s.label.text for s in story.shots if s.label and s.label.kind == "name")]
+    shown = [_named_in(s) for s in story.shots if s.broll and needs_footage(s)]
+    found: dict[frozenset[str], tuple[int, str]] = {}
+    for name in known:
+        words = frozenset(tokens(name))
+        if len(words) < 2 or words in found or not looks_like_person(name):
+            continue
+        times = sum(words <= on for on in shown)
+        if shown and times >= MAIN_SHARE * len(shown):
+            found[words] = (times, name.title() if name.isupper() else name)
+    return [name for _, name in sorted(found.values(), key=lambda pair: -pair[0])]
+
+
+def whom(story: ShotsFile, shot: Any, main: list[str]) -> str:
+    """Which of a video's several protagonists a shot is about: whom its words name, whom its images name, or whom the
+    nearest shot before it did («Él se quedó a tres cuartos» goes on about the same one)."""
+
+    index = next((i for i, s in enumerate(story.shots) if s.id == shot.id), None)
+    if index is None:
+        return ""
+    for near in reversed(story.shots[: index + 1]):
+        said, images = tokens(near.text), tokens(" ".join(near.broll.entities or [])) if near.broll else set()
+        for where in (said, images, _named_in(near)):
+            # by the full name or a part of it only one of them has («Owens», «Simone»)
+            here = [n for n in main if (tokens(n) - {w for o in main if o != n for w in tokens(o)}) & where]
+            if len(here) == 1:
+                return here[0]
+    return main[0]
+
+
 def person_for(story: ShotsFile, shot: Any) -> str:
     """Whom a shot is about: the video's protagonist, or in a video without one (a list of cases, a
     ranking) the person named in the shot's story event, among the names the planner put on screen."""
 
     if story.subject:
         return story.subject.split("·")[0].strip()
+    main = main_people(story)
+    if len(main) > 1:
+        return whom(story, shot, main)
     event = tokens(getattr(shot.broll, "event", None) or "") if shot.broll else set()
     from .people import looks_like_person
 
@@ -1029,7 +1108,7 @@ def person_for(story: ShotsFile, shot: Any) -> str:
     # the planner writes each event as "Name Surname + what + where": two capitalised words first
     words = (getattr(shot.broll, "event", None) or "").split() if shot.broll else []
     lead = [w for w in words[:2] if w[:1].isupper() and w.isalpha() and not w.isupper()]
-    return " ".join(lead) if len(lead) == 2 else ""
+    return " ".join(lead) if len(lead) == 2 else (main[0] if main else "")
 
 
 def event_pool(ctx: RunContext, story: ShotsFile, shot: Any, reach: int = 4,
