@@ -1264,6 +1264,7 @@ class YouTubeSource:
                 self._metric(action, ok=True, seconds=time.monotonic() - began, attempt=tries,
                              cookies=self._local.account is not None)
                 if not through:
+                    self._tunnel_fails = []     # it went through: the failures before it were exit nodes, not the proxy
                     self._bot_answered(way)     # the breaker weighs refusals against answers (of this connection)
                 return result
             except Exception as error:
@@ -1287,6 +1288,8 @@ class YouTubeSource:
                         with_account = self.cookies_mode == "rotate" or (kind == "auth" and bool(self._sets))
                         continue
                 tunnel = tunnel_failure(lowered) if is_residential((self.proxies or [""])[way]) else None
+                if tunnel is None and kind in ("bot", "429", "403"):
+                    self._tunnel_fails = []             # a refusal is YouTube's answer too: the tunnel did open
                 if tunnel is not None:
                     # the exit node of this sticky session cannot reach YouTube (502/503 on the CONNECT). Once more
                     # in the same session first (most 502s pass), then another session; and when several sessions
@@ -1296,7 +1299,7 @@ class YouTubeSource:
                         tunnel_again = session
                         time.sleep(1.0)
                         continue
-                    if self._tunnel_down(session):
+                    if self._tunnel_down(session):     # «in a row»: any answer of YouTube in between clears the count
                         from ..budget import ProxyDown
 
                         raise ProxyDown(f"el proxy residencial no abre el túnel ({tunnel}) en varias sesiones seguidas: "
@@ -1438,7 +1441,8 @@ class YouTubeSource:
 
     def _tunnel_down(self, session: str) -> bool:
         """This session failed the tunnel twice: is it the proxy (`tunnel_down_sessions`, 3, different sessions in
-        the last 5 minutes, in this process) rather than one exit node?"""
+        the last 5 minutes, in this process, with no answer of YouTube in between) rather than one exit node? 29-12:
+        GYM2027 stopped as «proxy down» with 26 of its 47 requests answered, because nothing cleared the count."""
 
         now = time.time()
         fails = [(t, s) for t, s in getattr(self, "_tunnel_fails", []) if now - t < 300]

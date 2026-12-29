@@ -42,6 +42,7 @@ def _probe(ctx: RunContext, cookies: bool, ipv4: bool, clients: str = "") -> dic
     """One download, in this process (called from a child process so it can be cut off)."""
 
     from .sourcing import cookie_sets
+    from .sourcing.proxy_sessions import is_residential
     from .sourcing.youtube import WARNING_COUNTS, YouTubeSource
 
     cfg = {**ctx.section("sourcing").get("youtube", {}), "force_ipv4": ipv4}
@@ -66,8 +67,10 @@ def _probe(ctx: RunContext, cookies: bool, ipv4: bool, clients: str = "") -> dic
         seconds = time.monotonic() - began
         phases = {action: round(total, 1) for action, (_, total) in source.stats.items()}
         pot, used, proxy = source.pot, source.clients, bool(source.proxy)
+        paid = is_residential(source.proxy)
     return {"seconds": round(seconds, 1), "mb": round(size / 1e6, 1), "error": error,
-            "warnings": dict(WARNING_COUNTS), "phases": phases, "pot": pot, "clients": used, "proxy": proxy}
+            "warnings": dict(WARNING_COUNTS), "phases": phases, "pot": pot, "clients": used, "proxy": proxy,
+            "residential": paid}
 
 
 def _try(ctx: RunContext, label: str, cookies: bool, ipv4: bool, clients: str = "") -> dict[str, Any]:
@@ -170,8 +173,18 @@ def verdict(info: dict[str, str], runs: list[dict[str, Any]]) -> list[str]:
     if "retos" in warned and not out:
         out.append("yt-dlp no consigue resolver los retos aunque tiene deno/node: actualiza las dos cosas "
                    "(pip install -U \"yt-dlp[default]\" y deno upgrade) y vuelve a probar.")
-    if any(r.get("proxy") for r in runs) and any(w in " ".join(r["error"] for r in runs).lower()
-                                                 for w in ("proxy", "connection refused", "timed out", "unreachable")):
+    paid = [r for r in runs if r.get("residential")]          # a paid proxy: there is no PC at home to look at
+    refused = [r for r in paid if _bot(r) or "no eres un bot" in r["error"].lower()]
+    if refused:
+        out.append(f"El proxy de pago conecta, pero YouTube ha rechazado {len(refused)} de {len(paid)} intentos («no eres "
+                   "un bot»): depende de la IP que toque y el programa cambia de IP solo. Si pasa casi siempre, compara "
+                   "clientes y sesiones con: python -m pipeline.sonda_bots")
+    elif any("túnel" in r["error"].lower() or "tunnel" in r["error"].lower() for r in paid):
+        out.append("El proxy de pago no ha abierto la conexión en algún intento (502): suele ser la IP que tocaba. Si "
+                   "falla siempre, mira en la página del proveedor si el plan está activo y le queda saldo.")
+    elif not paid and any(r.get("proxy") for r in runs) and any(
+            w in " ".join(r["error"] for r in runs).lower()
+            for w in ("proxy", "connection refused", "timed out", "unreachable")):
         out.append("El proxy de casa no responde: ¿está encendido el PC, con Tailscale conectado y "
                    "scripts/casa/proxy-youtube.bat abierto? (docs/VPS.md 3e)")
     ok = [r for r in runs if not r["error"] and not r.get("timeout")]

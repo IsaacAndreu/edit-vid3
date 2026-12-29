@@ -62,3 +62,19 @@ def test_slow_hls_download_through_a_proxy_is_not_blamed_on_deno():
     slow = {**run("con cookies, IPv6", 52.2), "proxy": True, "phases": {"metadata": 6.1, "download (HLS)": 45.8}}
     lines = verdict({**OK, "line": 42.5}, [slow])
     assert any("proxy" in line and "46 s" in line for line in lines) and not any("deno" in line for line in lines)
+
+
+def test_a_paid_proxy_is_never_a_pc_at_home():
+    """29-12: with Rainproxy the check said «¿está encendido el PC?» because the error text had the word «proxy»."""
+
+    bot = "RuntimeError: yt-dlp metadata: YouTube pide «no eres un bot» desde 3 IPs del proxy residencial; se descarta"
+    paid = {"proxy": True, "residential": True}
+    lines = verdict(OK, [{**run("con cookies, IPv4", 16, bot), **paid}, {**run("con cookies, IPv6", 31), **paid}])
+    assert "1 de 2" in lines[0] and not any("casa" in line for line in lines)
+    lines = verdict(OK, [{**run("con cookies", 9, "ProxyDown: el proxy residencial no abre el túnel (502)"), **paid}])
+    assert "502" in lines[0] and not any("casa" in line for line in lines)
+
+
+def test_the_proxy_at_home_is_still_pointed_at():
+    lines = verdict(OK, [{**run("con cookies", 9, "connection refused by proxy"), "proxy": True}])
+    assert any("proxy de casa" in line for line in lines)
