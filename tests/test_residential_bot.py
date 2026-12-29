@@ -48,7 +48,8 @@ def test_after_the_rotations_it_is_the_video_dropped_without_quarantine(tmp_path
 
     with pytest.raises(RuntimeError, match="descarta"):
         yt._call("metadata", always_bot)
-    assert len(calls) == 3 and yt.refused(VIDEO)                        # 1 + 2 rotations
+    # 1 + 2 rotations, + 2 because no IP known to be good was among them (29-12: 3 bad IPs in a row are common)
+    assert len(calls) == 5 and yt.refused(VIDEO)
     assert not yt._in_quarantine(0) and yt.blocked is None and not yt.recovering()
     yt._local.video_id = "abcdefghijk"                                  # the proxy is still in service for the rest
     assert yt._call("metadata", lambda: "ok") == "ok"

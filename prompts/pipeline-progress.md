@@ -1533,3 +1533,17 @@ Página nueva «Pistas» (Crecer → Pistas, solo el dueño). Corre cada día de
 - `--probar-youtube` decía «El proxy de casa no responde» con un proxy de pago: ahora dice si YouTube rechaza sus IPs o
   si no abre la conexión.
 - Pruebas: `tests/test_tunel_502.py`, `tests/test_ytcheck.py`.
+
+## 29-12 · Reaprovechar las IPs buenas del proxy residencial
+
+- Lo que dijo la sonda (`pipeline/sonda_bots.py`, 4 de 6 bloques, 20 sesiones): 8 contestaron, 9 pidieron «no eres un bot» y
+  3 no abrieron el túnel, y cada una hace casi lo mismo con sus 5 vídeos y con cualquier cliente. Manda la IP. El motor
+  pedía una nueva por vídeo: tiraba las buenas y perdía vídeos por tres IPs malas seguidas.
+- Una IP que da los datos de un vídeo se guarda (`cache/videos/.sesiones-buenas.json`, todos los procesos) y la usan hasta
+  `proxy_session_videos` (5, lo medido) vídeos, si le quedan 10 minutos. Una búsqueda no la hace buena.
+- La que rechaza o no abre el túnel se retira para todos.
+- Si ninguna IP conocida como buena ha rechazado el vídeo, se prueban hasta 2 IPs más (5 en total) antes de descartarlo.
+  Si lo rechaza una buena, el tope sigue en 3.
+- No cambia el ritmo ni la concurrencia. `proxy_session_videos: 1` vuelve a lo de antes.
+- Sin medir con el proxy real: comparar los «no eres un bot» por vídeo en `--youtube-stats` antes y después.
+- Pruebas: `tests/test_ips_buenas.py`.

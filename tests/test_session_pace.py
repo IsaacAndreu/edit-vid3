@@ -46,7 +46,9 @@ def _timed(yt, video):
 
 
 def test_per_session_two_videos_do_not_wait_for_each_other(tmp_path, monkeypatch):
-    yt = _source(tmp_path, monkeypatch, pace_per_session=True, session_min_interval=0.5, concurrency=1)
+    # one IP per video here: two videos that share a good IP (proxy_session_videos) do share its pace
+    yt = _source(tmp_path, monkeypatch, pace_per_session=True, session_min_interval=0.5, concurrency=1,
+                 proxy_session_videos=1)
     results = {}
 
     def run(video):
