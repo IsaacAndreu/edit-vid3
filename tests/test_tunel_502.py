@@ -53,3 +53,34 @@ def test_when_every_session_fails_the_tunnel_the_proxy_is_down(yt):
     with pytest.raises(ProxyDown):
         yt._call("download (HLS)", fn)
     assert yt.sessions.rotated <= 2                       # not every rotation spent on a proxy that is down
+
+
+def _fails_twice_then(answer):
+    tries = []
+
+    def fn():
+        tries.append(1)
+        if len(tries) <= 2:
+            raise RuntimeError(TUNNEL)
+        return answer()
+
+    return fn
+
+
+def test_exit_nodes_that_fail_between_answers_are_not_the_proxy_down(yt):
+    """29-12: GYM2027 stopped as «proxy caído o sin saldo» with 26 of its 47 requests answered."""
+
+    for n in range(6):                                    # six sessions fail within the 5 minutes, each then answered
+        yt._local.video_id = f"video{n:06d}"
+        assert yt._call("metadata", _fails_twice_then(lambda: "ok")) == "ok"
+
+
+def test_a_refusal_of_youtube_also_says_the_tunnel_opens(yt):
+    def bot():
+        raise RuntimeError("Sign in to confirm you're not a bot")
+
+    for n in range(4):
+        yt._local.video_id = f"video{n:06d}"
+        with pytest.raises(RuntimeError) as failed:
+            yt._call("metadata", _fails_twice_then(bot))
+        assert not isinstance(failed.value, ProxyDown)

@@ -135,7 +135,8 @@ def test_a_502_on_the_proxy_tunnel_rotates_the_session_instead_of_pausing_the_pr
     yt._local.video_id = "abcdefghijk"
     with pytest.raises(ProxyDown):               # every session fails the tunnel: the proxy is down, this video waits
         yt._call("metadata", lambda: calls.append(1) or (_ for _ in ()).throw(RuntimeError("Tunnel connection failed: 502 Bad Gateway")))
-    assert len(calls) == 4 and not yt._in_quarantine(0)                                 # bounded, no quarantine
+    # three sessions of its own, twice each (29-12: the one before the «ok» above does not count); no quarantine
+    assert len(calls) == 6 and not yt._in_quarantine(0)
 
 
 def test_a_home_proxy_tunnel_failure_still_means_the_proxy_is_down(tmp_path, monkeypatch):

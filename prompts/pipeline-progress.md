@@ -1523,3 +1523,13 @@ Página nueva «Pistas» (Crecer → Pistas, solo el dueño). Corre cada día de
   rehacer el relleno; un vídeo terminado no se rehace solo.
 - Puede haber más planos con foto, dibujo o rótulo. Sin medir todavía en un vídeo real.
 - Pruebas: `tests/test_dos_protagonistas.py`, `tests/test_orden_relleno.py`.
+
+## 29-12 · «Proxy caído» con el proxy funcionando, y el consejo del «PC de casa»
+
+- Un vídeo se paró en la búsqueda («caído o sin saldo») con 26 de 47 peticiones respondidas. La regla es «3 sesiones
+  seguidas sin abrir el túnel», pero contaba todas las de 5 minutos: nada la ponía a cero cuando una petición pasaba.
+- Ahora cualquier respuesta de YouTube, también un «no eres un bot», un 429 o un 403, pone la cuenta a cero. Con el proxy
+  caído de verdad no responde ninguna y el vídeo espera como antes. El tope por petición sigue: 3 sesiones, 2 veces cada una.
+- `--probar-youtube` decía «El proxy de casa no responde» con un proxy de pago: ahora dice si YouTube rechaza sus IPs o
+  si no abre la conexión.
+- Pruebas: `tests/test_tunel_502.py`, `tests/test_ytcheck.py`.
