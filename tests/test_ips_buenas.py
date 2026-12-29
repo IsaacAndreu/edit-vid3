@@ -111,3 +111,21 @@ def test_a_search_does_not_make_an_ip_good(yt):
     used = yt.sessions.session_id("search")
     yt._local.video_id = vid(1)
     assert yt.sessions.session_id(yt._session_key()) != used
+
+
+def test_a_good_ip_that_stops_answering_is_retired(yt, monkeypatch):
+    monkeypatch.setattr("pipeline.sourcing.youtube.proxy_reachable", lambda *a, **k: True)   # the proxy itself is up
+    yt._local.video_id = vid(1)
+    yt._call("metadata", lambda: "ok")
+    good = yt.sessions.session_id(vid(1))
+    yt._local.video_id = vid(2)
+    tries = []
+
+    def slow_once():
+        tries.append(yt.sessions.session_id(vid(2)))
+        if len(tries) == 1:
+            raise RuntimeError("The read operation timed out")
+        return "ok"
+
+    assert yt._call("metadata", slow_once) == "ok" and tries[0] == good != tries[1]
+    assert yt.sessions.session_id(vid(3)) == tries[1]          # the next one takes the one that answered

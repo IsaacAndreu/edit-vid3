@@ -10,8 +10,8 @@ Sessions live per video id in cache/videos/<id>/.sesion.json (every process and 
 one) and are rotated, at most a few times per video, when YouTube answers «are you a bot» or 429 to that IP.
 
 An IP that answered is kept for the next videos (cache/videos/.sesiones-buenas.json, every process): on 29-12 the bench
-(pipeline/sonda_bots.py, 20 sessions) showed the answer is the IP's, not the client's or the video's: 8 answered, 9 asked
-«are you a bot» and 3 never opened the tunnel, each nearly the same for its 5 videos. A new IP per video threw the good away.
+(pipeline/sonda_bots.py, 27 sessions) showed the answer is the IP's, not the client's or the video's: 12 answered, 11
+asked «are you a bot», 3 never opened the tunnel and 1 timed out, each nearly the same for its 5 videos. A new IP per video threw the good away.
 """
 
 from __future__ import annotations

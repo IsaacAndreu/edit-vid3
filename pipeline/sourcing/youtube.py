@@ -1459,7 +1459,10 @@ class YouTubeSource:
         or a 429 (with a pause, rate_backoff × try); False when this video already rotated its share."""
 
         key = self._session_key()
-        fresh = self.sessions.rotate(key, bad=kind in ("bot", "429") or kind.startswith("túnel"), bot=kind == "bot")
+        # an IP that does not answer a video's data in time serves nobody either (the bench: 4 minutes a video); a
+        # download that times out may be that range alone
+        bad = kind in ("bot", "429") or kind.startswith("túnel") or (kind == "timeout" and action == "metadata")
+        fresh = self.sessions.rotate(key, bad=bad, bot=kind == "bot")
         if fresh is None:
             return False
         if kind == "429":

@@ -1536,12 +1536,12 @@ Página nueva «Pistas» (Crecer → Pistas, solo el dueño). Corre cada día de
 
 ## 29-12 · Reaprovechar las IPs buenas del proxy residencial
 
-- Lo que dijo la sonda (`pipeline/sonda_bots.py`, 4 de 6 bloques, 20 sesiones): 8 contestaron, 9 pidieron «no eres un bot» y
-  3 no abrieron el túnel, y cada una hace casi lo mismo con sus 5 vídeos y con cualquier cliente. Manda la IP. El motor
+- Lo que dijo la sonda (`pipeline/sonda_bots.py`, 27 sesiones): 12 contestaron, 11 pidieron «no eres un bot», 3 no
+  abrieron el túnel y 1 no contestó a tiempo (4 minutos por vídeo), y cada una hace casi lo mismo con sus 5 vídeos y con cualquier cliente. Manda la IP. El motor
   pedía una nueva por vídeo: tiraba las buenas y perdía vídeos por tres IPs malas seguidas.
 - Una IP que da los datos de un vídeo se guarda (`cache/videos/.sesiones-buenas.json`, todos los procesos) y la usan hasta
   `proxy_session_videos` (5, lo medido) vídeos, si le quedan 10 minutos. Una búsqueda no la hace buena.
-- La que rechaza o no abre el túnel se retira para todos.
+- La que rechaza, no abre el túnel o no contesta a tiempo a los datos de un vídeo se retira para todos.
 - Si ninguna IP conocida como buena ha rechazado el vídeo, se prueban hasta 2 IPs más (5 en total) antes de descartarlo.
   Si lo rechaza una buena, el tope sigue en 3.
 - No cambia el ritmo ni la concurrencia. `proxy_session_videos: 1` vuelve a lo de antes.
