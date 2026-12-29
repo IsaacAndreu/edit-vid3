@@ -1547,3 +1547,14 @@ Página nueva «Pistas» (Crecer → Pistas, solo el dueño). Corre cada día de
 - No cambia el ritmo ni la concurrencia. `proxy_session_videos: 1` vuelve a lo de antes.
 - Sin medir con el proxy real: comparar los «no eres un bot» por vídeo en `--youtube-stats` antes y después.
 - Pruebas: `tests/test_ips_buenas.py`.
+
+## 29-12 · El render que fallaba con «Generic error in an external library» (gym29)
+
+- Reproducido con el compositor de Remotion: el mismo error y el mismo `ScalableFrame::ensure_data` salen con 181 de 924
+  combinaciones de etiquetas de color (BT.2020 o luz lineal con la matriz sin declarar, sobre todo). El archivo está bien y
+  ffmpeg lo abre: por eso ningún escaneo lo encontraba.
+- `pipeline/etiquetas_color.py`: al preparar los archivos de cada trabajo de Remotion (vídeo, shorts, vistas), el clip con
+  una combinación rara va como copia con las etiquetas corregidas y los mismos píxeles, sin recodificar; el original no se
+  toca. Las 838 combinaciones que corrige se leen después. El HDR completo se queda como está.
+- Falta confirmar en el servidor que las etiquetas de `s144.mp4` son de esas.
+- Pruebas: `tests/test_etiquetas_color.py`.
