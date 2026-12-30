@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:                       # the return types of the audio curves; numpy is imported where it is used
     import numpy as np
 
-from . import depth
+from . import depth, etiquetas_color
 from .context import RunContext
 from .encoder import use_nvenc, video_args
 from .postflight import enforce_postflight, inspect_render, write_postflight_report
@@ -726,15 +726,21 @@ class Renderer:
                 os.link(source, target)
             except OSError:
                 shutil.copy2(source, target)
-        for rel in public:
+
+        def give(rel: str) -> None:
             source, target = self.ctx.work_dir / rel, job / "public" / rel
             if not rel or not source.is_file():
-                continue
+                return
             target.parent.mkdir(parents=True, exist_ok=True)
+            if etiquetas_color.for_remotion(source, target):     # colour tags that would stop the whole render
+                return
             try:
                 os.link(source, target)
             except OSError:
                 shutil.copy2(source, target)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(give, sorted(public)))
         (job / "public").mkdir(parents=True, exist_ok=True)
         return job
 

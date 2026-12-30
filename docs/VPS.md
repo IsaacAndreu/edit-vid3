@@ -183,7 +183,9 @@ en los registros sale enmascarado (`//****@`). El programa lo reconoce por el us
   (`ytdlp-info.json`) sirve a todos sus tramos mientras la sesión viva y las URLs no caduquen en menos de
   `info_expiry_margin_minutes` (15). `metadata_proxy` solo se usa con proxies de casa.
 - **«No eres un bot» o 429** rotan la sesión del vídeo (`proxy_session_rotations`: 2) en vez de poner el proxy en
-  cuarentena dos horas; agotadas, el vídeo se descarta como antes. La cuarentena queda para los proxies de casa.
+  cuarentena dos horas; agotadas, el vídeo se descarta como antes (con
+  hasta 2 IPs más si ninguna había contestado a otro vídeo). La IP que contesta la usan hasta `proxy_session_videos` (5)
+  vídeos; la que rechaza, ninguno más. La cuarentena queda para los proxies de casa.
 - **PO Token activo** (el plugin bgutil pasa el proxy con su sesión al servidor local, sin proxy, y el token se hace
   para esa IP). Los clientes de yt-dlp son los de `player_client`; `player_client_residential` permite reducirlos,
   pero `web_safari` solo no sirve: el 05/11 todas las extracciones fallaron «Requested format is not available».

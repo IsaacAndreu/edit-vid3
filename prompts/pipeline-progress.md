@@ -1533,3 +1533,28 @@ Página nueva «Pistas» (Crecer → Pistas, solo el dueño). Corre cada día de
 - `--probar-youtube` decía «El proxy de casa no responde» con un proxy de pago: ahora dice si YouTube rechaza sus IPs o
   si no abre la conexión.
 - Pruebas: `tests/test_tunel_502.py`, `tests/test_ytcheck.py`.
+
+## 29-12 · Reaprovechar las IPs buenas del proxy residencial
+
+- Lo que dijo la sonda (`pipeline/sonda_bots.py`, 27 sesiones): 12 contestaron, 11 pidieron «no eres un bot», 3 no
+  abrieron el túnel y 1 no contestó a tiempo (4 minutos por vídeo), y cada una hace casi lo mismo con sus 5 vídeos y con cualquier cliente. Manda la IP. El motor
+  pedía una nueva por vídeo: tiraba las buenas y perdía vídeos por tres IPs malas seguidas.
+- Una IP que da los datos de un vídeo se guarda (`cache/videos/.sesiones-buenas.json`, todos los procesos) y la usan hasta
+  `proxy_session_videos` (5, lo medido) vídeos, si le quedan 10 minutos. Una búsqueda no la hace buena.
+- La que rechaza, no abre el túnel o no contesta a tiempo a los datos de un vídeo se retira para todos.
+- Si ninguna IP conocida como buena ha rechazado el vídeo, se prueban hasta 2 IPs más (5 en total) antes de descartarlo.
+  Si lo rechaza una buena, el tope sigue en 3.
+- No cambia el ritmo ni la concurrencia. `proxy_session_videos: 1` vuelve a lo de antes.
+- Sin medir con el proxy real: comparar los «no eres un bot» por vídeo en `--youtube-stats` antes y después.
+- Pruebas: `tests/test_ips_buenas.py`.
+
+## 29-12 · El render que fallaba con «Generic error in an external library» (gym29)
+
+- Reproducido con el compositor de Remotion: el mismo error y el mismo `ScalableFrame::ensure_data` salen con 181 de 924
+  combinaciones de etiquetas de color (BT.2020 o luz lineal con la matriz sin declarar, sobre todo). El archivo está bien y
+  ffmpeg lo abre: por eso ningún escaneo lo encontraba.
+- `pipeline/etiquetas_color.py`: al preparar los archivos de cada trabajo de Remotion (vídeo, shorts, vistas), el clip con
+  una combinación rara va como copia con las etiquetas corregidas y los mismos píxeles, sin recodificar; el original no se
+  toca. Las 838 combinaciones que corrige se leen después. El HDR completo se queda como está.
+- Falta confirmar en el servidor que las etiquetas de `s144.mp4` son de esas.
+- Pruebas: `tests/test_etiquetas_color.py`.

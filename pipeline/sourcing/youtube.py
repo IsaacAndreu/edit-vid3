@@ -733,7 +733,8 @@ class YouTubeSource:
         # provider's session suffix: one session per video (proxy_session_minutes, 30) so its metadata, storyboard
         # and ranges all leave from the IP its stream URLs belong to. Home proxies (no user) are one fixed IP: untouched.
         self.sessions = ProxySessions(cache_dir / "videos", minutes=float(config.get("proxy_session_minutes", 30)),
-                                      max_rotations=int(config.get("proxy_session_rotations", 2)))
+                                      max_rotations=int(config.get("proxy_session_rotations", 2)),
+                                      max_videos=int(config.get("proxy_session_videos", 5)))
         self.residential = any(is_residential(p) for p in self.proxies)
         # «modo sin YouTube» (pipeline/sin_youtube.py, while the queue's YouTube pause lasts): what is on disk is still
         # read, but nothing goes out — every request stops here before the network, with this reason
@@ -1264,6 +1265,9 @@ class YouTubeSource:
                 self._metric(action, ok=True, seconds=time.monotonic() - began, attempt=tries,
                              cookies=self._local.account is not None)
                 if not through:
+                    # a good exit IP: the next videos use it too. Only a video's data says so: a refused IP still searches
+                    if action == "metadata" and is_residential((self.proxies or [""])[way]):
+                        self.sessions.answered(self._session_key())
                     self._tunnel_fails = []     # it went through: the failures before it were exit nodes, not the proxy
                     self._bot_answered(way)     # the breaker weighs refusals against answers (of this connection)
                 return result
@@ -1329,7 +1333,7 @@ class YouTubeSource:
                     if self._rotate_after(kind, action, tries):
                         continue
                     video = getattr(self._local, "video_id", None) if action != "search" else None
-                    rotations = self.sessions.max_rotations + 1
+                    rotations = self.sessions.current(self._session_key()).rotations + 1
                     if kind == "bot":
                         if video is not None:
                             self._refuse(video)
@@ -1455,7 +1459,10 @@ class YouTubeSource:
         or a 429 (with a pause, rate_backoff × try); False when this video already rotated its share."""
 
         key = self._session_key()
-        fresh = self.sessions.rotate(key)
+        # an IP that does not answer a video's data in time serves nobody either (the bench: 4 minutes a video); a
+        # download that times out may be that range alone
+        bad = kind in ("bot", "429") or kind.startswith("túnel") or (kind == "timeout" and action == "metadata")
+        fresh = self.sessions.rotate(key, bad=bad, bot=kind == "bot")
         if fresh is None:
             return False
         if kind == "429":
